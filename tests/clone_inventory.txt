@@ -429,7 +429,7 @@ core/viewer.py:2433	Viewer._hand_on	viewer.bare.self.view	arg of live	T	the keye
 core/viewer.py:2436	Viewer._hand_on	settings.key	pdf_pane_path	B	finds the buffer's keyed view
 core/viewer.py:6944	Viewer.width_at	viewer.bare.self.view	arg of fit_room	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
 core/viewer.py:6960	Viewer.height_fit	viewer.bare.self.view	arg of fit_room	T	the pages' width at a fit: the tab's fit room, as width_at reads it (one set; 077)
-core/viewer.py:6955	Viewer.apply_width	viewer.bare.self.view	arg of display_scale	T	the rasters' display scale: the tab's window's, on purpose (one raster set; 077 call 6)
+core/viewer.py:6955	Viewer.apply_width	viewer.bare.self.view	arg of read_scale	T	the rasters' display scale: the tab's window's, on purpose (one raster set; 077 call 6)
 core/viewer.py:2474	Viewer.place	id.keyed	self.places.get	P	the places, by view id (2.6b)
 core/viewer.py:2478	Viewer.place	settings.key	pdf_pane_path	T	a keyed twin has its own Viewer: no place here
 core/viewer.py:2480	Viewer.place	id.keyed	self.places[id]	P	the places, by view id (2.6b)
@@ -486,7 +486,8 @@ core/viewer.py:3502	Viewer._tighten_titles	viewer.self.view	layout_extent	T	the 
 core/viewer.py:5187	Viewer._tighten_titles	viewer.self.view	em_width	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
 core/viewer.py:5153	Viewer._title_overflowed	viewer.self.view	em_width	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
 core/viewer.py:3547	Viewer.sync_wanted	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
-core/viewer.py:3674	Viewer._run	timer.any	lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data, e	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:9284	Viewer._render_group	timer.any	lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data, e	N	not bound to a view (a window, the generation, a job, a search generation)
+core/viewer.py:9200	Viewer._run	timer.any	lambda g=gen, w=width, iv=invert, t=tint, b=group, v=version	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:3721	Viewer._offer_scan	timer.any	self._wake_scan	N	the buffer's scan job: wakes the text worker, bound to no view (design v4 3.8)
 core/viewer.py:5518	Viewer._copy_ui	timer.any	callback	N	the copy job's: one job for the process, bound to its Viewer and its token, no view (design v4 3.5, 3.8)
 core/viewer.py:5542	Viewer._copy_views	x.view	place.view	B	every view of the buffer: the copy's held line was said on all of them, and comes down from all (design v4 3.6, v4.1 U2)

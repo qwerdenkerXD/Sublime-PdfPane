@@ -200,6 +200,15 @@ class TestTransform(unittest.TestCase):
         rect = synctex.record_rect(self.record(), self.PLAIN, 1200)
         self.assertEqual(rect, (180.0, 400.0, 800.0, 24.0))
 
+    def test_y_ratio_stretches_the_band_down(self):
+        """077 rows: the page drawn y_ratio taller (Layout.y_ratio)."""
+        rect = synctex.record_rect(self.record(), self.PLAIN, 1200,
+                                   y_ratio=1.01)
+        self.assertEqual(rect[0], 180.0)
+        self.assertEqual(rect[2], 800.0)
+        self.assertAlmostEqual(rect[1], 404.0)
+        self.assertAlmostEqual(rect[3], 24.24)
+
     def test_crop_offset_moves_the_band(self):
         rect = synctex.record_rect(self.record(), self.INSET, 500)
         # 30 pt of it is off the left of the crop, 40 pt off the top.

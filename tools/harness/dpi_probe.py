@@ -11,7 +11,7 @@ is stretched by the scale and blurred. The fix draws the raster at
 This probe drives the real Viewer, its worker, its poll and the real export
 command, against a fake backend that records each width it is asked for and
 against the real MuPDF backend (mutool on PATH) on verify.pdf. The scale is
-set through V.read_scale (the one reader display_scale and the poll share);
+set through V.read_scale (the one reader apply_width and the poll share);
 the stub's platform is Linux, so without it the scale is ui_scale alone.
 The Windows reading itself (GetDpiForWindow) runs against a fake user32.
 
@@ -47,6 +47,7 @@ SCALE = [1.0]
 REAL_READ = V.read_scale
 REAL_FIT_ROOM = V.fit_room
 SCALES = (1.25, 1.5, 1.75, 2.0)
+ABSENT = "absent"               # a render call without the dims keyword
 A4 = 841.89 / 595.276
 
 
@@ -72,10 +73,12 @@ class WidthBackend:
 
     def __init__(self):
         self.widths = []
+        self.calls = []         # (pages, width, the dims keyword or ABSENT)
 
     def render(self, path, pages, width, invert=False, page_count=None,
-               password=None):
+               password=None, **kwargs):
         self.widths.append(width)
+        self.calls.append((list(pages), width, kwargs.get("dims", ABSENT)))
         return {page: b"\x89PNG\r\n\x1a\n" + b"\0" * 64 for page in pages}
 
 
@@ -202,7 +205,7 @@ check("H0b ui_scale is read once per plugin load (Sublime applies it at a "
 
 
 # H0w: the Windows reading -- the window's DPI over 96 times ui_scale; any
-# failure is no reading (read_scale None, display_scale 1.0).
+# failure is no reading (read_scale None).
 class FakeUser32:
     def __init__(self, dpi):
         self.dpi = dpi
@@ -250,27 +253,27 @@ def on_windows(user32):
 
 
 def windows_reading(dpi, window=FakeWindow(0x1234), ui=None, user32=None):
-    """(read_scale, display_scale) on 'Windows' with a user32 answering
-    `dpi` and Preferences' ui_scale `ui`."""
+    """read_scale on 'Windows' with a user32 answering `dpi` and
+    Preferences' ui_scale `ui`."""
     del V._UI_SCALE[:]
     if ui is not None:
         prefs.set("ui_scale", ui)
     try:
         with on_windows(user32 if user32 is not None else FakeUser32(dpi)):
             view = WindowView(window)
-            return REAL_READ(view), V.display_scale(view)
+            return REAL_READ(view)
     finally:
         prefs.erase("ui_scale")
         del V._UI_SCALE[:]
 
 
-check("H0w Windows at 96 dpi: 1.0", windows_reading(96) == (1.0, 1.0))
-check("H0w Windows at 120 dpi: 1.25", windows_reading(120) == (1.25, 1.25))
-check("H0w Windows at 144 dpi: 1.5", windows_reading(144) == (1.5, 1.5))
+check("H0w Windows at 96 dpi: 1.0", windows_reading(96) == 1.0)
+check("H0w Windows at 120 dpi: 1.25", windows_reading(120) == 1.25)
+check("H0w Windows at 144 dpi: 1.5", windows_reading(144) == 1.5)
 check("H0w Windows at 144 dpi with ui_scale 1.5: 2.25",
-      windows_reading(144, ui=1.5) == (2.25, 2.25))
+      windows_reading(144, ui=1.5) == 2.25)
 check("H0w Windows at 960 dpi: clamped to 4.0",
-      windows_reading(960) == (4.0, 4.0))
+      windows_reading(960) == 4.0)
 for label, kwargs in (
         ("no window", {"window": None}),
         ("hwnd 0", {"window": FakeWindow(0)}),
@@ -280,8 +283,7 @@ for label, kwargs in (
         ("no GetDpiForWindow (old Windows)", {"user32": OldUser32()})):
     dpi = kwargs.pop("dpi", 0)
     got = windows_reading(dpi, **kwargs)
-    check("H0w %s: no reading, display_scale 1.0 (master's)" % label,
-          got == (None, 1.0), repr(got))
+    check("H0w %s: no reading (None)" % label, got is None, repr(got))
 user32 = FakeUser32(120)
 with on_windows(user32):
     V.read_scale(WindowView(FakeWindow(0xBEEF)))
@@ -299,6 +301,10 @@ try:
     check("H1 scale 1.0: width 800, render_width 800, the backend asked 800",
           v.width == 800 and v.render_width == 800 and set(b.widths) == {800},
           repr((v.width, v.render_width, sorted(set(b.widths)))))
+    check("H1b scale 1.0: every render call is master's (no dims keyword, "
+          "one call a batch)", b.calls and all(d == ABSENT for _p, _w, d
+                                              in b.calls),
+          repr(b.calls[:2]))
     check("H1 scale 1.0: every page declared 800 x drawn_px (master's)",
           all(v.layout.page_size(i) == (800, drawn_px(800 * A4))
               for i in range(6)), repr(v.layout.page_size(0)))
@@ -329,6 +335,11 @@ try:
           repr((v.width, v.render_width, w)))
     check("H2 the backend is asked for 1200 px only", set(b.widths) == {1200},
           repr(sorted(set(b.widths))))
+    check("H2 each page at exactly its box, 1200 x %d (077 rows)"
+          % (h * 1.5), b.calls and all(
+              d != ABSENT and all(size == (1200, h * 1.5)
+                                  for size in d.values())
+              for _p, _w, d in b.calls), repr(b.calls[:2]))
     check("H2 the page's <img> still declares 800 x %d" % h,
           ('width="800" height="%d"' % h) in html)
     check("H2 the delivered raster is cached", 0 in v.cache)
@@ -345,8 +356,77 @@ try:
     check("H3 after 1.0 -> 1.25: a raster delivered at 800 px is stale",
           3 not in v.cache, repr(v.render_width))
     v.deliver(gen, 1000, v.invert, v.tint, [3],
-              {3: "data:image/png;base64,AA"}, None)
-    check("H3 and one at 1000 px (800 x 1.25) is kept", 3 in v.cache)
+              {3: "data:image/png;base64,AA"}, None, sizes={
+                  3: v.raster_dims(3)})
+    check("H3 and one at 1000 px (800 x 1.25) at its box is kept",
+          3 in v.cache)
+
+    # H11: the torn read (the attack's a2 F1): apply_width writes the scale,
+    # width and layout outside `cond`, so a batch can carry the new
+    # generation and width with the old sizes; such a page is stale --
+    # neither kept nor failed -- and asked again.
+    v, b = viewer_at(1.25, fit=1427)
+    pump(v)
+    gen = v.generation
+    for page, old in ((2, (1780, 2520)), (4, None)):
+        v.cache.pop(page, None)
+        v.failed.discard(page)
+        v.deliver(gen, v.render_width, v.invert, v.tint, [page],
+                  {page: "data:image/png;base64,AA"}, None,
+                  sizes={page: old})
+        check("H11 a page drawn at %r for a %r box is dropped, not failed"
+              % (old, v.raster_dims(page)),
+              page not in v.cache and page not in v.failed,
+              repr((page in v.cache, page in v.failed)))
+    v.deliver(gen, v.render_width, v.invert, v.tint, [2],
+              {2: "data:image/png;base64,AA"}, None,
+              sizes={2: v.raster_dims(2)})
+    check("H11 and drawn at its box it is kept", 2 in v.cache)
+    v.deliver(gen, v.render_width, v.invert, v.tint, [5],
+              {5: "data:image/png;base64,AA"}, None)
+    check("H11 a delivery from scale 1.0 (no sizes) after a rescale is "
+          "dropped", 5 not in v.cache)
+
+    # H12: mixed sizes (the attack's a2 F2): one call per size, in batch
+    # order, each delivered as it ends.
+    boxes = [PageBox(), PageBox(841.89, 595.276), PageBox(),
+             PageBox(362.835, 272.126)]
+    SCALE[0] = 1.25
+    view = BufferView()
+    mixed = WidthBackend()
+    v = V.Viewer(view, "/tmp/dpi.pdf", mixed)
+    V.VIEWERS[view.id()] = v
+    v.layout = Layout(boxes, chrome=24.0)
+    V.fit_room = lambda view: 1000
+    v._complete_on_disk = lambda: False
+    v.update_status = lambda: None
+    v.sync_text = lambda: None
+    v.clones = lambda: []
+    place = Place()
+    place.viewer = v
+    place.read_visible = lambda: (0, 3)
+    v.live_places = lambda: [place]
+    v.apply_width()
+    v.write_buffer()
+    v.apply_phantoms()
+    deliveries = []
+    deliver = v.deliver
+
+    def counted(*args, **kwargs):
+        deliveries.append(list(args[4]))
+        return deliver(*args, **kwargs)
+    v.deliver = counted
+    v._ensure_worker()
+    pump(v)
+    sizes = [sorted(set(d.values())) for _p, _w, d in mixed.calls]
+    check("H12 a 4-page batch of 3 sizes is 3 calls, each one size, the "
+          "first page's first", [p for p, _w, _d in mixed.calls]
+          == [[1, 3], [2], [4]] and all(len(x) == 1 for x in sizes),
+          repr([(p, d) for p, _w, d in mixed.calls]))
+    check("H12 and 3 deliveries, each its own group's",
+          deliveries[:3] == [[0, 2], [1], [3]], repr(deliveries))
+    check("H12 every page cached", sorted(v.cache) == [0, 1, 2, 3],
+          repr(sorted(v.cache)))
 
     # H4: max_raster_width bounds the raster in device pixels (call 3).
     V.settings().set("max_raster_width", 1500)
@@ -379,8 +459,10 @@ try:
     while time.time() < deadline and not os.path.exists(out):
         time.sleep(0.02)
         sublime.drain()
-    check("H5 export at 1.5 renders 1200 px (render_width)",
-          b.widths[-1:] == [1200], repr(b.widths))
+    check("H5 export at 1.5 renders 1200 px (render_width) at the page's "
+          "exact box, as the screen's", b.widths[-1:] == [1200]
+          and b.calls[-1][2] == {1: v.raster_dims(0)},
+          repr(b.calls[-1:]))
     shutil.rmtree(out_dir, ignore_errors=True)
 
     # ---------------------------------------------------- the device grid
@@ -418,21 +500,21 @@ try:
               all((p + V.INLINE_LEFT) % step == 0 for p in pads),
               repr(sorted(set(pads))[:6]))
 
-    # H8: the declared height is the PNG's rows over the scale, to the
-    # nearest whole DIP (drawn_px's rows at render_width); master's rule
-    # at 1.0.
+    # H8: the box is drawn exactly (077 rows): the rows asked are the
+    # declared height times the scale, a whole number, for 400 fits per
+    # scale; master's drawn_px heights and no dims at 1.0.
     for scale in (1.0,) + SCALES:
-        worst, exact = 0.0, 0
+        bad = []
         for fit in range(900, 1300):
             v, b = viewer_at(scale, fit=fit)
-            rows = drawn_px(v.render_width * A4)
-            h = v.layout.page_size(0)[1]
-            worst = max(worst, abs(h * scale - rows))
-            exact += h * scale == rows
-        check("H8 at %.2f a declared height is within %.3f device rows of "
-              "the PNG's (worst %.3f; %d of 400 fits exact)"
-              % (scale, scale / 2, worst, exact),
-              worst <= scale / 2 + 1e-9 and (scale != 1.0 or worst == 0))
+            w, h = v.layout.page_size(0)
+            dims = v.raster_dims(0)
+            want = None if scale == 1.0 else (w * scale, h * scale)
+            if dims != want or (scale == 1.0
+                                and h != drawn_px(v.render_width * A4)):
+                bad.append((fit, w, h, dims))
+        check("H8 at %.2f every fit's box is the raster asked (400 fits)"
+              % scale, not bad, repr(bad[:3]))
 
     # H10: fit height and fit page still fit at a scale (rowshort's "always
     # fits", ui_probe's room - 1 <= h <= room at 1.0): the width cut to the
@@ -469,7 +551,10 @@ try:
                             over.append((name, fit, vh, mode, h, room))
                         # Fit page of a landscape page is capped by the
                         # width: only a height fit's lower bound is fixed.
-                        floor = room - step * h_pt / w_pt - 1.5
+                        # A grid width and a grid height (077 rows): up
+                        # to a width step's height plus a height step
+                        # short (7 units at 125 / 175 %, the attack's F7).
+                        floor = room - step * h_pt / w_pt - step - 1.5
                         if mode == "height" and h < floor \
                                 and v.width > 120:
                             short.append((name, fit, vh, h, room))
@@ -544,7 +629,7 @@ try:
         check("H7 -> %.2f: page 1's PNG is %r, the layout %dx%d DIP"
               % (scale, got, w, h),
               got is not None and got[0] == v.render_width == w * scale
-              and abs(got[1] - h * scale) <= scale / 2 + 1e-9)
+              and got[1] == h * scale)
     # The cooldown: a change within 0.3 s of a refit waits for it.
     SCALE[0] = 1.25
     v.last_refit = 0.0
@@ -601,6 +686,9 @@ try:
         with open(target, "rb") as f:
             written = f.read()
     shown = cached_png(v, 0)
+    check("H5r the real export at 1.25 is the screen's raster byte for byte "
+          "(%d px wide, render_width, its exact box)" % v.render_width,
+          bool(written) and written == shown)
     check("H5r the real export at 1.25 is %d px wide (render_width), the "
           "screen's PNG's size" % v.render_width,
           bool(written) and shown is not None
@@ -611,11 +699,20 @@ try:
     V.VIEWERS.pop(view.id(), None)
     shutil.rmtree(tmp, ignore_errors=True)
 
-    # H9: a failure to read the scale at apply_width gives 1.0 (master's).
+    # H9: a failure to read the scale at apply_width gives 1.0 before any
+    # reading (master's), and the last scale read after one (his Q2).
     SCALE[0] = None
     v, b = viewer_at(None, fit=1427)
-    check("H9 apply_width with no reading: scale 1.0, width 1427 = render",
-          (v.scale, v.width, v.render_width) == (1.0, 1427, 1427),
+    check("H9 apply_width with no reading ever: scale 1.0, width 1427 = "
+          "render", (v.scale, v.width, v.render_width) == (1.0, 1427, 1427),
+          repr((v.scale, v.width, v.render_width)))
+    SCALE[0] = 1.25
+    v.apply_width()
+    SCALE[0] = None
+    v.apply_width()
+    check("H9 after a reading of 1.25, a refit with no reading keeps 1.25 "
+          "(no render at 1.0 and back)",
+          (v.scale, v.width, v.render_width) == (1.25, 1424, 1780),
           repr((v.scale, v.width, v.render_width)))
 finally:
     V.read_scale = REAL_READ

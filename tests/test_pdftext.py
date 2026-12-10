@@ -606,6 +606,17 @@ class TestScaleRects(unittest.TestCase):
         got = scale_rects([(10.0, 20.0, 10.0, 20.0)], 600.0, 600)
         self.assertEqual(got, [(10, 20, 1, 1)])
 
+    def test_y_ratio_stretches_down_only(self):
+        """077 rows: a page drawn y_ratio taller than its width's scale has
+        its bands that much lower and taller, never wider."""
+        got = scale_rects([(10.0, 200.0, 30.0, 400.0)], 600.0, 1200,
+                          y_ratio=1.01)
+        self.assertEqual(got, [(20, 404, 40, 404)])
+        self.assertEqual(scale_rects([(10.0, 200.0, 30.0, 400.0)], 600.0,
+                                     1200, y_ratio=1.0),
+                         scale_rects([(10.0, 200.0, 30.0, 400.0)], 600.0,
+                                     1200))
+
     def test_no_page_width_yields_nothing_rather_than_dividing_by_zero(self):
         self.assertEqual(scale_rects([(0.0, 0.0, 1.0, 1.0)], 0.0, 800), [])
 

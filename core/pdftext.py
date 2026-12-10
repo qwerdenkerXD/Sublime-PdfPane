@@ -1730,21 +1730,25 @@ def hit_rects(page, hit):
     return rects
 
 
-def scale_rects(rects, page_width, target_width_px, pad=0.0):
+def scale_rects(rects, page_width, target_width_px, pad=0.0, y_ratio=1.0):
     """stext units -> image pixels, as integer (x, y, w, h) tuples.
 
     `page_width` is the stext/geometry page width -- the two were measured
     equal on every fixture page, rotated ones included -- so one factor does
-    the whole job. `pad` grows each rect in stext units, which is how a
-    highlight gets a little air around the glyphs instead of clipping them.
+    the whole job across. Down it is times `y_ratio`, the page's
+    Layout.y_ratio: at a display scale the page is drawn that much taller
+    than its width's own scale (077 rows); 1.0 everywhere else. `pad` grows
+    each rect in stext units, which is how a highlight gets a little air
+    around the glyphs instead of clipping them.
     """
     if not page_width or page_width <= 0:
         return []
     scale = float(target_width_px) / float(page_width)
+    down = scale * y_ratio
     out = []
     for x0, y0, x1, y1 in rects:
-        x0, y0 = (x0 - pad) * scale, (y0 - pad) * scale
-        x1, y1 = (x1 + pad) * scale, (y1 + pad) * scale
+        x0, y0 = (x0 - pad) * scale, (y0 - pad) * down
+        x1, y1 = (x1 + pad) * scale, (y1 + pad) * down
         x, y = int(round(x0)), int(round(y0))
         out.append((x, y, max(1, int(round(x1)) - x), max(1, int(round(y1)) - y)))
     return out

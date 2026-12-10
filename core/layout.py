@@ -99,6 +99,14 @@ def render_px(width, scale):
     return int(math.floor(width * scale + 0.5))
 
 
+def box_read(box):
+    """Was the page's box read: a width and a height above 0? A box that
+    was not (a degenerate or unreadable page, or Poppler's two decimals
+    reading a 0.0001-pt height as 0.00) lays out square (page_aspect) and
+    is drawn as before 077, without dims (077 rows, A1-5)."""
+    return float(box.w_pt) > 0 and float(box.h_pt) > 0
+
+
 def page_aspect(box):
     """A page box's height over its width. A degenerate box would otherwise
     divide by zero; falling back to square keeps the document navigable
@@ -109,22 +117,20 @@ def page_aspect(box):
 
 def declared_height(width, scale, aspect):
     """The <img> height, in layout units, of a page of `aspect` laid
-    `width` units wide on a display of `scale`: the rows the rasteriser
-    draws for it at the raster's width (render_px), over the scale.
+    `width` units wide on a display of `scale`.
 
-    At 1.0 that is drawn_px() itself (unchanged since rowshort). At a scale
-    the rows over the scale are whole only when the rows are a multiple of
-    the scale's numerator -- an integer height can not say 2517 rows at
-    1.25 -- so the height is the nearest whole unit, at most scale / 2
-    device rows off the PNG (half a row at 125 and 150 %, a row at 200 %
-    when the rows are odd), exact when the rows divide (077, docs/PLAN.md:
-    no rule on the layout alone puts every height on the grid; the
-    rasteriser would have to draw the rows asked for)."""
+    At 1.0 drawn_px() of the exact height, the rows the rasteriser draws
+    (rowshort; unchanged by 077). At a scale the multiple of
+    pixel_step(scale) nearest the exact height E (at least one step), so
+    the box is a whole number of device pixels, and the renderer draws the
+    page at exactly that many rows (077 rows: `raster_dims`, his "ok, B"):
+    a vertical stretch of at most step / (2 E) -- 0.1 % for A4 at a
+    1424-unit fit at 125 % -- which the page maps follow (Layout.y_ratio).
+    A page thinner than half a step is drawn one step tall (X-DPI-STRIP)."""
     if scale == 1.0:
         return max(1, drawn_px(width * aspect))
-    rows = drawn_px(render_px(width, scale) * aspect)
-    return max(1, int(math.floor(rows / scale + 0.5)))
-
+    step = pixel_step(scale)
+    return max(step, step * int(math.floor(width * aspect / step + 0.5)))
 
 
 def nearest_range(page, ranges):
@@ -254,6 +260,7 @@ class Layout:
         self.scale = 1.0
         self._offsets = None        # cumulative y per page, computed on demand
         self._heights = None        # page image heights in px, same indexing
+        self._ratios = None         # y_ratio per page, with _heights
         self._total = 0.0           # filled in with _offsets
         # What Sublime lays out after the last page's line: the document's
         # one extra pixel, at its END (the drawn window: never spread over
@@ -279,13 +286,14 @@ class Layout:
     def _invalidate(self):
         self._offsets = None
         self._heights = None
+        self._ratios = None
 
     def page_size(self, i):
         """(w_px, h_px) of page i's image. Integers: these become the <img>
         width/height attributes, in layout units (DIPs). At scale 1.0 they
         are the PNG's own size: the height is drawn_px(), the tools'
-        rounding. At a scale they are the PNG's own size over the scale --
-        the height to the nearest whole unit (declared_height())."""
+        rounding. At a scale the PNG is drawn at exactly these times the
+        scale (declared_height(), renderer.raster_dims)."""
         return int(self.width), self._page_heights()[i]
 
     def _page_heights(self):
@@ -293,7 +301,42 @@ class Layout:
             self._heights = [declared_height(self.width, self.scale,
                                              page_aspect(box))
                              for box in self.boxes]
+            self._ratios = None
         return self._heights
+
+    def y_ratio(self, i):
+        """k: how much taller page i is drawn than its width's own scale
+        says -- its declared height over its exact one (077 rows: the
+        raster is drawn at exactly the box's rows, stretched by at most
+        step / (2 E)). Every map between the page's points and the layout
+        multiplies y by it on the way out and divides on the way in
+        (page_scale), so a band sits on its ink.
+
+        Exactly 1.0 at scale 1.0 (the ink is uniform there and drawn_px's
+        extra row is padding: H / E would ADD an offset, the attack's trap
+        1) and for a box that was not read (drawn as before 077)."""
+        if self._ratios is None:
+            heights = self._page_heights()
+            if self.scale == 1.0:
+                self._ratios = [1.0] * len(heights)
+            else:
+                self._ratios = [
+                    (h / (self.width * page_aspect(box)))
+                    if box_read(box) else 1.0
+                    for box, h in zip(self.boxes, heights)]
+        return self._ratios[i]
+
+    def page_scale(self, i):
+        """(sx, sy): layout units per point of page i's box across and
+        down -- the one factor every map from the page's points to the
+        layout uses, `y_ratio` included -- or None for a page whose width
+        is zero in either space (no factor)."""
+        w_px = float(self.page_size(i)[0])
+        w_pt = float(self.boxes[i].w_pt)
+        if w_px <= 0.0 or w_pt <= 0.0:
+            return None
+        sx = w_px / w_pt
+        return sx, sx * self.y_ratio(i)
 
     def page_span(self, i):
         """Total layout units page i occupies, chrome included."""
@@ -534,12 +577,10 @@ class Layout:
         if hit is None:
             return None
         page, x_px, y_px = hit
-        w_px = float(self.page_size(page)[0])
-        w_pt = float(self.boxes[page].w_pt)
-        if w_px <= 0.0 or w_pt <= 0.0:
+        scale = self.page_scale(page)
+        if scale is None:
             return None
-        scale = w_px / w_pt
-        return page, x_px / scale, y_px / scale
+        return page, x_px / scale[0], y_px / scale[1]
 
     def y_at(self, page, y_pt):
         """The layout y of a point `y_pt` down page `page` (stext units, the
@@ -547,11 +588,10 @@ class Layout:
         whose width is zero in either space -- no factor (point_pt's guard).
         The forward search's band, a search hit and a precise jump all land
         through it."""
-        w_px = float(self.page_size(page)[0])
-        w_pt = float(self.boxes[page].w_pt)
-        if w_px <= 0.0 or w_pt <= 0.0:
+        scale = self.page_scale(page)
+        if scale is None:
             return None
-        return self.offsets()[page] + self.chrome + float(y_pt) * w_px / w_pt
+        return self.offsets()[page] + self.chrome + float(y_pt) * scale[1]
 
     def position_from_anchor(self, page, fraction):
         """Inverse of anchor_from(). Clamps only the page index, which can be

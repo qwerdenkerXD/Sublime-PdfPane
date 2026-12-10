@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(
 
 from layout import (Layout, MAX_CHROME, chunk_key, drawn_px, dropped_for_budget,
                     nearest_range, next_index_chunk, page_priority,
-                    pixel_step, render_px)
+                    pixel_step, render_px, declared_height)
 
 
 class PageBox(object):
@@ -94,50 +94,101 @@ class TestSizing(unittest.TestCase):
                     self.assertEqual(lay.page_size(i), want, (name, width))
                     self.assertEqual(given.page_size(i), want, (name, width))
 
-    def test_the_heights_at_a_scale_are_the_rasters_rows_over_it(self):
-        """077: the PNG is render_px(width, scale) device px wide and
-        drawn_px of that times the aspect rows tall; the declared height is
-        those rows over the scale, to the nearest whole unit -- exact when
-        they divide, never more than scale / 2 device rows off."""
+    def test_the_heights_at_a_scale_are_on_the_grid(self):
+        """077 rows: at a display scale the declared height is the multiple
+        of pixel_step nearest the exact height E (at least one step), so
+        H x s is a whole number of device px -- the rows the renderer is
+        asked for (renderer.raster_dims) -- and the stretch is at most half
+        a step; a page thinner than half a step (aspect < st / (2W)) is one
+        step tall (X-DPI-STRIP)."""
         for scale in (1.25, 1.5, 1.75, 2.0):
             step = pixel_step(scale)
             for name in ("inherited", "rotated", "slides", "mixed"):
                 doc = DOCS[name]
                 lay = Layout(doc)
-                exact = 0
                 for width in range(800, 1600, step):
                     lay.set_width(width, scale)
                     for i in range(min(lay.n_pages(), 6)):
-                        w_pt, h_pt = doc[i].w_pt, doc[i].h_pt
-                        rows = drawn_px(render_px(width, scale) * h_pt / w_pt)
+                        exact = width * doc[i].h_pt / doc[i].w_pt
                         w, h = lay.page_size(i)
+                        label = (scale, name, width, i)
                         self.assertEqual(w, width)
-                        self.assertLessEqual(abs(h * scale - rows),
-                                             scale / 2 + 1e-9,
-                                             (scale, name, width, i))
-                        self.assertEqual(h, int(rows / scale + 0.5))
-                        exact += h * scale == rows
-                self.assertGreater(exact, 0, (scale, name))
+                        self.assertEqual(h % step, 0, label)
+                        self.assertEqual(h * scale, int(h * scale), label)
+                        self.assertLessEqual(abs(h - exact), step / 2.0,
+                                             label)
+                        self.assertEqual(h, declared_height(
+                            width, scale, doc[i].h_pt / doc[i].w_pt))
+        lay = Layout(boxes((14400.0, 15.0)))       # a strip: E 1.48 at 1424
+        lay.set_width(1424, 1.25)
+        self.assertEqual(lay.page_size(0), (1424, 4))
 
     def test_his_real_scales_measured_pages(self):
-        """The pages measured pixel-exact at his real 125 and 150 % (step B,
-        2026-12-10): verify.pdf p. 1 at 1424 and 1168 DIP, PNGs 1780x2518
-        and 1752x2478, shown 2518 and 2478 rows."""
+        """verify.pdf p. 1 at his real 125 and 150 % widths (1424, 1168):
+        E 2013.94 and 1651.88 -> 2012 (503 steps of 4) and 1652, drawn at
+        exactly 1780 x 2515 and 1752 x 2478."""
         lay = Layout(boxes((595.276, 841.89)))
         lay.set_width(1424, 1.25)
-        self.assertEqual(lay.page_size(0), (1424, 2014))     # 2518 / 1.25
+        self.assertEqual(lay.page_size(0), (1424, 2012))
         lay.set_width(1168, 1.5)
-        self.assertEqual(lay.page_size(0), (1168, 1652))     # 2478 / 1.5
+        self.assertEqual(lay.page_size(0), (1168, 1652))
 
     def test_a_scale_change_alone_lays_out_again(self):
         lay = Layout(boxes((595.276, 841.89)) * 3)
         lay.set_width(1000, 1.0)
         before = (lay.page_size(0), lay.total_height())
-        self.assertEqual(before[0], (1000, 1415))           # 1414.29
-        lay.set_width(1000, 1.25)      # 1767.86 rows: 1768, over 1.25 1414.4
-        self.assertEqual(lay.page_size(0), (1000, 1414))
+        self.assertEqual(before[0], (1000, 1415))           # 1414.29, up
+        lay.set_width(1000, 1.25)      # nearest multiple of 4: 1416
+        self.assertEqual(lay.page_size(0), (1000, 1416))
         self.assertNotEqual(lay.total_height(), before[1])
         self.assertEqual(lay.scale, 1.25)
+
+    def test_y_ratio_is_the_declared_over_the_exact_height(self):
+        """k = H / E at a scale, so the maps follow the page drawn at H rows;
+        exactly 1.0 at 1.0 (H / E there would ADD an offset: drawn_px's
+        extra row is padding, the ink uniform; the attack's trap 1) and for
+        a box that was not read."""
+        lay = Layout(boxes((595.276, 841.89), (0.0, 0.0), (960.0, 540.0)))
+        lay.set_width(1424, 1.0)
+        self.assertEqual([lay.y_ratio(i) for i in range(3)], [1.0] * 3)
+        lay.set_width(1424, 1.25)
+        exact = 1424 * 841.89 / 595.276
+        self.assertAlmostEqual(lay.y_ratio(0), 2012 / exact, places=12)
+        self.assertNotEqual(lay.y_ratio(0), 1.0)
+        self.assertEqual(lay.y_ratio(1), 1.0)       # not read: as before
+        self.assertAlmostEqual(lay.y_ratio(2), 800 / (1424 * 0.5625))  # E 801
+        sx, sy = lay.page_scale(0)
+        self.assertAlmostEqual(sx, 1424 / 595.276)
+        self.assertAlmostEqual(sy, sx * lay.y_ratio(0))
+
+    def test_y_at_and_point_pt_round_trip_with_the_stretch(self):
+        """The page's foot in points lands at the box's foot (H, not E),
+        and a press there reads back the same point: y_at and point_pt are
+        one map, y_ratio in both directions. Without k the foot would land
+        1.94 units above the box's end at 125 %."""
+        lay = Layout(boxes((595.276, 841.89), (612.0, 792.0)), chrome=22.0)
+        for scale, width in ((1.25, 1424), (1.5, 1168), (1.75, 1000),
+                             (2.0, 613), (1.0, 1427)):
+            lay.set_width(width, scale)
+            for page in (0, 1):
+                top = lay.offsets()[page] + lay.chrome
+                h_pt = lay.boxes[page].h_pt
+                h = lay.page_size(page)[1]
+                foot = lay.y_at(page, h_pt)
+                if scale != 1.0:
+                    self.assertAlmostEqual(foot - top, h, places=6)
+                for y_pt in (0.0, 100.0, 421.0, h_pt * 0.9, h_pt - 0.5):
+                    y = lay.y_at(page, y_pt)
+                    got = lay.point_pt(30.0, y, 0.0)
+                    self.assertEqual(got[0], page)
+                    self.assertAlmostEqual(got[2], y_pt, places=6,
+                                           msg=(scale, width, page, y_pt))
+                    self.assertAlmostEqual(got[1], 30.0 * lay.boxes[page]
+                                           .w_pt / width, places=9)
+        lay.set_width(1424, 1.25)
+        exact = 1424 * 841.89 / 595.276
+        self.assertAlmostEqual(lay.y_at(0, 841.89) - lay.chrome,
+                               exact * (2012 / exact), places=6)
 
     def test_pixel_step_and_render_px(self):
         self.assertEqual([pixel_step(s) for s in

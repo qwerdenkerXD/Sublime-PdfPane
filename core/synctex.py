@@ -299,18 +299,20 @@ def record_box(record, box):
     return x0, y0, x1, y1
 
 
-def record_rect(record, box, width_px):
+def record_rect(record, box, width_px, y_ratio=1.0):
     """A view record -> (x, y, w, h) in image pixels, or None if degenerate.
 
-    Pixels are rendered points scaled by width_px / box.w_pt, and pixels map
-    1:1 to layout units, so this is directly a band.
+    Pixels are rendered points scaled by width_px / box.w_pt across, and by
+    that times `y_ratio` down (the page's Layout.y_ratio: 077 rows), and
+    pixels map 1:1 to layout units, so this is directly a band.
     """
     rect = record_box(record, box)
     if rect is None or width_px <= 0:
         return None
     scale = float(width_px) / box.w_pt
+    down = scale * y_ratio
     x0, y0, x1, y1 = rect
-    return x0 * scale, y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale
+    return x0 * scale, y0 * down, (x1 - x0) * scale, (y1 - y0) * down
 
 
 def probe_point(box, x0, y0, x1, y1):

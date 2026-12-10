@@ -52,7 +52,7 @@ from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       wsl_to_win)
 import renderer
 import pdftext
-from layout import Layout, pixel_step, render_px
+from layout import Layout, render_px
 import planted_spin
 
 FIXTURES = os.path.join(HERE, "fixtures")
@@ -744,42 +744,6 @@ class TestRender(unittest.TestCase):
                                 % (backend.name, os.path.basename(pdf),
                                    page, width))
 
-    def test_at_a_display_scale_the_png_is_the_declared_size_times_it(self):
-        """077: at a display scale the page is declared `width` units wide
-        and rasterised render_px(width, scale) device px wide; its declared
-        height is the PNG's rows over the scale, to the nearest unit -- so
-        the PNG is exactly the box across, and at most scale / 2 rows off it
-        down. Widths on each scale's grid (pixel_step), plain and tinted;
-        his real 125 / 150 % widths (1424, 1168) among them."""
-        cases = ((SLIDES, [1]), (ROTATED, [1, 111, 112]),
-                 (VERIFY, [1, 17]))
-        for backend in BACKENDS:
-            for pdf, pages in cases:
-                boxes = backend.geometry(pdf)
-                lay = Layout(boxes)
-                for scale, width in ((1.25, 1424), (1.25, 612), (1.5, 1168),
-                                     (1.5, 802), (1.75, 1000), (2.0, 613)):
-                    self.assertEqual(width % pixel_step(scale), 0)
-                    lay.set_width(width, scale)
-                    device = render_px(width, scale)
-                    self.assertEqual(device, width * scale)
-                    runs = [backend.render(pdf, pages, device,
-                                           page_count=len(boxes))]
-                    if backend.supports_tint:
-                        runs.append(backend.render_tinted(
-                            pdf, pages, device, 0x000000, 0xffffff,
-                            page_count=len(boxes)))
-                    for pngs in runs:
-                        for page, png in pngs.items():
-                            w, h = lay.page_size(page - 1)
-                            got_w, got_h = png_size(png)
-                            label = "%s %s page %d at %d x %.2f" % (
-                                backend.name, os.path.basename(pdf), page,
-                                width, scale)
-                            self.assertEqual(got_w, w * scale, label)
-                            self.assertLessEqual(abs(got_h - h * scale),
-                                                 scale / 2, label)
-
     def test_out_of_range_pages_are_dropped_not_rendered(self):
         """mutool renders page 4 when asked for page 999 of a 4-page file, so
         an out-of-range request must never reach it."""
@@ -802,6 +766,226 @@ class TestRender(unittest.TestCase):
         self.assertFalse(POPPLER.supports_invert)
         with self.assertRaises(RendererError):
             POPPLER.render(SLIDES, [1], 400, invert=True, page_count=4)
+
+
+# ------------------------------------------------- 077 rows: exact dims
+
+def one_page_pdf(path, media, crop=None, rotate=0):
+    """A one-page PDF of a hostile box: a cross over the MediaBox."""
+    content = ("0 0 0 RG 2 w %g %g m %g %g l S %g %g m %g %g l S"
+               % (media[0], media[1], media[2], media[3],
+                  media[0], media[3], media[2], media[1])).encode()
+    page = "<< /Type /Page /Parent 2 0 R /MediaBox [%s] %s %s " \
+        "/Contents 4 0 R >>" % (
+            " ".join("%g" % v for v in media),
+            ("/CropBox [%s]" % " ".join("%g" % v for v in crop))
+            if crop else "", ("/Rotate %d" % rotate) if rotate else "")
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", page.encode(),
+            b"<< /Length %d >>\nstream\n" % len(content) + content
+            + b"\nendstream"]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += (b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (len(objs) + 1, xref))
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+#: The design's hostile boxes (design-rows.md §6): X-ROW-FLOAT's, a 4:3 box
+#: pdfinfo rounds, an offset and an inset CropBox, /Rotate 270 and 90, a
+#: square (X-ROW-POPPLER's).
+HOSTILE = {"odd.pdf": ([0, 0, 433.13, 611.97], None, 0),
+           "beamer.pdf": ([0, 0, 362.835, 272.126], None, 0),
+           "crop-offset.pdf": ([0, 0, 612, 792], [37.3, 51.7, 571.1, 760.9],
+                               0),
+           "rot270.pdf": ([0, 0, 595.276, 841.89], None, 270),
+           "rot90-crop.pdf": ([0, 0, 612, 792], [20.5, 30.25, 600, 780], 90),
+           "square.pdf": ([0, 0, 600, 600], None, 0)}
+#: Each scale with a width on its grid; his real 125 / 150 % fits first.
+SCALED = ((1.25, 1424), (1.25, 612), (1.5, 1168), (1.5, 802), (1.75, 1000),
+          (2.0, 613))
+
+
+class TestExactRows(unittest.TestCase):
+    """077 rows (design-rows.md rev 2): at a display scale every page is
+    drawn at exactly its box's device px, raster_dims, on every path."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="exact rows ")    # a space
+        cls.hostile = []
+        for name, (media, crop, rotate) in sorted(HOSTILE.items()):
+            path = os.path.join(cls.tmp, name)
+            one_page_pdf(path, media, crop, rotate)
+            cls.hostile.append((path, [1]))
+        cls.tall = os.path.join(cls.tmp, "tall.pdf")
+        one_page_pdf(cls.tall, [0, 0, 612, 20000])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def runs(self, backend, pdf, pages, width, dims, count):
+        """The plain render and, where there is one, the tinted."""
+        got = [backend.render(pdf, pages, width, page_count=count,
+                              dims=dims)]
+        if backend.supports_tint:
+            got.append(backend.render_tinted(pdf, pages, width, 0x000000,
+                                             0xffffff, page_count=count,
+                                             dims=dims))
+        return got
+
+    def test_every_page_is_drawn_at_exactly_its_box(self):
+        """The PNG is (W s, H s) -- page_size times the scale -- for every
+        fixture page and hostile box, on mutool's draw and tint and on
+        pdftoppm; each mixed-size call (verify's A4, landscape, rotated and
+        narrow pages together) groups by size."""
+        cases = [(SLIDES, [1]), (ROTATED, [1, 111, 112]),
+                 (VERIFY, [1, 17, 18, 19]), (INHERITED, [1])] + self.hostile
+        for backend in BACKENDS:
+            for pdf, pages in cases:
+                boxes = backend.geometry(pdf)
+                lay = Layout(boxes)
+                for scale, width in SCALED:
+                    lay.set_width(width, scale)
+                    dims = {n: renderer.raster_dims(width, scale,
+                                                    boxes[n - 1])
+                            for n in pages}
+                    for pngs in self.runs(backend, pdf, pages,
+                                          render_px(width, scale), dims,
+                                          len(boxes)):
+                        self.assertEqual(sorted(pngs), pages)
+                        for n, png in pngs.items():
+                            w, h = lay.page_size(n - 1)
+                            label = "%s %s p%d at %d x %.2f" % (
+                                backend.name, os.path.basename(pdf), n,
+                                width, scale)
+                            self.assertEqual(dims[n], (w * scale, h * scale),
+                                             label)
+                            self.assertEqual(png_size(png), dims[n], label)
+
+    def test_without_dims_every_call_is_masters(self):
+        """No dims (1.0, a box not read): master's argv and the tint
+        script's page arguments, unchanged."""
+        if MUPDF is not None:
+            plain = MUPDF._draw_argv(VERIFY, "1-3", 1424, True, "pw",
+                                     MAX_RASTER_PIXELS)
+            self.assertEqual(
+                plain[plain.index("draw"):],
+                ["draw", "-o", "-", "-F", "png", "-w", "1424", "-h",
+                 str(MAX_RASTER_PIXELS // 1424), "-I", "-p", "pw",
+                 MUPDF.path(VERIFY), "1-3"])
+            sized = MUPDF._draw_argv(VERIFY, "1", 1424, False, None,
+                                     MAX_RASTER_PIXELS, (1780, 2515))
+            self.assertEqual(
+                sized[sized.index("draw"):],
+                ["draw", "-o", "-", "-F", "png", "-w", "1780", "-h", "2515",
+                 "-f", MUPDF.path(VERIFY), "1"])
+            seen = []
+
+            def run_js(script, pdf, args, password=None):
+                seen.append(list(args))
+                return 0, "", ""
+            with mock.patch.object(MUPDF, "_run_js", run_js):
+                MUPDF.render_tinted(VERIFY, [1, 2], 1424, 0, 0xffffff,
+                                    page_count=70)
+                MUPDF.render_tinted(VERIFY, [1, 2], 1780, 0, 0xffffff,
+                                    page_count=70,
+                                    dims={1: (1780, 2515)})
+            self.assertEqual(seen[0][8:], ["1", "2"])
+            self.assertEqual(seen[1][8:], ["1:1780:2515", "2"])
+        if POPPLER is not None:
+            plain = POPPLER._draw_argv(VERIFY, 1, 3, 1424, None)
+            self.assertEqual(plain[plain.index("-scale-to-y") + 1], "-1")
+            sized = POPPLER._draw_argv(VERIFY, 1, 1, 1780, None, 2515)
+            self.assertEqual(sized[sized.index("-scale-to-y") + 1], "2515")
+            self.assertEqual(sized.count("-scale-to-y"), 1)
+
+    def test_raster_dims(self):
+        """None at 1.0 and for a box not read; the box times the scale;
+        past the bound only when bounded_width really cuts the width."""
+        box = renderer.PageBox(595.276, 841.89)
+        self.assertIsNone(renderer.raster_dims(1424, 1.0, box))
+        self.assertIsNone(renderer.raster_dims(
+            1424, 1.25, renderer.PageBox(500.0, 0.0)))
+        self.assertEqual(renderer.raster_dims(1424, 1.25, box), (1780, 2515))
+        self.assertEqual(renderer.raster_dims(1168, 1.5, box), (1752, 2478))
+        tall = renderer.PageBox(612.0, 20000.0)
+        wb, hb = renderer.raster_dims(1424, 2.0, tall)
+        self.assertEqual((wb, hb), (1106, 36144))
+        self.assertLessEqual(wb * hb, MAX_RASTER_PIXELS)
+        # The attack's a1 A1-3 / a2 F5: a box a little over the bound whose
+        # width bounded_width does not cut is drawn exact, not short.
+        edge = renderer.PageBox(600.0, 1523.3719)
+        self.assertEqual(renderer.bounded_width(3969, 600.0, 1523.3719),
+                         3969)
+        self.assertEqual(renderer.raster_dims(2268, 1.75, edge),
+                         (3969, 10080))
+
+    def test_past_the_bound_every_path_draws_the_bound_exactly(self):
+        """R4: a 612 x 20000 pt page at 2.0 and a 1424-unit fit is drawn
+        1106 x 36144 on every path -- master's draw path drew 430 x 14044
+        under its fit-within -h."""
+        for backend in BACKENDS:
+            box = backend.geometry(self.tall)[0]
+            dims = {1: renderer.raster_dims(1424, 2.0, box)}
+            self.assertEqual(dims[1], (1106, 36144))
+            for pngs in self.runs(backend, self.tall, [1], 2848, dims, 1):
+                self.assertEqual(png_size(pngs[1]), (1106, 36144),
+                                 backend.name)
+
+    @needs_poppler
+    def test_a_box_poppler_did_not_read_draws_as_before(self):
+        """The attack's A1-5: degen.pdf p. 2 is 500 x 0.0001 pt; pdfinfo
+        says 0.00, so the box is not read and the page is drawn without
+        dims, as master drew it (dims 500 x 500 made pdftoppm refuse it)."""
+        degen = os.path.join(FIXTURES, "degen.pdf")
+        boxes = POPPLER.geometry(degen)
+        self.assertIsNone(renderer.raster_dims(1000, 1.25, boxes[1]))
+        pngs = POPPLER.render(degen, [2], 1250, page_count=len(boxes),
+                              dims={})
+        self.assertIn(2, pngs)
+
+    @needs_mupdf
+    def test_a_band_sits_on_its_ink(self):
+        """The attack's a3 §0, the page maps' y_ratio: verify p. 1 at 125 %
+        and a 1424-unit fit is drawn 2515 rows for its exact 2517.43; the
+        page number at its foot moves up 2 device rows, and Layout.y_at --
+        the map every band, hit and jump goes through -- moves with it.
+        Measured against the same page drawn uniform at 1780 px: the ink
+        sits where the map says to within a row, as it does uniform."""
+        x0, y0, x1 = 295.641, 737.96249, 298.6737   # stext bbox, mutool
+        boxes = MUPDF.geometry(VERIFY)
+        lay = Layout(boxes)
+        lay.set_width(1424, 1.25)
+        dims = renderer.raster_dims(1424, 1.25, boxes[0])
+        exact = MUPDF.render(VERIFY, [1], 1780, page_count=len(boxes),
+                             dims={1: dims})[1]
+        uniform = MUPDF.render(VERIFY, [1], 1780, page_count=len(boxes))[1]
+
+        def ink_top(png):
+            w, h, rows = decode_rgb_png(png)
+            cols = range(int(x0 * w / boxes[0].w_pt) - 2,
+                         int(x1 * w / boxes[0].w_pt) + 3)
+            for r in range(int(h * 0.8), h):
+                if any(sum(rows[r][c]) < 384 for c in cols):
+                    return r
+            return None
+        top = lay.offsets()[0] + lay.chrome
+        mapped = (lay.y_at(0, y0) - top) * 1.25          # device rows
+        uniform_mapped = y0 * 1780 / boxes[0].w_pt
+        drift = (ink_top(exact) - mapped) \
+            - (ink_top(uniform) - uniform_mapped)
+        self.assertEqual(png_size(exact), (1780, 2515))
+        self.assertLessEqual(abs(drift), 1.0, drift)
 
 
 # ---------------------------------------------------- backend equivalence

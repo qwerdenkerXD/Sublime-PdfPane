@@ -173,17 +173,11 @@ def fit_room(view):
 MIN_SCALE, MAX_SCALE = 0.5, 4.0
 
 
-def display_scale(view):
-    """Device pixels per layout unit in `view`'s window (077): what a page
-    raster is drawn at to be shown 1:1 on the screen. 1.0 when it cannot be
-    read, which is the behaviour before 077 (read_scale says which)."""
-    scale = read_scale(view)
-    return 1.0 if scale is None else scale
-
-
 def read_scale(view):
-    """display_scale, or None when `view`'s window's scale cannot be read
-    now: the poll's rescale test takes no reading for a change.
+    """Device pixels per layout unit in `view`'s window (077): what a page
+    raster is drawn at to be shown 1:1 on the screen. None when it cannot
+    be read now: the poll takes no reading for a change, and apply_width
+    keeps the last scale read (1.0, the behaviour before 077, before any).
 
     Sublime's layout units, and an <img>'s declared width and height, are
     DIPs (slope 1.000 at 100, 125 and 150 %, the dev rig 2026-11-17), so a
@@ -4557,11 +4551,9 @@ class Place:
             return
         page, fraction = layout.anchor_from(
             top + height / 3.0 + self.BAND_SLACK)
-        w_px = float(layout.page_size(page)[0])
-        w_pt = float(layout.boxes[page].w_pt)
+        scale = layout.page_scale(page)
         y_px = fraction * layout.page_span(page) - layout.chrome
-        self.reading = (page + 1, y_px * w_pt / w_px
-                        if w_px > 0 and w_pt > 0 else 0.0)
+        self.reading = (page + 1, y_px / scale[1] if scale else 0.0)
 
     def _scroll_to(self, position, then=None):
         """The viewer moving this view itself: a zoom, a refit, a reload, a
@@ -6987,8 +6979,13 @@ class Viewer:
 
     def apply_width(self):
         # The tab's window's scale (077), read at every refit, zoom, reload
-        # and open; the poll reads it each tick for a change.
-        self.scale = display_scale(self.view)
+        # and open; the poll reads it each tick for a change. A scale that
+        # cannot be read now keeps the last one read (1.0 before any): a
+        # refit in a moment without a window renders at the scale the
+        # poll would keep, not at 1.0 and back (the review's F4, his Q2).
+        scale = read_scale(self.view)
+        if scale is not None:
+            self.scale = scale
         self.width = self.target_width()
         self.layout.set_width(self.width, self.scale)
         # The declared width/height in each phantom is derived from this, so
@@ -9198,55 +9195,100 @@ class Viewer:
                 version = self.version
             if not batch:
                 continue
-
-            data, error, reasons, papers = {}, None, {}, {}
-            try:
-                # This Viewer's readers (R-READ-END): close() ends them.
-                with self.readers.reading():
-                    if tint is not None:
-                        rendered = self.backend.render_tinted(
-                            self.path, [p + 1 for p in batch], width,
-                            tint[0], tint[1], page_count=self.n_pages(),
-                            password=self.password,
-                            readable=READABLE in tint[2:])
-                    else:
-                        rendered = self.backend.render(
-                            self.path, [p + 1 for p in batch], width,
-                            invert=invert, page_count=self.n_pages(),
-                            password=self.password)
-                for page, png in rendered.items():
-                    data[page - 1] = encode_png(png)
-                    # The paper it landed on, read here on the worker:
-                    # what its bands are picked by (page_paper).
-                    papers[page - 1] = png_paper(png)
-                # Why a page did not come back, where the tool said
-                # (renderer.Rendered); a plain dict has nothing to add.
-                reasons = dict(getattr(rendered, "reasons", None) or {})
-            except Exception as e:
-                error = str(e)
-            # One stat after the read, here on the worker, never on the UI
-            # thread (0.2): a LaTeX build rewrites the PDF in place, and a
-            # batch that read mid-write renders pages from a document that
-            # never existed.
-            after = file_state(self.path)
-            # Every one of these is bound as a default argument, gen/width/
-            # invert included. They are locals of this loop, so a closure over
-            # them would read whatever the *next* iteration had already
-            # reassigned by the time the UI thread ran the callback -- which
-            # is precisely the staleness check in deliver(), and it would pass
-            # a render made at the old width or the old inversion as current.
-            sublime.set_timeout(
-                lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data,
-                e=error, v=version, a=after, r=reasons, p=papers:
-                self.deliver(g, w, iv, t, b, d, e, v, a, r, p), 0)
+            # 077 rows: at a display scale each page is drawn at exactly its
+            # box's device px (raster_dims), one tool call per size; the
+            # groups go in batch order and each is delivered as its call
+            # ends (the attack's a2 F2: a batch of jittered scans is a
+            # spawn a page). At 1.0 one group, no dims: master's call.
+            for group, sizes in self._render_groups(batch):
+                if group is not batch and self.generation != gen:
+                    # A newer layout came during the batch: the rest is
+                    # stale, retired as such (deliver).
+                    sublime.set_timeout(
+                        lambda g=gen, w=width, iv=invert, t=tint, b=group,
+                        v=version: self.deliver(g, w, iv, t, b, {}, None, v),
+                        0)
+                    continue
+                self._render_group(gen, width, invert, tint, version, group,
+                                   sizes)
             # Re-check immediately: the batch is out of the picture as far as
             # _next_batch is concerned (it is in `inflight`), so the worker can
             # start the next one without waiting for the delivery to land.
             with self.cond:
                 self._wake = True
 
+    def raster_dims(self, page):
+        """(w, h) device px page `page` (0-based) is drawn at now, or None:
+        drawn as before 077 (renderer.raster_dims). None at 1.0."""
+        if self.scale == 1.0 or not self.layout:
+            return None
+        return R.raster_dims(self.width, self.scale, self.layout.boxes[page])
+
+    def _render_groups(self, batch):
+        """[(pages, sizes)]: `batch` itself and None at 1.0; else its pages
+        by the size raster_dims asks, in batch order, `sizes` {page: (w, h)
+        or None} -- taken under `cond`, with the batch's identity."""
+        with self.cond:
+            if self.scale == 1.0:
+                return [(batch, None)]
+            dims = {p: self.raster_dims(p) for p in batch}
+        groups = {}
+        for p in batch:
+            groups.setdefault(dims[p], []).append(p)
+        return [(pages, {p: dims[p] for p in pages})
+                for pages in groups.values()]
+
+    def _render_group(self, gen, width, invert, tint, version, batch, sizes):
+        """Render `batch` (one size, or all of it at 1.0) and post its
+        delivery."""
+        data, error, reasons, papers = {}, None, {}, {}
+        # Asked only where there is a size: at 1.0, and for a page whose box
+        # was not read, the call is master's (every harness fake keeps it).
+        asked = {} if not sizes or None in sizes.values() else {
+            "dims": {p + 1: size for p, size in sizes.items()}}
+        try:
+            # This Viewer's readers (R-READ-END): close() ends them.
+            with self.readers.reading():
+                if tint is not None:
+                    rendered = self.backend.render_tinted(
+                        self.path, [p + 1 for p in batch], width,
+                        tint[0], tint[1], page_count=self.n_pages(),
+                        password=self.password,
+                        readable=READABLE in tint[2:], **asked)
+                else:
+                    rendered = self.backend.render(
+                        self.path, [p + 1 for p in batch], width,
+                        invert=invert, page_count=self.n_pages(),
+                        password=self.password, **asked)
+            for page, png in rendered.items():
+                data[page - 1] = encode_png(png)
+                # The paper it landed on, read here on the worker:
+                # what its bands are picked by (page_paper).
+                papers[page - 1] = png_paper(png)
+            # Why a page did not come back, where the tool said
+            # (renderer.Rendered); a plain dict has nothing to add.
+            reasons = dict(getattr(rendered, "reasons", None) or {})
+        except Exception as e:
+            error = str(e)
+        # One stat after the read, here on the worker, never on the UI
+        # thread (0.2): a LaTeX build rewrites the PDF in place, and a
+        # batch that read mid-write renders pages from a document that
+        # never existed.
+        after = file_state(self.path)
+        # Every one of these is bound as a default argument, gen/width/
+        # invert included. They are locals of the worker, so a closure over
+        # them would read whatever the *next* iteration had already
+        # reassigned by the time the UI thread ran the callback -- which
+        # is precisely the staleness check in deliver(), and it would pass
+        # a render made at the old width or the old inversion as current.
+        sublime.set_timeout(
+            lambda g=gen, w=width, iv=invert, t=tint, b=batch, d=data,
+            e=error, v=version, a=after, r=reasons, p=papers, z=sizes:
+            self.deliver(g, w, iv, t, b, d, e, v, a, r, p, z), 0)
+
     def deliver(self, gen, width, invert, tint, batch, data, error,
-                version=None, after=None, reasons=None, papers=None):
+                version=None, after=None, reasons=None, papers=None,
+                sizes=None):
         # Under the lock so that the worker, which reads these three
         # collections while deciding what to render next, never sees a batch
         # half-retired.
@@ -9281,6 +9323,20 @@ class Viewer:
                 if past_end:
                     batch = [p for p in batch if p < n]
                     data = {p: url for p, url in data.items() if p < n}
+                    stale = not batch
+            if not stale and (sizes is not None or self.scale != 1.0):
+                # 077 rows: a page drawn at another size than its box asks
+                # now is stale (the attack's a2 F1: apply_width writes the
+                # scale, width and layout outside `cond`, so a batch can
+                # take the new generation and width with the old sizes, or
+                # a rescale keep the render width). Neither kept nor
+                # failed: asked again. Never at 1.0 with a 1.0 delivery.
+                torn = [p for p in batch
+                        if (sizes or {}).get(p) != self.raster_dims(p)]
+                if torn:
+                    batch = [p for p in batch if p not in torn]
+                    data = {p: url for p, url in data.items()
+                            if p not in torn}
                     stale = not batch
             # The flash held over the previous build's raster (bare) is
             # drawn with the new one, for its whole time (below).
@@ -12687,10 +12743,9 @@ class Viewer:
         """Is `rect` on `page` inside the viewport now?"""
         try:
             y = self.layout.offsets()[page]
-            w, _h = self.layout.page_size(page)
-            scale = float(w) / self.layout.boxes[page].w_pt
-            top = y + self.layout.chrome + rect[1] * scale
-            bottom = y + self.layout.chrome + rect[3] * scale
+            down = self.layout.page_scale(page)[1]
+            top = y + self.layout.chrome + rect[1] * down
+            bottom = y + self.layout.chrome + rect[3] * down
             vy = self.tab_place.viewport_position()[1]
             vh = self.view.viewport_extent()[1]
         except Exception:
@@ -12718,9 +12773,9 @@ class Viewer:
                                for place in self.live_places())
         self.repaint_pages({e.page})
         w, h = self.layout.page_size(e.page)
-        scale = float(w) / self.layout.boxes[e.page].w_pt
         _rows, cut = overlay.bubble_rows(
-            text, [v * scale for v in rects[0]], w, h, current_header()[1])
+            text, self._page_px(e.page, rects[0]), w, h,
+            current_header()[1])
         return cut
 
     def _bubble_moved(self):
@@ -12754,6 +12809,12 @@ class Viewer:
         if not self._closed and self.view.is_valid():
             self.repaint_pages({page})
 
+    def _page_px(self, page, rect):
+        """`rect` (x0, y0, x1, y1) in page `page`'s points, in its image's
+        layout units: Layout.page_scale's factors, y_ratio included."""
+        sx, sy = self.layout.page_scale(page)
+        return [rect[0] * sx, rect[1] * sy, rect[2] * sx, rect[3] * sy]
+
     def _bubble_rows(self, i, w, h, pad):
         """The bubble's rows for page `i`, or "" (overlay.bubble_rows)."""
         bubble = self.bubble
@@ -12761,9 +12822,8 @@ class Viewer:
             return ""
         if bubble[4] != id(self.layout):
             return ""                   # a re-layout ends it
-        scale = float(w) / self.layout.boxes[i].w_pt
         rows, _cut = overlay.bubble_rows(
-            bubble[2], [v * scale for v in bubble[1]], w, h,
+            bubble[2], self._page_px(i, bubble[1]), w, h,
             current_header()[1], self.bubble_fill, self.bubble_edge, pad)
         return rows or ""
 
@@ -14433,8 +14493,10 @@ class Viewer:
         top = self.tab_place.viewport_position()[1] - offsets[page] \
             - self.layout.chrome
         bottom = top + self.view.viewport_extent()[1]
-        scale = self.layout.boxes[page].w_pt / float(w_px)
-        return max(0.0, top * scale), max(0.0, bottom * scale)
+        down = self.layout.page_scale(page)
+        if down is None:
+            return None
+        return max(0.0, top / down[1]), max(0.0, bottom / down[1])
 
     @staticmethod
     def _span_near(boxes, y_pt):
@@ -15608,7 +15670,8 @@ class Viewer:
         y = self.layout.offsets()[page]
         if rects:
             w, _h = self.layout.page_size(page)
-            scaled = pdftext.scale_rects(rects, width_pt, w)
+            scaled = pdftext.scale_rects(rects, width_pt, w,
+                                         y_ratio=self.layout.y_ratio(page))
             if scaled:
                 y += self.layout.chrome + scaled[0][1]
         # A third down, clamped at the top and the bottom: Place.third_down,
@@ -15886,10 +15949,13 @@ class Viewer:
         # Rank breaks a tie at the same top edge, and is the overlap policy:
         # a link is emitted after a line target on the same line, so the
         # link takes the press.
+        # Down by the page's y_ratio: drawn at exactly its box's rows at a
+        # display scale (077 rows), a band stays on its ink.
+        ratio = self.layout.y_ratio(page)
         for (_top, _rank, _area, rect, width_pt, src, href, pad,
              title) in sorted(pending, key=lambda entry: entry[:3]):
             for scaled in pdftext.scale_rects([rect], width_pt, width_px,
-                                              pad=pad):
+                                              pad=pad, y_ratio=ratio):
                 kept = overlay.clamp_bands([scaled + (src,)], width_px,
                                            height_px)
                 if kept:

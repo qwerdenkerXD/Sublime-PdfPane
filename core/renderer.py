@@ -3180,6 +3180,44 @@ def bounded_width(width, w_pt, h_pt, max_pixels=MAX_RASTER_PIXELS):
                       (2.0 * aspect)))
 
 
+def raster_dims(width, scale, box, max_pixels=MAX_RASTER_PIXELS):
+    """(w, h) device px a page laid `width` units wide on a display of
+    `scale` is drawn at, exactly, or None: drawn as before 077 (077 rows).
+
+    None at scale 1.0 (master's argv and bytes) and for a box that was not
+    read (layout.box_read). Otherwise the box's own size times the scale,
+    render_px of `width` and of layout.declared_height, both whole numbers
+    on the grid, so minihtml shows the PNG 1:1 down as across; the page is
+    stretched by at most step / (2 E) down, which Layout.y_ratio maps.
+
+    Past the pixel bound (R4): only when bounded_width really cuts the
+    width -- it solves w (w a + 1) <= max_pixels, so a page whose box is a
+    little over the bound but whose width it does not cut is drawn exact
+    at the box (a2 F5) -- the page is drawn uniform at the bounded width
+    and its own rows, and shown stretched, as before 077."""
+    if scale == 1.0 or not layout.box_read(box):
+        return None
+    aspect = layout.page_aspect(box)
+    wide = layout.render_px(width, scale)
+    tall = layout.render_px(layout.declared_height(width, scale, aspect),
+                            scale)
+    if max_pixels and wide * tall > max_pixels:
+        bounded = bounded_width(wide, box.w_pt, box.h_pt, max_pixels)
+        if bounded < wide:
+            return bounded, layout.drawn_px(bounded * aspect)
+    return wide, tall
+
+
+def dims_groups(pages, dims):
+    """`pages` (1-based) split by the size `dims` asks of each, in the
+    order of each size's first page: [((w, h) or None, [pages])]. A page
+    `dims` has no size for is drawn as before 077, in the None group."""
+    groups = {}
+    for n in pages:
+        groups.setdefault(dims.get(n), []).append(n)
+    return list(groups.items())
+
+
 # ------------------------------------------------------------- printing
 #
 # Print draws the chosen pages into a temp folder at print resolution, for
@@ -3749,7 +3787,9 @@ class Backend:
         raise NotImplementedError
 
     def render(self, pdf, pages, width, invert=False, page_count=None,
-               password=None, max_pixels=MAX_RASTER_PIXELS):
+               password=None, max_pixels=MAX_RASTER_PIXELS, dims=None):
+        """`dims` {page: (w, h)}: those pages drawn at exactly w x h px
+        (raster_dims); None, or a page without an entry, as before 077."""
         raise NotImplementedError
 
     def text(self, pdf, pages, page_count=None, password=None):
@@ -3757,8 +3797,9 @@ class Backend:
 
     def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
                       password=None, max_pixels=MAX_RASTER_PIXELS,
-                      readable=False):
+                      readable=False, dims=None):
         """Render remapped to two colours, or None where unsupported.
+        `dims` as render's.
 
         None rather than an exception, like stext(): a backend that cannot do
         this still renders pages perfectly well, it just cannot offer the
@@ -5666,6 +5707,9 @@ if (locked) {
 	for (var i = 10; i < scriptArgs.length; i++) {
 		var n = parseInt(scriptArgs[i]);
 		if (n < 1 || n > count) continue;
+		// "n:w:h": exactly w x h px (077 rows, raster_dims: the bound is
+		// already applied there); "n": the width, as before.
+		var sized = scriptArgs[i].split(":");
 		try {
 			var page = doc.loadPage(n - 1);
 			var b = page.getBounds();
@@ -5674,16 +5718,21 @@ if (locked) {
 			// The one place the pixel bound can be applied exactly: the page
 			// box is right here, so there is no need for mutool draw's
 			// conservative fit-within box (see raster_height_cap).
-			var scale = boundedScale(width, w, h);
+			var scale = boundedScale(width, w, h), down = scale;
+			if (sized.length == 3 && h > 0) {
+				scale = parseInt(sized[1]) / w;
+				down = parseInt(sized[2]) / h;
+			}
 			// The page is interpreted once, into a display list, and the
 			// picture, the verdict raster and readable's text are all read
 			// from it (rev5.1: on 1.28.5 a page of a million characters
 			// took 16 s to interpret, once per read).
 			var list = page.toDisplayList();
-			pix = list.toPixmap(Matrix.scale(scale, scale),
+			pix = list.toPixmap(Matrix.scale(scale, down),
 			                    ColorSpace.DeviceRGB, false);
 			var vscale = boundedScale(VERDICT_W, w, h);
-			vpix = Math.abs(vscale - scale) < 1e-9 ? pix
+			// Reused only when uniform: runPaper maps it by vscale alone.
+			vpix = Math.abs(vscale - scale) < 1e-9 && down == scale ? pix
 			       : list.toPixmap(Matrix.scale(vscale, vscale),
 			                       ColorSpace.DeviceRGB, false);
 			var pw = vpix.getWidth(), ph = vpix.getHeight(), pts = [];
@@ -7488,7 +7537,19 @@ class MuPdfBackend(Backend):
             return False
         return nums == list(range(1, count + 1))
 
-    def _draw_argv(self, pdf, spec, width, invert, password, max_pixels):
+    def _draw_argv(self, pdf, spec, width, invert, password, max_pixels,
+                   size=None):
+        if size is not None:
+            # Exactly w x h (077 rows): -f scales the two independently, so
+            # the PNG is the box's device px (measured exact on 1.23.10 and
+            # 1.28.5). The bound is raster_dims', from the page box.
+            argv = self.argv("mutool", "draw", "-o", "-", "-F", "png",
+                             "-w", int(size[0]), "-h", int(size[1]), "-f")
+            if invert:
+                argv.append("-I")
+            if password:
+                argv += ["-p", password]
+            return argv + [self.path(pdf), spec]
         argv = self.argv("mutool", "draw", "-o", "-", "-F", "png",
                          "-w", int(width))
         if max_pixels:
@@ -7504,12 +7565,27 @@ class MuPdfBackend(Backend):
         return argv
 
     def render(self, pdf, pages, width, invert=False, page_count=None,
-               password=None, max_pixels=MAX_RASTER_PIXELS):
+               password=None, max_pixels=MAX_RASTER_PIXELS, dims=None):
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
+        if dims:
+            # One call per size: -h and -f hold for every page of a call.
+            found = Rendered()
+            for size, group in dims_groups(wanted, dims):
+                got = self._render_sized(pdf, group, width, invert, password,
+                                         max_pixels, size)
+                found.update(got)
+                found.reasons.update(getattr(got, "reasons", {}))
+            return found
+        return self._render_sized(pdf, wanted, width, invert, password,
+                                  max_pixels, None)
+
+    def _render_sized(self, pdf, wanted, width, invert, password, max_pixels,
+                      size):
         rc, out, err = run_bytes(self._draw_argv(
-            pdf, page_spec(wanted), width, invert, password, max_pixels))
+            pdf, page_spec(wanted), width, invert, password, max_pixels,
+            size))
         _raise_for_stderr(err, os.path.basename(pdf), password)
         pngs = split_pngs(out)
         if len(pngs) == len(wanted):
@@ -7524,13 +7600,14 @@ class MuPdfBackend(Backend):
         if timed_out(err):
             raise RendererError(err)
         return self._render_singly(pdf, wanted, width, invert, password,
-                                   max_pixels)
+                                   max_pixels, size)
 
-    def _render_singly(self, pdf, pages, width, invert, password, max_pixels):
+    def _render_singly(self, pdf, pages, width, invert, password, max_pixels,
+                       size=None):
         found = Rendered()
         for n in pages:
             rc, out, err = run_bytes(self._draw_argv(
-                pdf, str(n), width, invert, password, max_pixels))
+                pdf, str(n), width, invert, password, max_pixels, size))
             pngs = split_pngs(out)
             if len(pngs) == 1:
                 found[n] = pngs[0]
@@ -7545,8 +7622,9 @@ class MuPdfBackend(Backend):
 
     def render_tinted(self, pdf, pages, width, ink, paper, page_count=None,
                       password=None, max_pixels=MAX_RASTER_PIXELS,
-                      readable=False):
-        """Pages remapped onto two colours. See _TINT_JS.
+                      readable=False, dims=None):
+        """Pages remapped onto two colours. See _TINT_JS. A page with `dims`
+        goes as "n:w:h" and is drawn at exactly w x h (077 rows).
 
         This is the one call in the file that cannot use stdout: the JS
         binding's Buffer can only save() to a path, and saveAsPNG unlinks its
@@ -7566,7 +7644,9 @@ class MuPdfBackend(Backend):
                     int(max_pixels),
                     1 if light_paper(_rgb(paper), _rgb(ink)) else 0,
                     READABLE if readable else SCHEME, BETTER]
-            args += [str(n) for n in wanted]
+            dims = dims or {}
+            args += ["%d:%d:%d" % ((n,) + tuple(dims[n])) if n in dims
+                     else str(n) for n in wanted]
             rc, out, err = self._run_js(_TINT_JS, pdf, args, password=password)
             _raise_for_stderr(err, os.path.basename(pdf), password)
             self._raise_for_lock(out, pdf, password)
@@ -8881,42 +8961,67 @@ class PopplerBackend(Backend):
     _DRAW_FLAGS = ["-png", "-cropbox", "-scale-dimension-before-rotation",
                    "-scale-to-y", "-1"]
 
-    def _draw_argv(self, pdf, first, last, width, password):
-        return (self.argv("pdftoppm") + self._DRAW_FLAGS + self._pw(password) +
+    def _draw_argv(self, pdf, first, last, width, password, height=None):
+        flags = self._DRAW_FLAGS
+        if height is not None:
+            # Exactly width x height (077 rows): both given, pdftoppm scales
+            # each axis to its own (measured exact, /Rotate 90 and 270 too:
+            # with -scale-dimension-before-rotation they are the OUTPUT's).
+            flags = [f for f in flags if f not in ("-scale-to-y", "-1")] + [
+                "-scale-to-y", str(int(height))]
+        return (self.argv("pdftoppm") + flags + self._pw(password) +
                 ["-scale-to-x", str(int(width)), "-f", str(first),
                  "-l", str(last), self.path(pdf)])
 
     def render(self, pdf, pages, width, invert=False, page_count=None,
-               password=None, max_pixels=MAX_RASTER_PIXELS):
+               password=None, max_pixels=MAX_RASTER_PIXELS, dims=None):
         wanted = clamp_pages(pages, page_count)
         if not wanted:
             return {}
         if invert:
             raise RendererError("poppler cannot invert; use the MuPDF backend")
         found = Rendered()
-        for w, group in self._by_width(pdf, wanted, width, max_pixels,
-                                       password):
-            for a, b in contiguous_runs(group):
-                rc, out, err = run_bytes(self._draw_argv(pdf, a, b, w,
-                                                         password))
-                _raise_for_stderr(err, os.path.basename(pdf), password)
-                pngs = split_pngs(out)
-                run_pages = list(range(a, b + 1))
-                if len(pngs) == len(run_pages):
-                    found.update(zip(run_pages, pngs))
-                elif timed_out(err):
-                    raise RendererError(err)    # see MuPdfBackend.render
+        if dims:
+            # The sized pages by size (raster_dims bounded them); the rest
+            # as before 077.
+            groups, rest = [], []
+            for size, group in dims_groups(wanted, dims):
+                if size is None:
+                    rest = group
                 else:
-                    singly = self._render_singly(pdf, run_pages, w, password)
-                    found.update(singly)
-                    found.reasons.update(singly.reasons)
+                    groups.append((size, group))
+            for (w, h), group in groups:
+                self._render_runs(found, pdf, group, w, password, h)
+            wanted = rest
+        for w, group in self._by_width(pdf, wanted, width, max_pixels,
+                                       password) if wanted else ():
+            self._render_runs(found, pdf, group, w, password, None)
         return found
 
-    def _render_singly(self, pdf, pages, width, password):
+    def _render_runs(self, found, pdf, group, w, password, height):
+        """Each contiguous run of `group` at width `w` (and `height`, when
+        sized) into `found`."""
+        for a, b in contiguous_runs(group):
+            rc, out, err = run_bytes(self._draw_argv(pdf, a, b, w,
+                                                     password, height))
+            _raise_for_stderr(err, os.path.basename(pdf), password)
+            pngs = split_pngs(out)
+            run_pages = list(range(a, b + 1))
+            if len(pngs) == len(run_pages):
+                found.update(zip(run_pages, pngs))
+            elif timed_out(err):
+                raise RendererError(err)    # see MuPdfBackend.render
+            else:
+                singly = self._render_singly(pdf, run_pages, w, password,
+                                             height)
+                found.update(singly)
+                found.reasons.update(singly.reasons)
+
+    def _render_singly(self, pdf, pages, width, password, height=None):
         found = Rendered()
         for n in pages:
             rc, out, err = run_bytes(self._draw_argv(pdf, n, n, width,
-                                                     password))
+                                                     password, height))
             pngs = split_pngs(out)
             if len(pngs) == 1:
                 found[n] = pngs[0]

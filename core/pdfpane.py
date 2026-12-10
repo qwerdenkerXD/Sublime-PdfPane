@@ -9117,10 +9117,14 @@ class PdfPaneExportPngCommand(PdfPaneBase):
                 # goes into someone else's document, and the tab's page
                 # appearance is the reader's, not the page's. At the
                 # pixels the page has on the screen (077: render_width).
+                # At a display scale its exact size (077 rows): the
+                # screen's raster, byte for byte, in the document's colours.
+                dims = viewer.raster_dims(page - 1)
                 rendered = viewer.backend.render(
                     viewer.path, [page], viewer.render_width,
                     invert=False, page_count=viewer.n_pages(),
-                    password=viewer.password)
+                    password=viewer.password,
+                    **({"dims": {page: dims}} if dims else {}))
                 png = rendered.get(page)
                 if not png:
                     raise IOError("the backend produced no image")
