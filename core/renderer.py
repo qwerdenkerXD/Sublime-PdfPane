@@ -6710,8 +6710,10 @@ def _read_outline(lines):
          entries before and after it (outline order, any depth), L and U.
          In page order (L at or before U) the span runs from the top of the
          page after L's page up to U's point: the foreign entry's first page
-         is not in the document, so nothing on L's page or before is its
-         section. Out of page order (L after U) it starts after the nearest
+         is not in the document, so if it sat between L and U in page order
+         nothing on L's page or before is its section. An outline out of
+         page order can break that assumption and leave a false name
+         (X-OF-ORDER, declared). Out of page order (L after U) it starts after the nearest
          earlier kept entry at or before U (page 1's top if none) and ends
          at L's point. No U: to the end; no L: from page 1. One span per
          distinct (from, to, end); f items between the same two kept

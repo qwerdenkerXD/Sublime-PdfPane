@@ -179,11 +179,21 @@ over \\wsl.localhost, 6-8 s either way.
   outline before and after.
 - **X-OF-DROPPED** (class 1 by type, the file's own data): a page selection that drops the outline item (`mutool clean
   -gg in out 1,3-10`) leaves the leftover reading the previous section; no foreign entry is left to see.
-- **X-OF-ORDER** (class 3): out of page order the span covers from the nearest earlier entry at or before U to L,
-  hiding true names there (the jump fixture: Ch1's pp.2-3 and Ch3's page below Ch3). "U on L's page: an empty span,
-  exact" holds for an outline in page order.
-- **X-OF-ALTERNATING** (class 3, cost): distinct spans are bounded by min(kept entries, pages); alternating kept and
-  foreign entries over 2,000 pages give 1,999 spans and 0.08-0.28 ms per bar reading (was 0.001 ms). Not a bisect.
+- **X-OF-ORDER** (his "Declare it, land" 2026-12-10; class 1 by type, rare): the span assumes the foreign entry sat
+  between its outline neighbours in page order. An outline out of page order plus a deleted page can break that, and a
+  false section name remains (review 2, `outline-foreign-review/review2.md`, both mutools): an appendix listed first
+  and deleted names its leftover pages "Ch3"; a jump bookmark after the deleted section names the next section's top
+  after the one before; a deleted entry itself out of order while L ≤ U gets an empty span; no U with the deleted
+  entry before L names L above L's own heading through the first-entry rule. 300 random cases: master 42 false, this
+  change 15 (0 of them in page order), 13 of the 15 false on master too, 2 new. No rule on the outline alone closes it:
+  the deleted entry's position is gone. Locating it through the file's earlier revision (2.0) narrows it. Out of page
+  order the span also hides true names (from the nearest earlier entry at or before U to L; the jump fixture: Ch1's
+  pp.2-3 and Ch3's page above Ch3). "U on L's page: an empty span, exact" holds for an outline in page order.
+- **X-OF-ALTERNATING** (class 3, cost): spans are not bounded by the pages (2 pages with a foreign entry between each
+  of 1,001 kept entries give 1,000 spans that differ in end y: 0.061 ms per bar reading). Alternating kept and foreign
+  entries over 2,000 pages give 1,999 spans and 0.08-0.28 ms per bar reading (was 0.001 ms); with 1,000 spans every
+  title over 2,000 pages takes 87-115 ms (7.8 ms with none), built lazily per page and memoized, about 0.05 ms a page.
+  Not a bisect.
 - **X-OF-STARTROW** (class 3): inside a span ctrl+r opens on the first entry on the nearest page, which may be L -- a
   cursor, not a claim (holes do the same).
 - **X-OF-GARBAGE** (class 3, synthetic): a target that is no page at all (q18's /Pages node, q19's catalog) gets the
