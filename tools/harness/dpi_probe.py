@@ -428,6 +428,63 @@ try:
     check("H12 every page cached", sorted(v.cache) == [0, 1, 2, 3],
           repr(sorted(v.cache)))
 
+    # H13: the viewer's own map sites use k (the re-review's F1): at 1.25
+    # and a 1424-unit fit an A4 page is declared 2012 for its exact 2013.94,
+    # so a site that maps y by the width's factor lands up to ~1.9 units
+    # off at the page's foot. Each site against Layout.y_at / point_pt.
+    v, b = viewer_at(1.25, fit=1427)
+    pump(v)
+    lay = v.layout
+    top = lay.offsets()[0] + lay.chrome
+    w_pt = lay.boxes[0].w_pt
+    check("H13 the page is drawn at other rows than its width says (H != E)",
+          lay.page_size(0) == (1424, 2012) and lay.y_ratio(0) != 1.0,
+          repr((lay.page_size(0), lay.y_ratio(0))))
+    foot = (300.0, 790.0, 340.0, 805.0)            # a rect near the foot
+    v.flash = (0, foot)
+    v._html.pop(0, None)
+    bands, _hrefs, _titles = v.page_bands(0, *lay.page_size(0))
+    want = lay.y_at(0, foot[1] - 0.5) - top        # the band's 0.5-pt pad
+    check("H13 page_bands: a band at the foot starts where y_at says",
+          bands and abs(bands[0][1] - want) <= 0.75,
+          repr((bands[:1], round(want, 2))))
+    v.flash = None
+    place = Place()
+    place.viewer = v
+    place.third_down = lambda y: y
+    got = v._match_position(place, 0, w_pt, [foot])[1]
+    check("H13 _match_position: a match at the foot lands where y_at says",
+          abs(got - lay.y_at(0, foot[1])) <= 0.75,
+          repr((got, round(lay.y_at(0, foot[1]), 2))))
+    bottom = lay.y_at(0, foot[3])
+    v.tab_place.viewport_position = lambda: (0.0, bottom - 400.0)
+    v.view.viewport_extent = lambda: (900.0, 400.0 + 0.6)
+    check("H13 _in_sight: a rect whose y_at bottom is 0.6 above the "
+          "viewport's is in sight", v._in_sight(0, foot) is True)
+    v.view.viewport_extent = lambda: (900.0, 400.0 - 0.6)
+    check("H13 _in_sight: and 0.6 below it is not", v._in_sight(0, foot)
+          is False)
+    vy = lay.y_at(0, 700.0)
+    v.tab_place.viewport_position = lambda: (0.0, vy)
+    v.view.viewport_extent = lambda: (900.0, 400.0)
+    seen = v.visible_slice(0)
+    back = lay.point_pt(10.0, vy, 0.0)[2]
+    check("H13 visible_slice: its top is point_pt's of the viewport's top",
+          seen is not None and abs(seen[0] - back) < 1e-6,
+          repr((seen, back)))
+    px = v._page_px(0, foot)
+    check("H13 _page_px (the bubble): the rect's y is y_at's",
+          abs(px[1] - (lay.y_at(0, foot[1]) - top)) < 1e-6
+          and abs(px[3] - (lay.y_at(0, foot[3]) - top)) < 1e-6, repr(px))
+    reader = V.Place(v, v.view, True)
+    view_top = lay.y_at(0, 760.0) - 300.0 / 3.0 - reader.BAND_SLACK
+    reader._read_point(view_top, 300.0)
+    back = lay.point_pt(10.0, view_top + 100.0 + reader.BAND_SLACK, 0.0)
+    check("H13 Place._read_point: the reading point is point_pt's",
+          reader.reading[0] == 1 and abs(reader.reading[1] - back[2]) < 1e-6
+          and abs(reader.reading[1] - 760.0) < 1e-6,
+          repr((reader.reading, back)))
+
     # H4: max_raster_width bounds the raster in device pixels (call 3).
     V.settings().set("max_raster_width", 1500)
     v, b = viewer_at(1.5, fit=800)
@@ -518,8 +575,8 @@ try:
 
     # H10: fit height and fit page still fit at a scale (rowshort's "always
     # fits", ui_probe's room - 1 <= h <= room at 1.0): the width cut to the
-    # grid after the zoom, and the nearest-unit height, made a fitted page
-    # up to 4 units taller than the room at 125 % before height_fit.
+    # grid after the zoom, and the grid height, made a fitted page up to 4
+    # units taller than the room at 125 % before height_fit.
     shapes = (("A4", 595.276, 841.89), ("Letter", 612.0, 792.0),
               ("A4 landscape", 841.89, 595.276), ("Beamer", 362.835, 272.126))
     for scale in (1.0,) + SCALES:
@@ -551,17 +608,19 @@ try:
                             over.append((name, fit, vh, mode, h, room))
                         # Fit page of a landscape page is capped by the
                         # width: only a height fit's lower bound is fixed.
-                        # A grid width and a grid height (077 rows): up
-                        # to a width step's height plus a height step
-                        # short (7 units at 125 / 175 %, the attack's F7).
-                        floor = room - step * h_pt / w_pt - step - 1.5
+                        # A grid width and a grid height (077 rows): the
+                        # declared 7 units short at 125 / 175 % (X-DPI-FIT,
+                        # the attack's F7); elsewhere a width step's
+                        # height plus a height step.
+                        floor = (room - 7.0 if scale in (1.25, 1.75) else
+                                 room - step * h_pt / w_pt - step - 1.5)
                         if mode == "height" and h < floor \
                                 and v.width > 120:
                             short.append((name, fit, vh, h, room))
                     V.VIEWERS.pop(view.id(), None)
         check("H10 at %.2f fit height and fit page never overflow the room "
               "(%d fits)" % (scale, n), not over, repr(over[:3]))
-        check("H10 at %.2f fit height fills it to within a grid step"
+        check("H10 at %.2f fit height fills it to within its declared shortfall"
               % scale, not short, repr(short[:3]))
 
     # ------------------------------------------- the real poll and mutool

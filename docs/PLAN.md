@@ -241,13 +241,13 @@ ui_scale; the private user32 shared with the foreground test; the clone-inventor
   A4, WSL mutool 1.23.10, the review's `ev/timing.txt`): at a 1424 fit 0.48 s at 1.0, 0.71 at 1.25, 1.00 at 1.5, 1.66
   at 2.0; 2048 DIP at 125 % (1440p) 0.91 -> 1.38 s; **2560 at 150 % (4K) 1.38 -> 2.90 s**; at max_raster_width 4000
   3.1 s either way. On the worker; the stretched raster stays meanwhile. Text pages stay 0.34-0.42 s even at 3840-4000
-  px. **Mixed sizes:** one tool call per distinct size in a batch, each delivered as it ends: one call per distinct size in a batch costs 6-13 ms a call more on WSL mutool 1.23.10 and
-89-101 ms on mutool.exe 1.28.5 (through WSL's interop) [measured, `dpi-build/rows/logs/spawn.txt`, best of 3]: verify pp. 1, 17,
-18, 19 (3 sizes) +21-26 ms (WSL) / +192-202 ms (exe); 8 A4 pages with boxes jittered ±1 % (4-6 sizes at 1.25-2.0)
-+25-32 ms / +267-446 ms; ±0.1 % (2-4 sizes) +11-33 ms / +91-291 ms. Each group is delivered as its call ends, so the
-first group's pages land no later than the whole batch did. **Tall pages
-  under R4 on the draw path** (a2 F3): 612 × 20000 pt at 2.0 and 1424, master's fit-within 0.18-0.19 s, 44 MB, 297 KB;
-  R4's exact bound 0.95-1.0 s, 243 MB, 954 KB (a batch of eight such pages ~8 s on the render thread, inferred).
+  px. **Mixed sizes:** one tool call per distinct size in a batch, each delivered as it ends; each call more costs
+  6-13 ms on WSL mutool 1.23.10 and 89-101 ms on mutool.exe 1.28.5 (through WSL's interop) [measured,
+  `dpi-build/rows/logs/spawn.txt`, best of 3]: verify pp. 1, 17, 18, 19 (3 sizes) +21-26 ms (WSL) / +192-202 ms (exe);
+  8 A4 pages with boxes jittered ±1 % (4-6 sizes at 1.25-2.0) +25-32 ms / +267-446 ms; ±0.1 % (2-4 sizes) +11-33 ms /
+  +91-291 ms. The first group's pages land no later than the whole batch did. **Tall pages under R4 on the draw
+  path** (a2 F3): 612 × 20000 pt at 2.0 and 1424, master's fit-within 0.18-0.19 s, 44 MB, 297 KB; R4's exact bound
+  0.95-1.0 s, 243 MB, 954 KB (a batch of eight such pages ~8 s on the render thread, inferred).
 - **X-DPI-ROWS-32K** (the attack's A1-1; class 3, pre-existing at 1.0): every mutool path draws one row or column too
   many at some sizes once a side reaches 32768 px (float32 rounding): a 164.41 × 8276.25 pt receipt at 1.75 and W 484,
   dims 847 × 42637 (36.1 Mpx), is drawn 847 × 42638 on all four mutool paths; Poppler exact. It needs an aspect of 26.8

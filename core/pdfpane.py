@@ -9086,7 +9086,9 @@ class _ExportRefused(Exception):
 class PdfPaneExportPngCommand(PdfPaneBase):
     """Write the current page out as a PNG at the current zoom, in the
     document's own colours, at the pixels it has on the screen (077: on a
-    scaled display the raster's device px, render_width)."""
+    scaled display the screen's raster, its box's exact device px --
+    render_width wide, or a page past the 40 Mpx bound at its bounded
+    width, raster_dims)."""
 
     def run(self, edit, path=None):
         viewer = self.loaded()

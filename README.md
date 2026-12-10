@@ -1384,8 +1384,10 @@ decided it, and each one rules out the obvious alternative:
    padding left of it — and drawn at exactly that many, so minihtml shows
    it pixel for pixel at any width (half a pixel off blurs it again,
    measured at 125 % and 150 %). To land on whole pixels the page is drawn
-   up to 0.1 % taller or shorter than its shape (a 1424-pixel-wide A4 page
-   at 125 %), and highlights, links and jumps follow that.
+   a little taller or shorter than its shape — at most 2 DIP at its foot
+   at 125 %: about 0.1 % for an A4 page 1424 DIP wide, 0.25 % for a 16:9
+   slide at that width, under 1 % at 400 DIP — and highlights, links and
+   jumps follow that.
 
 Two more measurements shaped the plumbing. Rendering costs ~134 ms for the
 first page and ~42 ms for each additional page in the same call, so contiguous

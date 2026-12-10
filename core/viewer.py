@@ -6945,8 +6945,8 @@ class Viewer:
         At 1.0 `zoom` itself: drawn_px's heights never put a fitted page
         over the room (rowshort). At a scale the width is cut to the grid
         after the zoom, which a ratio against the cut width over-shoots,
-        and the nearest-unit height can stand above the exact one: the
-        fitted page was up to 4 units taller than the room at 125 %."""
+        and the grid height can stand above the exact one: the fitted page
+        was up to 4 units taller than the room at 125 %."""
         if self.scale == 1.0:
             return zoom
         fit = fit_room(self.view)
@@ -9219,8 +9219,12 @@ class Viewer:
 
     def raster_dims(self, page):
         """(w, h) device px page `page` (0-based) is drawn at now, or None:
-        drawn as before 077 (renderer.raster_dims). None at 1.0."""
-        if self.scale == 1.0 or not self.layout:
+        drawn as before 077 (renderer.raster_dims). None at 1.0, and for a
+        page the layout no longer has (the worker asks outside its try: an
+        IndexError would end the render thread; deliver drops such a page
+        as past the end)."""
+        if self.scale == 1.0 or not self.layout \
+                or page >= len(self.layout.boxes):
             return None
         return R.raster_dims(self.width, self.scale, self.layout.boxes[page])
 
