@@ -645,6 +645,10 @@ try:
     run_tick(3)
     out = V.carry_out()
     anchor = a_view._s.get("pdf_pane_anchor")
+    # Not vacuous (077 rev 4): the tab really draws the 60-px gap -- a
+    # Viewer that ignored his settings would see no change and return.
+    drawn_60 = (a.header()[0], "padding-top:%dpx" % (60 - header[1] - 3)
+                in a.html(199))
 finally:
     set_header(*header)
 truth = true_page(a_view)
@@ -652,6 +656,8 @@ check("I11 PIN a regap with the tab hidden: carry_out's place is the "
       "reader's", anchor is not None and anchor[0] + 1 == truth
       and anchor[1] < 0.1,
       "anchor %r, the reader on p.%d" % (anchor, truth))
+check("I11 the regap drew the 60-px gap (the row is not vacuous)",
+      drawn_60 == (60, True), repr(drawn_60))
 
 reset()
 for made in set(MADE):

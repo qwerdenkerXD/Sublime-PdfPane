@@ -402,7 +402,9 @@ between pages:
   150 % or 175 % it is drawn at the nearest multiple of 4, 2 and 4 pixels
   (ties up: 22 is drawn 24 at 125 % and 175 %), so every page lands on
   whole screen pixels; the title keeps its size and its place above the
-  page;
+  page. A font, size or line padding of your own for PDF tabs, or a
+  `ui_scale` that changes the line height, moves the pages after the
+  first off those pixels, and they are soft at a scale;
 - `page_title_size` (11 by default) — the title's font size in pixels, up to
   24; 0 for no titles.
 
