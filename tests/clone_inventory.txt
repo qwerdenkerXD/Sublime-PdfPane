@@ -427,7 +427,8 @@ core/viewer.py:2415	Viewer._erase_through_the_buffer	VIEWERS.direct	VIEWERS.valu
 core/viewer.py:2418	Viewer._erase_through_the_buffer	timer.any	other.apply_phantoms	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:2433	Viewer._hand_on	viewer.bare.self.view	arg of live	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2436	Viewer._hand_on	settings.key	pdf_pane_path	B	finds the buffer's keyed view
-core/viewer.py:3967	Viewer.target_width	viewer.bare.self.view	arg of fit_room	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
+core/viewer.py:6944	Viewer.width_at	viewer.bare.self.view	arg of fit_room	T	the pages' width and pad: the tab's viewport and em, on purpose (one set)
+core/viewer.py:6960	Viewer.height_fit	viewer.bare.self.view	arg of fit_room	T	the pages' width at a fit: the tab's fit room, as width_at reads it (one set; 077)
 core/viewer.py:6955	Viewer.apply_width	viewer.bare.self.view	arg of display_scale	T	the rasters' display scale: the tab's window's, on purpose (one raster set; 077 call 6)
 core/viewer.py:2474	Viewer.place	id.keyed	self.places.get	P	the places, by view id (2.6b)
 core/viewer.py:2478	Viewer.place	settings.key	pdf_pane_path	T	a keyed twin has its own Viewer: no place here
