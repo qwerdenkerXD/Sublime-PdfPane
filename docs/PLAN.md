@@ -202,6 +202,19 @@ scale refit nothing, the PNG render_width wide), H8 (the heights), H9 (no readin
 tests/test_layout.py `test_scale_one_is_the_rule_before_077`, `test_the_heights_at_a_scale_are_the_rasters_rows_over_it`,
 `test_his_real_scales_measured_pages`, `test_a_scale_change_alone_lays_out_again`, `test_pixel_step_and_render_px`;
 tests/test_renderer.py `test_at_a_display_scale_the_png_is_the_declared_size_times_it` (both backends, plain and tinted).
+19 reverts, every one red (worker / deliver / export at `width`, render_width = width, no scale read, the cap on DIPs,
+no width or pad snap, no rescale test, None as a change, ui_scale ignored or re-read, no clamp, a Windows failure as
+ui_scale, master's heights, the Layout without the scale, no height_fit, pixel_step 1, render_px truncating).
+
+**Unchanged at 1.0, shown:** a differential run of the real Viewer, worker and mutool on master 8da5db3 and this branch
+(verify, slides and rotated-and-large at three viewports: widths asked, every page size, the pad, the pages' html, the
+PNG bytes, the three fits and the width after fit height) printed identical output (`dpi-build/bin/diff10.py`,
+`logs/diff10-*.txt`). mutool.exe 1.28.5 at the six scale/width pairs of the renderer row: 36 of 36 pages within the
+rule (`logs/exe_scales.txt`).
+
+**The gate** on bf342c8 (`dpi-build/bin/runall-par.sh`, the mutool.exe 1.28.5 set, dpi_probe serial): probes 76,
+failing 0, NOT RUN 0, tmp left 0, pycache left 0; the suite 2304 tests, one failure -- clones_pin, the two fit_room
+readers `width_at` and `height_fit` unclassified -- fixed in the inventory (7f770c4); the suite on 7f770c4: 2304 tests OK, tmp left 0.
 
 ## Outline entries to a page object outside the page tree: no row, and their pages name nothing  *(built 2026-12-10, branch `outline-foreign`)*
 
