@@ -75,8 +75,9 @@ position.
 - Print the pages: *File ▸ Print…* in a PDF tab opens them in your browser,
   whose print dialog does the rest, as Sublime prints any other file — see
   [Printing](#printing). Export the current page as a PNG, in the
-  document's own colours whatever the tab shows, or hand the file to your
-  system's PDF viewer, from the palette
+  document's own colours whatever the tab shows and at the pixels it has
+  on your screen, or hand the file to your system's PDF viewer, from the
+  palette
 - Asks for the password an encrypted PDF needs, instead of refusing it
 - **Read and make annotations.** A highlight, a note or a shape someone else
   left in the file is drawn by the renderer as part of the page, and PdfPane
@@ -1197,6 +1198,10 @@ there. The ones worth knowing:
   megabytes. It counts what PdfPane retains — the inlined page and the
   phantom quoting it, in bytes as Python stores them — not the pixels
   Sublime decodes from them, which no plugin can see.
+- `max_raster_width` (4000 by default) — the widest a page is drawn, in
+  device pixels: your screen's own pixels, so on a display scaled to 150 %
+  a zoomed page stops growing at 4000 / 1.5 of Sublime's pixels wide. It
+  bounds the time a page takes to draw.
 - `prefetch_pages` (2 by default) — pages rendered ahead on each side of the
   screen, so scrolling does not wait on a render, as far as
   `cache_budget_mb` holds them.
@@ -1335,6 +1340,13 @@ they are not going to be fixed:
 - **The list's clicks and focus were measured on Windows**; macOS and Linux
   should behave the same, and nobody has watched them.
 - **Zoom is discrete.** Each step re-rasterises; there is no smooth pinch.
+- **The display's scale is read on Windows only.** Elsewhere PdfPane knows
+  only Sublime's own `ui_scale`, so on a Mac's Retina display the pages are
+  probably drawn at half the screen's pixels and soft (nobody has looked).
+  A Split View clone on a monitor of another scale than the tab's window
+  shows the tab's pages, stretched. On a scaled display a page's height
+  cannot always be said in whole screen pixels, so a page can be drawn a
+  row taller or shorter than its picture and be slightly soft down.
 - **SyncTeX will answer for a line that produced no output.** `synctex view`
   snaps a comment or preamble line to the nearest thing it knows and reports
   success, so a forward search from one lands somewhere plausible and wrong.
@@ -1362,9 +1374,14 @@ decided it, and each one rules out the obvious alternative:
    recompiled PDF can refresh in place. An html sheet would have to be rebuilt
    wholesale and would lose the position every time.
 
-4. **Image pixels map 1:1 to layout units.** Pages are rasterised to exactly
-   `viewport_extent()[0]`, so what you see is pixel-accurate rather than
-   resampled.
+4. **Image pixels map 1:1 to layout units — on a scaled display, to the
+   screen's pixels.** Pages are rasterised to the width they are laid at, so
+   what you see is pixel-accurate rather than resampled. Sublime's layout
+   units are scaled with the display (Windows at 125 % or 150 %, or
+   Sublime's `ui_scale`), and so is an image's declared size; there a page
+   is drawn at its width times the scale and declared at its width, and the
+   width and the padding left of the page are whole screen pixels — half a
+   pixel off blurs it again (measured at 125 % and 150 %: pixel for pixel).
 
 Two more measurements shaped the plumbing. Rendering costs ~134 ms for the
 first page and ~42 ms for each additional page in the same call, so contiguous

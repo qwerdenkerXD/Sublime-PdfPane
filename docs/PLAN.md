@@ -106,6 +106,103 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Pages drawn at the display's pixels: sharp at 125 and 150 % (077, step B)  *(built 2026-12-10, branch `dpi`)*
+
+**The problem (triage 077, his eye 2026-11-17).** Sublime lays out in DIPs, and an `<img>`'s declared width and
+height are DIPs; a page raster as many px wide as its declared width is stretched by the display's scale and blurred
+at 125 % and 150 % (minihtml resamples once, linearly, straight to the screen pixels it covers). The design is
+`~/.claude-scratch/pdfpane/dpi/design.md` (§3.1 step A, §3.2 step B, §7 the calls); the prototype is 657ba03..4d37821
+on `~/.claude-scratch/pdfpane/dpi/clone` (branch `dpi-proto`), ported here onto 8da5db3 by understanding (about 40
+landings since).
+
+**Measured at his real 125 % and 150 % (2026-12-10, `~/.claude-scratch/pdfpane/dpi/ana-1210/report.md`, 4213 and 4215
+alike):** step B is pixel for pixel at both: verify.pdf pp. 1-2 keep their whole high-frequency energy (hf 1.000
+across and down), mean |screen - PNG| 0.000; at 125 % the paper box is 1780 px for a 1780-px PNG, 2518 rows for 2518.
+Master reads hf 0.823 (125 %) and 0.761 (150 %). **Step A alone fails at 150 %**: the real window's fit width was
+1169 DIP, an odd number, so the box was 1753.5 px for a 1754-px PNG (hf 0.863) -- the grid is required, not a
+polish. The mechanism cards: an s-PNG declared at 1/s, at pad 0, reads colA 1.000 / rowB 1.000 / a hard edge at both
+scales; the 1x card 0.50 (125 %) and 0.46 (150 %). Step C (pages on the vertical grid, design call 4) was not needed
+for what he saw; its limit is the heights below.
+
+**What changed:**
+- `layout.pixel_step(scale)`: the fewest DIPs that are whole device px (1 at 100/200 %, 2 at 150 %, 4 at 125/175 %).
+  `layout.render_px(width, scale)`: the raster's device px. Both pure, in layout.py.
+- `Viewer.scale`, read by `display_scale(view)` at every `apply_width` (open, refit, zoom, reload). Windows:
+  `GetDpiForWindow(window.hwnd()) / 96` times Preferences' `ui_scale`; elsewhere `ui_scale` alone; clamped 0.5-4;
+  `ui_scale` read once per plugin load (Sublime applies it only at a start; 0 or less is 1). `read_scale` says None for
+  a scale that cannot be read now (no window, hwnd 0, no GetDpiForWindow, an exception, DPI 0); `display_scale` makes
+  that 1.0, master's behaviour. GetDpiForWindow is bound on the foreground test's private user32 (`_load_user32`,
+  never `ctypes.windll`), guarded, so an old Windows keeps the foreground test.
+- `Viewer.render_width` (a property: `render_px(width, scale)`): the worker renders it, `deliver`'s staleness test
+  compares it (a raster made at the old scale is stale, like one at the old width), export renders it.
+- `target_width` = `width_at(zoom)`: the fit times the zoom, capped at `max_raster_width / scale` (the bound is the
+  raster's, device px), cut down to a multiple of `pixel_step` (at most step - 1 DIP narrower).
+- `centre_pad` cuts the pad so `pad + INLINE_LEFT` is a multiple of `pixel_step` (at most step - 1 DIP left).
+- The poll reads `read_scale` each tick beside the width test; a change refits with the same 0.3 s cooldown; None is
+  no change.
+- `Layout.set_width(width, scale)` and `layout.declared_height(width, scale, aspect)`: at 1.0 drawn_px (rowshort's
+  rule, unchanged); at a scale the PNG's rows (`drawn_px(render_px · aspect)`) over the scale, to the nearest DIP.
+- `Viewer.height_fit`: a height fit's zoom, made to fit on the grid (below). 1.0 returns the zoom unchanged.
+
+**Changed against the prototype, and why:**
+- **The heights.** The prototype predates rowshort (342c043) and declared `round(W · aspect)`. Here the declared
+  height follows the raster at render_width: the PNG's rows over the scale, nearest DIP. The brief asked for "the PNG's
+  rows divided by the scale, on the grid"; **that is not reachable on the layout alone**: an integer `<img>` height
+  times 1.25 is whole only every 4 DIP, the PNG's rows are whatever the rasteriser derives from the width, and at 200 %
+  an odd row count has no DIP height at all. Measured headless (dpi_probe H8, 400 fits of an A4 page each): exact in
+  80 / 138 / 56 / 200 of 400 at 1.25 / 1.5 / 1.75 / 2.0, the rest at most scale / 2 device rows off (worst 0.5, 0.5,
+  0.75, 1.0). Master's own formula (ceil at the DIP width) is off up to +1.0 at 1.25, +1.5 at 1.75. The measured pages
+  (1424 at 125 %, 1168 at 150 %) give 2014 and 1652 either way, so the real-scale result stands. Putting every height
+  on the grid needs the rasteriser to draw the rows asked for -- `mutool draw -h -f`, the tint script's matrix and
+  pdftoppm's `-scale-to-y` per page group, our own pixel bound -- which rowshort rejected at 1.0 for the same reasons;
+  it would be its own design (X-DPI-ROWS below).
+- **`height_fit` (new).** At 1.0 drawn_px's heights never put a fitted page over the room (rowshort's review). At a
+  scale the grid broke that: `_fit` divides by the height of the CUT width and `target_width` multiplies the UNCUT fit
+  room, and the nearest-DIP height can stand above the exact one: fit height left the page up to 4 DIP taller than
+  the room in 12-23 % of fits at 125 % (headless simulation, four page shapes). `height_fit` steps the grid width to the
+  widest whose page fits; dpi_probe H10 pins it (0 overflows in 4,224 fits per scale).
+- **No reading is no change.** The prototype read a failure as 1.0 in the poll too, so a moment without a window (a
+  tab dragged between windows) would refit to 1.0 and back.
+- **ui_scale out of range** is clamped with the DPI (the prototype took anything outside 0.5-4 as 1.0).
+- **pixel_step and render_px live in layout.py**, so tests/ pins them headless.
+
+**Calls for him (the design's §7; his to overrule):**
+- **Call 2, export**: *Export page as PNG* writes the page at the pixels it has on the screen (1752 px wide at 150 %
+  where 1168 before). Keeping the DIP width is a one-word change.
+- **Call 3, max_raster_width**: it bounds the raster's device px (its text says pixels; it exists for render cost),
+  so at 150 % zoom stops at 2/3 of today's layout width -- the same screen size as at 100 %. The 40 Mpx area bound
+  applies to the device raster unchanged. `cache_budget_mb` keeps its meaning (the retained bytes): pages cost what
+  they cost (verify p. 1 71.8 -> 96.8 KB at 125 %, 60.5 -> 94.9 KB at 150 %, base64), so fewer fit ahead.
+- **Call 5, off Windows**: the scale is `ui_scale` alone; a Retina Mac stays as today (no API here says its scale;
+  unmeasured).
+- **Call 6, clones**: one raster set per Viewer, at the TAB's window's scale; a clone on a monitor of another scale
+  shows them stretched (X-DPI-CLONE).
+- (Call 1, ui_scale counts, read once per load; call 4, step C not built -- settled by his real-scale runs.)
+
+**My calls in the port:** the nearest-DIP height at a scale; `height_fit`; None in the poll; the clamp of ui_scale; the
+private user32 shared with the foreground test; the clone-inventory rows (T, one raster set).
+
+**Declared:**
+- **X-DPI-ROWS** (class 3, UX, the sharpness itself): at a scale a page whose rows do not divide is declared up to
+  scale / 2 device rows off its PNG, and whether Sublime's rounding of the box then draws it 1:1 is its own: measured
+  once, verify p. 1 declared 2014 DIP at 125 % (2517.5 px) was drawn 2518 rows, its PNG's. A box a row off its PNG is
+  resampled down that page, as master's pages were by a row before rowshort. The lever is the rasteriser drawing the
+  rows asked for (above), not the layout.
+- **X-DPI-CLONE** (call 6, class 3).
+- **X-DPI-FIT** (class 3): at a scale fit width is up to step - 1 DIP narrower than the room (3 at 125 %), fit height
+  up to a grid step shorter (one step's height, about 6 DIP for A4 at 125 %), the pad up to step - 1 DIP left of centre.
+- **X-DPI-LIVE** (unmeasured): whether Sublime itself rescales a running window when Windows' scale changes, and a
+  move to a monitor of another scale (one monitor here) -- the poll refits on any change it reads.
+
+**Rows** (each red under its revert, `~/.claude-scratch/pdfpane/dpi-build/logs/reverts.txt`): tools/harness/dpi_probe.py
+H0/H0b/H0w (the reading, off and on Windows, every failure), H1 (1.0: master's width, heights, pad), H2 (1.5: render 1200
+for 800, the `<img>` 800 wide), H3 (staleness), H4 (max_raster_width in device px), H5/H5r (export, fake and real mutool),
+H6 (the grid at 1.25/1.5/1.75/2.0), H7 (the real poll and mutool: a rescale refits with the cooldown, None and the same
+scale refit nothing, the PNG render_width wide), H8 (the heights), H9 (no reading is 1.0), H10 (fit height fits);
+tests/test_layout.py `test_scale_one_is_the_rule_before_077`, `test_the_heights_at_a_scale_are_the_rasters_rows_over_it`,
+`test_his_real_scales_measured_pages`, `test_a_scale_change_alone_lays_out_again`, `test_pixel_step_and_render_px`;
+tests/test_renderer.py `test_at_a_display_scale_the_png_is_the_declared_size_times_it` (both backends, plain and tinted).
+
 ## Outline entries to a page object outside the page tree: no row, and their pages name nothing  *(built 2026-12-10, branch `outline-foreign`)*
 
 **The problem (master, class 1 by type, pre-existing; open-threads Deferred 2026-12-09).** An outline entry whose

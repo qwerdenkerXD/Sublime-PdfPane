@@ -106,9 +106,11 @@
     // it, and none is drawn in a gap under 4 px.
     "page_title_size": 11,
 
-    // Upper bound on raster width, in pixels. Zoom multiplies the fit-width
-    // raster, and an unbounded multiplier produces PNGs large enough to stall
-    // the render thread and blow the cache budget on a single page.
+    // Upper bound on raster width, in device pixels: the screen's own
+    // pixels, so on a display scaled to 150 % the page stops growing at
+    // 4000 / 1.5 Sublime pixels wide. Zoom multiplies the fit-width raster,
+    // and an unbounded multiplier produces PNGs large enough to stall the
+    // render thread and blow the cache budget on a single page.
     "max_raster_width": 4000,
 
     // What the pages look like. "PdfPane: Select Page Appearance" picks it
