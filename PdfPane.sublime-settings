@@ -98,7 +98,10 @@
     "horizontal_margin": 28,
 
     // The whole gap between two pages, in pixels, the page's title
-    // included: 2 to 100. A change applies to open PDFs at once.
+    // included: 2 to 100. A change applies to open PDFs at once. On a
+    // display scaled to 125 / 150 / 175 % it is drawn at the nearest
+    // multiple of 4 / 2 / 4 px (22 is drawn 24 at 125 %), so the pages
+    // land on whole screen pixels.
     "page_gap": 22,
 
     // The page title's font size, in pixels: up to 24, and 0 for no

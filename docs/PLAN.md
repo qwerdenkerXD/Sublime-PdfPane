@@ -289,6 +289,52 @@ The first build's 19 reverts, every one red (`dpi-build/logs/reverts.txt`); the 
 
 **Unchanged at 1.0, shown:** the review's own differential (`dpi-review/bin/diff1.py`: the real Viewer, worker, poll, zoom and fit commands and export with real mutool; verify, slides, scanned and rotated-and-large at 4 viewports x 10 steps; widths, page sizes, offsets, pads, the phantoms' html, PNG sizes and hashes, widths asked, the export) on the rows head printed the 817 lines of master 8da5db3's, identical, and identical to the review's master record. A first master run differed at one step (zoom 3.0, a 4000-px page not yet delivered when read): a timing difference of that run; a second master run was identical (`dpi-build/logs/diff1-*.txt`). The first build's differential (`bin/diff10.py`) and gate stand as recorded there.
 
+### The page gap on the grid (077 rev 4, his "this is fine" and "so we fix only the core")  *(built 2026-12-10)*
+
+**The finding** (the rig at his real 125 %, build 40b57a5, `~/.claude-scratch/pdfpane/dpi/rows125/report.md`, runs
+193652-200521, 4215 = 4213): at the default page_gap 22 only page 1 was exact; p. 2 read 0.897 / 0.780, p. 3 0.914 /
+0.855; at page_gap 24, 20 of 20 shots were exact (pp. 1-7, the fit, zoom 0.8 and 0.64). **The mechanism**
+(`rows125/mechanism.md`, runs 202019 mech-a, 202529 mech-b, 203705 mech-c, 204825 mech-d, 205138 mech-e): a page
+line's pitch is ceil_DIP((ceil(gap·s) + H·s) / s) plus the font's extra (0 on PdfPane's pinned Consolas 11), and the
+header inside the phantom must be whole device px. **The rule H5** (`rows125/spacers-and-rows.md`, runs 211123,
+211645, 212655, 212859, 213324; 199 of 199 shots): a page is 1:1 iff its header gap·s is whole (or the box is one of
+Sublime's exempt sizes) AND its line top or its own line height·s is whole -- so with the gap and H on the grid and the
+font extra 0 a page is 1:1 wherever its line top lands (deep pages with line tops ≡ 1 mod 4, links, a search hit, the
+scheme appearance with edges, mid-page reading, split layouts, non-A4 pages and the native find's suffix all exact at
+gap 24). Design: `~/.claude-scratch/pdfpane/dpi-build/design-rows.md` Rev 3 (R8-R10, R13) and Rev 4 (R8', R12'),
+after two attacks (`attack-gap/a1|a2/report.md`).
+
+**The rule (his "this is fine").** `overlay.drawn_header(gap, size, step)`: above pixel step 1 his page_gap is drawn
+at the nearest multiple of the step, ties up, at least one step, at most the largest on-grid value within
+PAGE_GAP_MAX; the title keeps its size and its place, shrunk only to fit; at step 1 exactly `effective_header`.
+Everything gated on the step, never on the scale. Each Viewer draws its own pair from his settings (`_HEADER_SET`) at
+its scale (`Viewer.header()`): the Layout's seed chrome at load (the scale read first) and reload, the title inputs,
+the spacers' sheets, the bubble, regap. A rescale goes through the refit, no regap steps (they moved the reader,
+a1 F4); the bodies follow the title inputs. header_from_settings' lines say "at 100 %". The stand-ins (spacers) are
+unchanged (his "Declare it").
+
+**Declared:**
+- **X-DPI-GAP** (class 3): above pixel step 1 the gap is drawn at the nearest multiple of the step, ties up: 22 → 24
+  at 125 / 175 %, 22 → 20 at the step-5 scales (120 / 140 / 160 / 180 %), 100 → 96 at step 8; a title that only fit
+  his gap shrinks when it rounds down.
+- **X-DPI-FONT** (class 3, the coordinator's call, no strip): a PDF-tab font, size or line padding of his own
+  (line_padding_top/bottom are not pinned), or Sublime's ui_scale changing the bare line height (17.6 DIP at ui_scale
+  1.25), adds 1-2 DIP to the lines: pages after the first are soft.
+- **X-DPI-SPACER** (class 3, his "Declare it"): at 125 / 175 %, in a document over 64 pages, a stand-in block laid 1
+  DIP longer than counted (R-SPACER: f(P) = ceil_DIP(ceil(P·s)/s), 66 of 66 and 10 of 10) leaves PdfPane's map 1 DIP
+  above the pages below it: a jump or a click lands 1 DIP off; the pages stay sharp (H5).
+- **The exempt sizes** (1424 × 2012 and 1452 × 2052 exact with a fractional header): Sublime's own; nothing depends on
+  them.
+
+**Rows** (each red under its revert, `dpi-build/logs/reverts-rev4.txt`): test_overlay `TestTheDrawnHeader` (the
+drawn gap per step, ties up, the max clamp, the title; step 1 is effective_header for every gap and size; the header
+html at 125 %); dpi_probe H14 (the page's header at 1.0 / 1.25 / 1.5 / 1.75 / 2.0), H15 (every page line whole
+device px over a mixed document at 1.25 / 1.5 / 1.75), H17 (the rescale landing on a view that keeps its top line),
+H18 (a tab loaded at a scale seeds the drawn gap); window_probe W4 (his settings through header_from_settings, and
+the gap step really drew 30), idle_probe I11, trusted_probe's regap; test_wiring `_HEADER_SET`. Eight reverts, every one red: the drawn gap's ties down, no max clamp, no rounding, the title unshrunk at step 1, `Viewer.header` as current_header (H14), the load's scale read after the Layout (H18), regap's steps at a rescale (H17: the reader moved p.256 at 0.94 to p.257 at 0.76), and `Viewer.header` ignoring his settings (W4, both rows).
+
+**Unchanged at 1.0:** the review's differential (`dpi-review/bin/diff1.py`) on 3df3a72 against a fresh 8da5db3: 817 lines, identical (`dpi-build/logs/diff1-rev4-master-tree.txt`, `diff1-rev4-build-2.txt`); the master run equals the review's own master record. A first head run differed at one step (zoom 3.0 at the 1800-px viewport, a 4000-px page not yet delivered when read; the timing difference seen before on master too); the rerun was identical.
+
 ## Outline entries to a page object outside the page tree: no row, and their pages name nothing  *(built 2026-12-10, branch `outline-foreign`)*
 
 **The problem (master, class 1 by type, pre-existing; open-threads Deferred 2026-12-09).** An outline entry whose

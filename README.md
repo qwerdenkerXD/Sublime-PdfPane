@@ -398,7 +398,11 @@ Two settings, in Preferences ▸ Package Settings ▸ PdfPane, shape the space
 between pages:
 
 - `page_gap` (22 by default) — the whole gap between two pages in pixels,
-  the page's title included, from 2 to 100;
+  the page's title included, from 2 to 100. On a display scaled to 125 %,
+  150 % or 175 % it is drawn at the nearest multiple of 4, 2 and 4 pixels
+  (ties up: 22 is drawn 24 at 125 % and 175 %), so every page lands on
+  whole screen pixels; the title keeps its size and its place above the
+  page;
 - `page_title_size` (11 by default) — the title's font size in pixels, up to
   24; 0 for no titles.
 
