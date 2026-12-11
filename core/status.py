@@ -500,7 +500,8 @@ def display_lines(window, subject):
              % (scale if scale is not None else "not readable now",
                 V.ui_scale())]
     viewer = V.for_view(subject) if subject is not None else None
-    if viewer is not None and not V.sleeping(viewer):
+    if viewer is not None and not V.sleeping(viewer) \
+            and viewer.layout is not None:
         lines.append("tab in front   drawn at scale %s, %d layout units wide "
                      "(%d device px)" % (viewer.scale, viewer.width,
                                          viewer.render_width))
@@ -522,11 +523,15 @@ def report_text(window, subject):
     "What happened" where the cursor goes."""
     head = ["## PdfPane bug report", ""]
     notice = [
-        "<!-- Read this before you paste it. It carries your user name "
-        "inside file paths; the full path of",
-        "every file you switched to lately (the Find log's trace); and the "
-        "section titles of your open PDFs",
-        "(in their tab lines). Delete what you would rather not share.",
+        "<!-- Read this before you paste it. It carries the names of your "
+        "open PDFs;",
+        "your user name inside file paths; the full path of every file you "
+        "switched to",
+        "lately (the Find log's trace); the search you have up in each PDF "
+        "(its tab line);",
+        "and the section titles of your open PDFs (in their tab lines). "
+        "Delete what you",
+        "would rather not share.",
         "New issue: %s -->" % ISSUES, "",
         "**What happened** (what you did, what you expected, what you saw):",
         ""]

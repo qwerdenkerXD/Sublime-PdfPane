@@ -133,6 +133,9 @@ the find log and a slot to paste the console. The design is rev 3.1, `~/.claude-
 - Writers fixed on the way (design 1.3): the synctex remedy names the PDF's place's setting (`synctex_setting`: Find
   All's tool and probe pauses, the bar line and box, the cross-place sentence), the no-data box points at nothing, a
   failed synctex probe says FAILED (and comes before its refusal), the find log's counts say what they count.
+- Declared (review F3, class 3, inferred, not measured): a Report tab Sublime's hot exit restores untouched may come
+  back with its change count reset, so its first typed character may not turn it normal -- closing it after one
+  character would then ask nothing. Nothing is built for it.
 - VERIFY §7's [dev rig] box "The self-check, end to end, on the release build" left the list (withdrawn: the
   self-check is gone; report_probe covers Status and the Report headlessly).
 
@@ -1396,8 +1399,8 @@ attacks `attack-state.md` and `attack-ux.md`, the check `check-rev2.md` and `evi
   shot, ended by the answer, generation-guarded. TestNoNewTimers names it as the one allowed bounded wait
   (`WAIT_THEN_POST`), so no other wait-then-post construct passes unnamed.
 - **E2(b)'s single root build gets no main stat at the opening** (section 8 names it for a record and D-USE only).
-- **SyncTeX status runs its own full look on its thread** (a diagnostic; it can overlap a press's look of the same
-  .tex, whose sidecar reads are still single flight).
+- ~~**SyncTeX status runs its own full look on its thread**~~ -- withdrawn 2026-12-11: SyncTeX status is gone
+  (status-report build), and PdfPane: Status runs no look (it reads memory only).
 - **The store is read on a worker by the plugin_loaded sweep** (and again by any look when its stamp moved), so a
   record captions its name before that .tex's own first look (FR2).
 - **`forward_line_probe` rows changed by his Q5 and C2-3:** OP4 row 4 (no PDF: now "a PDF…", enabled), OP4b's first

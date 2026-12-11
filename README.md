@@ -1243,9 +1243,11 @@ there. The ones worth knowing:
 - **Reporting a bug.** *PdfPane: Report a bug* opens a tab with what an issue
   needs: Sublime's build, the OS, PdfPane's version, the display scale, the
   status and the find log, and a slot for the console lines you paste
-  yourself. Read it before you paste it: it carries your user name inside
-  file paths, the full path of every file you switched to lately, and the
-  section titles of your open PDFs; the console can quote your note texts.
+  yourself. Read it before you paste it: it carries the names of your open
+  PDFs, your user name inside file paths, the full path of every file you
+  switched to lately, the search you have up in each PDF (its tab line), and
+  the section titles of your open PDFs; the console can quote your note
+  texts.
 - **Search finds nothing on a PDF that plainly contains the words.** Run
   *PdfPane: Status*: its *Tools* part says the backend each place's PDFs open
   with, and a view-only tab's line says `view only (poppler …)`; on Poppler

@@ -812,12 +812,15 @@ def the_report():
               "viewport_extent   900.0 x 800.0 layout units",
               "em_width          8.250", "line_height       18.000"],
           repr(environment))
-    check("P-6 the notice names user names, the activated files' paths and "
-          "the section titles; the issue link",
-          "your user name inside file paths" in text
-          and "the full path of\nevery file you switched to lately" in text
-          and "the section titles of your open PDFs" in text
-          and S.ISSUES in text, text[:600])
+    notice = " ".join(text[:text.index("-->")].split())
+    check("P-6 the notice names the open PDFs' names, user names, the "
+          "activated files' paths, the searches and the section titles; the "
+          "issue link",
+          "the names of your open PDFs" in notice
+          and "your user name inside file paths" in notice
+          and "the full path of every file you switched to lately" in notice
+          and "the section titles of your open PDFs" in notice
+          and S.ISSUES in text, text[:700])
     check("P-6 the Status section is the panel's, without the header",
           section(text, "### Status") == S.status_lines(
               window, tabs.live, header=False), "")
@@ -836,6 +839,36 @@ def the_report():
     check("P-6 no size line under 50,000 characters",
           "characters before your additions" not in text and len(text)
           < 50000)
+    # A search up in a tab: its query is in the tab's line, so in the Report,
+    # and the notice names it (review F1).
+    tabs.live.set_status(V.FIND_STATUS_KEY, "PdfPane: 2 of 7 for my secret "
+                         "query")
+    window.front = tabs.live            # a Report tab took the front
+    searched = report(window).text
+    notice = " ".join(searched[:searched.index("-->")].split())
+    check("P-6 a search up: its query is in the Report, and the notice names "
+          "the search in each PDF",
+          "my secret query" in searched
+          and "the search you have up in each PDF (its tab line)" in notice,
+          notice)
+    tabs.live.erase_status(V.FIND_STATUS_KEY)
+    # A Viewer still loading in front (layout None): no "tab in front" line
+    # with its zero widths (review F2; design 2: a loaded Viewer).
+    loading = V.VIEWERS[tabs.live.id()]
+    kept_layout = loading.layout
+    loading.layout = None
+    real_scale = V.read_scale
+    V.read_scale = lambda view: 1.25
+    window.front = tabs.live
+    try:
+        environment = section(report(window).text, "### Environment")
+    finally:
+        loading.layout = kept_layout
+        V.read_scale = real_scale
+    check("P-6 a Viewer still loading in front: no `tab in front` line",
+          not [l for l in environment if l.startswith("tab in front")]
+          and environment[4].startswith("display scale  1.25"),
+          repr(environment))
     # His first edit: the tab becomes a normal one (N1).
     view.type("It froze.")
     check("P-6 typed in: no longer scratch, dirty (a close asks)",
