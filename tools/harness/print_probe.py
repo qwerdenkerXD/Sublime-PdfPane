@@ -253,7 +253,7 @@ check("T13 and with no Default at all: the plain message, no exception",
       repr(raised))
 sys.modules["Default.html_print"] = default_module
 
-import PdfPane.core.selfcheck as SC
+import PdfPane.core.status as SC
 
 
 def winner_line():
@@ -265,11 +265,11 @@ sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint,
 before = winner_line()
 sublime_plugin.text_command_classes.append(Later)
 after = winner_line()
-check("T13 the self-check names the winner: PdfPane's",
+check("T13 Status names the winner: PdfPane's",
       "PdfPane.core.printing" in before, before)
 check("T13 and after a later html_print, that one",
       "Later.package" in after, after)
-check("T13 the self-check says PdfPane's html_print is defined",
+check("T13 Status says PdfPane's html_print is defined",
       any("PdfPane's Print   defined" in l for l in SC.print_lines()))
 
 # Nothing to delegate to at import: no class, and an in-place reload
@@ -278,7 +278,7 @@ sublime_plugin.text_command_classes[:] = []
 PR = importlib.reload(PR)
 check("T13 nothing to hand on to at import: no html_print defined",
       "HtmlPrintCommand" not in vars(PR))
-check("T13 and the self-check says so",
+check("T13 and Status says so",
       any("not defined" in l for l in SC.print_lines()))
 sublime_plugin.text_command_classes[:] = [DefaultHtmlPrint]
 PR = importlib.reload(PR)

@@ -45,9 +45,9 @@ Then
 Open any .pdf, or run "PdfPane: Open PDF" from the command palette. Right
 click a PDF in the side bar for "Open in PdfPane".
 
-Run "PdfPane: Self-check" to see which renderer was found, where, and whether
-this build of Sublime behaves the way the package needs it to. Its output is
-the useful thing to paste into a bug report.
+Run "PdfPane: Status" to see which renderer was found and where. For a bug
+report, run "PdfPane: Report a bug": it opens what an issue needs, ready to
+paste.
 
 If a tool is installed but not found, set "mutool_path" or "pdftoppm_path" in
 Preferences > Package Settings > PdfPane > Settings. On macOS in particular,

@@ -159,7 +159,7 @@ job in flight — that is how the links race above was reproduced.
   click before the first keystroke landed, the first letter after a
   find of Sublime's own under both models of where typing then starts
   (`FakeFind.typing_from_last`), and ctrl+i in the field -- none of
-  them may send a tab to the prompt. And what the self-check says about
+  them may send a tab to the prompt. And what PdfPane: Status says about
   it (step 7): the prompt and its reason for a tab a signal sent there,
   each tab's own evidence, two tabs included, the build, and a vim mode. And
   its second review's: a second letter searched from
@@ -200,16 +200,15 @@ job in flight — that is how the links race above was reproduced.
   43c4175's four functions -- what a page shows is master's. Rows ap0
   (phantom_probe, suffix_probe) and ap4 (suffix_probe) beside it.
 - `sheet_probe.py` — **C6: a page's bands come with its picture** (rows
-  c6-1..c6-7, c6-9, c6-10; c6-8 is test_wiring's
-  `TestTheSheetIsAMemoInput`): the placeholder carries only the flash, the
-  click test's bands and the pending marks, every other band and anchor
+  c6-1..c6-7, c6-9; c6-8 is test_wiring's
+  `TestTheSheetIsAMemoInput`): the placeholder carries only the flash and
+  the pending marks, every other band and anchor
   comes with the raster, the stretched raster or the failed sheet; they
   arrive in the raster's own push and go with an eviction; a zoom keeps
   them on the stretched pages, also with the reads gate closed (through
   `_enter` and `_pause`, never a bare `reads_open`); a memo audit after
   every sheet writer; the links push redraws only resident pages; the find
-  line's cap note; the self-check's line through the command's own
-  `_collect`; the click test on a placeholder.
+  line's cap note; Status's census line through `status.synctex_lines`.
 - `bands_probe.py` — **the marks' bands follow the paper each page landed
   on** (rows bands-0..bands-6): through the real render worker and
   `deliver()` on the real MuPDF, every `page_appearance` value on Breakers
@@ -233,6 +232,14 @@ job in flight — that is how the links race above was reproduced.
   calls: `core/host.py` binds late (SUB+ G-7), so every probe's patch of the
   stub reaches the code. And that `page_appearance: "auto"` follows a
   scheme change and drops the rasters drawn in the old look.
+- `report_probe.py` — **PdfPane: Status and PdfPane: Report a bug**
+  (status-report rev 3.1, rows P-1..P-7): the snapshot from memory, each
+  line its writer's (every place's tools, the network shares' block, the
+  tabs' own bar values, SyncTeX for the file in front); the place's synctex
+  setting in every remedy; both commands refuse over an input panel; Escape's
+  context; the Report's sections, version line on hostile installs, OS by
+  build, display lines, size line, and its scratch tab turned normal at the
+  first edit; and no thread, timer, probe, lookup or document file touched.
 - `hits_probe.py` — what a highlight band costs in phantom html at real
   densities (where `MAX_HIT_BANDS` comes from), and what one unreadable page
   costs the seven batched with it. Its section 6 holds parse-stall round 2's
@@ -697,8 +704,8 @@ job in flight — that is how the links race above was reproduced.
   during a reload's geometry read and the first pick after it uses the new
   numbering, a Find All there lists the new document, a failed reload
   holds the index at failed until a good one, a find parked before a
-  reload is re-driven; on Poppler no index starts. And the SyncTeX status
-  line and inverse search's line for a page with no index, in each state.
+  reload is re-driven; on Poppler no index starts. And Status's SyncTeX
+  index line and inverse search's line for a page with no index, in each state.
   I18: a Find All supersedes a parked find step, so a reload after it
   leaves the view where it was, and a Find All again on a held, finished
   list (list_rebind) or a resumed one lands nothing. The 1,300-page PDF it needs is written in
@@ -794,7 +801,7 @@ job in flight — that is how the links race above was reproduced.
   copied line queued -- the held line down on the view, never standing
   when K-8 is said -- and a line of the heir's own left standing by the
   copy's erase, after a close and across a reload. Row 1020 (review 10's
-  F2, F3) is what `selfcheck.clipboard_lines()`
+  F2, F3) is what `status.clipboard_lines()`
   returns in each state of the route at the start and now -- the module's
   own route_status() on a world the row makes: a platform, the tools
   found, the session's variables, a `which` that raises. Row 12:

@@ -9,7 +9,7 @@ PURE_MODULES; tests/test_clipboard.py).
     not offered: Windows, macOS where osascript exists, and Linux where a
     display and its clipboard tool are found (his decision of 2026-11-12:
     not hidden until tested; 10.13). A route is present only where it can
-    run; route_status() says why there is none, for the self-check (10.13).
+    run; route_status() says why there is none, for Status (10.13).
   * the band reader -- a picture's pixels, read from a file band by band
     (a PAM of the paint on white, bottom-up), never whole (B3), and every
     read made whole however short it comes back (V11).
@@ -234,7 +234,7 @@ def route(platform=None, load=None, which=None, environ=None):
 
 
 def route_status(platform=None, load=None, which=None, environ=None):
-    """(route, None), or (None, why) -- the reason the self-check prints as
+    """(route, None), or (None, why) -- the reason Status prints as
     "Copy > Image: not available -- <why>" (10.13). A route is present only
     where it can run (10.15):
       * macOS: MacRoute, when `which("osascript")` finds it (always on
@@ -278,7 +278,7 @@ def error_text(e):
 
 
 def status_line(route, why, found=None):
-    """The self-check's line for Copy > Image's route (design v4 S9, C14;
+    """Status's line for Copy > Image's route (design v4 S9, C14;
     v4.1 10.13): which clipboard it writes, and how far that is tested --
     or, with no route, why there is none. The route is found once, at the
     start (C7), when this generation's modules are imported, so a tool
@@ -305,7 +305,7 @@ def status_line(route, why, found=None):
 
 
 def _route_name(route):
-    """A route as the self-check names it: the Windows clipboard,
+    """A route as Status names it: the Windows clipboard,
     osascript, or the Linux tool and its session."""
     if route.name == "windows":
         return "the Windows clipboard"
@@ -814,7 +814,7 @@ _EXEC = 'f=$1 e=$2; shift 2; exec "$@" <"$f" >/dev/null 2>"$e"'
 LinuxTool = collections.namedtuple("LinuxTool", "variable install argv by_path")
 #: The two tools, what each needs and how it is run (10.15 v3 (1), R3):
 #: `variable` the session variable it serves, `install` what the
-#: self-check tells a user to install, `argv` the command, and `by_path`
+#: Status tells a user to install, `argv` the command, and `by_path`
 #: whether the PNG is its last argument (stdin /dev/null) or its stdin.
 #:   * xclip: -selection clipboard, since its default is PRIMARY; the
 #:     target image/png; -i the PNG.
@@ -833,7 +833,7 @@ LINUX_ORDER = ("xclip", "wl-copy")
 
 
 def linux_tool(environ, which):
-    """(tool, None), or (None, the self-check's reason): the first tool of
+    """(tool, None), or (None, Status's reason): the first tool of
     LINUX_ORDER whose variable is set and which `which` finds -- so the
     fall-through goes by the tool found, not by the variable: a Wayland
     session with only xclip gets xclip, through XWayland. "no display"

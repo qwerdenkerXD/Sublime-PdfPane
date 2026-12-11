@@ -27,8 +27,7 @@ from . import declined
 from . import history
 from . import listing
 from . import savenet
-from . import selfcheck
-from . import printing          # already imported via selfcheck: no new cycle
+from . import printing
 from . import findpdf
 from . import status
 
@@ -5392,8 +5391,7 @@ class PdfPaneBase(sublime_plugin.TextCommand):
     state is its place, `viewer.place(self.view)`: where it is, its history,
     its page. A press in a clone is mapped by the clone's own rows
     (layout_point). In a clone of a tab not loaded nothing is offered
-    (V.viewer_of). A diagnostic measures the tab's own Viewer and view, so
-    in a clone it says where to run it instead (only_in_the_tab).
+    (V.viewer_of).
 
     Deliberately not named *Command: Sublime registers every class whose name
     ends in Command, and this one has no run() to offer.
@@ -5404,14 +5402,6 @@ class PdfPaneBase(sublime_plugin.TextCommand):
 
     def viewer(self):
         return V.viewer_of(self.view)
-
-    def only_in_the_tab(self):
-        """True, having said so, when this runs in a clone: a diagnostic
-        measures the tab's own Viewer and view (design 2.6a)."""
-        if self.tab().id() == self.view.id():
-            return False
-        sublime.status_message("PdfPane: run this in the PDF's own tab")
-        return True
 
     def is_enabled(self):
         return self.viewer() is not None
@@ -6241,27 +6231,6 @@ class PdfPaneMenuFindCommand(sublime_plugin.TextCommand):
                 window.run_command({"regex": "toggle_regex",
                                     "case": "toggle_case_sensitive",
                                     "whole_word": "toggle_whole_word"}[arg])
-
-
-class PdfPaneFindDiagnosticsCommand(sublime_plugin.WindowCommand):
-    """What the find plumbing knows and what it actually did.
-
-    Written after three rounds of "it still does not work" in which the one
-    unknown was always the same: which hop dropped it. This says so.
-    """
-
-    def run(self):
-        report = findui.diagnostics(self.window)
-        print(report)
-        view = self.window.new_file()
-        view.set_name("PdfPane find diagnostics")
-        view.set_scratch(True)
-        view.settings().set("word_wrap", False)
-        view.run_command("append", {"characters": report})
-        sublime.status_message("PdfPane: find diagnostics opened")
-
-    def is_enabled(self):
-        return True
 
 
 class PdfPaneFindClearCommand(PdfPaneBase):
@@ -7096,14 +7065,6 @@ def _source_line(res, facts):
         % name
 
 
-#: SyncTeX status' words for the rule that decided (findpdf section 5).
-_TIER_WORDS = {"E1": "pdf_pane_pdf", "E2a": "the %!TEX lines",
-               "E2b": "the %!TEX root's build", "record": "chosen in PdfPane",
-               "sibling": "the PDF beside it",
-               "duse": "the one build nearby that lists it",
-               "own": "its own name"}
-
-
 class PdfPaneChoosePdfCommand(sublime_plugin.TextCommand):
     """"PdfPane: Choose the PDF for this file…" (findpdf section 10): the
     list, or the line that names what decides; a pick is remembered, never
@@ -7163,9 +7124,9 @@ class PdfPanePageClickCommand(PdfPaneBase):
     x/y are WINDOW coordinates. Measured, not assumed: a press at (563.5,
     333.5) converted to layout (220.5, 18999.5) against a viewport at y
     18700.0, and 18999.5 - 18700.0 + the tab chrome is 333.5. So the
-    conversion is `view.window_to_layout` and it is exact -- see the
-    self-check's section 15, which prints all three numbers beside the raw
-    event so one press can say so again on another machine.
+    conversion is `view.window_to_layout` and it is exact -- the
+    self-check's section 15 printed all three numbers beside the raw event
+    (f80dbad:core/selfcheck.py).
 
     The view is why this lives here rather than in `viewer.py`: the
     conversion needs one, and everything after it is arithmetic the pure
@@ -8211,303 +8172,6 @@ class PdfPaneSourceHereCommand(PdfPaneBase):
         viewer.click(x, y, event.get("modifier_keys"), 2, action="source")
 
 
-class PdfPaneClickTestCommand(PdfPaneBase):
-    """Draw one clickable band on the page and report whether it fires.
-
-    The one measurement that has never been made inside a PdfPane tab: every
-    hotspot probe so far has run in the self-check's scratch view.
-    """
-
-    def run(self, edit, on_a_line=False, crowd=False):
-        if self.only_in_the_tab():
-            return
-        viewer = self.loaded()
-        if viewer:
-            viewer.click_test(on_a_line=on_a_line, crowd=crowd)
-
-
-class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
-    """Why SyncTeX is or is not working here, with the raw output.
-
-    Written because "forward search does nothing" has half a dozen causes
-    that all look identical from the outside: no binary, no .synctex.gz
-    because the build does not pass -synctex=1, a PDF that is not the one
-    this .tex builds, a stale sidecar, a path that cannot cross the WSL
-    boundary. The status bar can only say one of them, quietly, after the
-    fact. This says all of them, in a tab, with the command it ran.
-    """
-
-    def run(self):
-        view = self.window.active_view()
-        if view is None:
-            return
-        # A diagnostic of the tab's own Viewer and view (design 2.6a).
-        tab = V.live_keyed(view)
-        if tab is not None and tab.id() != view.id():
-            return sublime.status_message(
-                "PdfPane: run this in the PDF's own tab")
-        threading.Thread(target=self._collect, args=(view,),
-                         daemon=True).start()
-
-    def _collect(self, view):
-        out = []
-
-        def say(line=""):
-            out.append(line)
-
-        say("PdfPane: SyncTeX status")
-        say("=" * 60)
-        say("")
-        settings = V.settings()
-        say("Settings")
-        keys = ("synctex", "synctex_path")
-        if sys.platform == "win32":
-            keys += ("wsl_synctex_paths",)
-        for key in keys:
-            say("  %-18s %r" % (key, settings.get(key)))
-        say("")
-
-        # The PDF this is about, whose location's synctex runs (the tool
-        # map: a SyncTeX's location is its PDF's).
-        subject = self._subject(view)
-        state, spec, reason = V.synctex_probe(subject)
-        say("The binary")
-        for line in V.synctex_binary_lines(
-                V.location_of(subject) if subject else V.all_locations()[0]):
-            say(line)
-        say("")
-
-        path = view.file_name() or ""
-        viewer = V.for_view(view)
-        pdf = None
-        if viewer is not None:
-            pdf = viewer.path
-            say("This tab is a PdfPane view of")
-            say("  %s" % pdf)
-            say("  pages          %s" % viewer.n_pages())
-            say("  index          %s" % viewer.index_state)
-            say("  line boxes     %d page(s), %d span(s)"
-                % (len(viewer.line_boxes),
-                   sum(len(b) // 4 for b in viewer.line_boxes.values())))
-            # The tab itself, because every hotspot measurement so far was
-            # made in a scratch view and the differences live here.
-            say("  file_name()    %s" % (view.file_name() or "None"))
-            say("  read only      %s   scratch %s"
-                % (view.is_read_only(), view.is_scratch()))
-            say("  phantoms       %d in the set"
-                % len(viewer.page_record() or ()))
-            for phantom in (viewer.page_record() or ())[:1]:
-                say("  on_navigate    %r" % (phantom.on_navigate,))
-            # Usable only when the probe this tab ran found synctex: never
-            # "ready" under its own NOT FOUND, FAILED or refusal line (the
-            # rig's tool-trouble run, 9a).
-            usable = viewer.sync_usable() and state == "present"
-            say("  usable here    %s" % usable)
-            # What is actually in the phantoms on screen, rather than what
-            # the code thinks it would build. The two came apart once
-            # already: a page memoised before the index arrived kept a
-            # target-free phantom, and every click on it did nothing.
-            first, last = viewer.tab_place.visible
-            for page in range(first, last + 1):
-                html = viewer._html.get(page)
-                if html is None:
-                    continue
-                # The spans are what a press is RESOLVED against, not what
-                # is drawn: the page draws anchors only for the document's
-                # own links and the focus strip. A page with many spans and
-                # two anchors is healthy.
-                spans = len(viewer.line_boxes.get(page, ())) // 4
-                # A link over a line is no longer a worry about which was
-                # emitted last -- both anchors carry the same href and the
-                # point decides -- but how much of the page the document's
-                # own links cover is still worth saying.
-                links = viewer.links_by_page.get(page) or []
-                box = viewer.layout.boxes[page]
-                area = sum(abs((b[2] - b[0]) * (b[3] - b[1]))
-                           for b in (l.box for l in links))
-                page_area = box.w_pt * box.h_pt or 1.0
-                say("  page %-4d      %d anchor(s) on screen, %d span(s) "
-                    "known, %d link(s) covering %.1f%% of the page%s"
-                    % (page + 1,
-                       html.count('<a href="%s"' % V.CLICK_HREF),
-                       spans, len(links), 100.0 * area / page_area,
-                       viewer.sheet_note(page)))
-            if not usable:
-                say("    because: %s" % status.why_not(viewer, settings))
-            elif viewer.index_state == "complete" and viewer.line_boxes:
-                say("")
-                say("  Inverse search is ready: RIGHT-CLICK a line of")
-                say("  text and choose \"Open the source of this line\".")
-                say("  It resolves to the nearest line of text, so blank")
-                say("  paper, margins and figures do nothing.")
-                say("  (Example.sublime-mousemap has ctrl+right-click for")
-                say("  the same thing in one step.)")
-            elif viewer.index_state in ("building", "absent", "failed"):
-                # It answers per page, on the pages with line boxes, which
-                # is what N counts: after a Save As (C-11) all of them, after
-                # a failed reload none, while building the chunks read (A10).
-                say("    the text index is %s -- inverse search answers on "
-                    "%d of %d pages now" % (viewer.index_state,
-                                            len(viewer.line_boxes),
-                                            viewer.n_pages()))
-        elif path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
-                                    ".dtx")):
-            say("This tab is a LaTeX source file")
-            say("  %s" % path)
-            head = view.substr(sublime.Region(0, min(view.size(), 4096)))
-            root, out_dir = V.synctex.resolve_magic(path, head)
-            say("  %%!TEX root              %s" % (root or "(none declared)"))
-            say("  %%!TEX output_directory  %s" % (out_dir or "(none)"))
-            override = view.settings().get("pdf_pane_pdf")
-            anchor = findpdf.anchor_of(view, override)
-            say("  pdf_pane_pdf            %s%s" % (
-                override or "(unset)",
-                "   (taken from the project file's folder, %s)" % anchor
-                if anchor else ""))
-            say("")
-            say("  PDFs it could build to, best first:")
-            for candidate in V.synctex.pdf_candidates(path, root, out_dir,
-                                                      override,
-                                                      anchor=anchor):
-                say("    %s   %s" % ("EXISTS " if os.path.isfile(candidate)
-                                     else "missing", candidate))
-            # Rule P on a full look of its own (findpdf, section 11): what
-            # forward search uses, what was chosen in PdfPane, and the
-            # builds nearby that list this file.
-            facts = findpdf.capture(view, anchor=anchor)
-            look = findpdf.run_look(facts)
-            res = findpdf.decide(facts, look)
-            pdf = res.target if res.kind == findpdf.TARGET else None
-            say("")
-            if pdf:
-                say("  chosen: %s" % pdf)
-                say("  decided by: %s" % _TIER_WORDS.get(res.tier,
-                                                         res.tier))
-            elif res.kind == findpdf.CHOOSE:
-                say("  chosen: NONE -- forward search opens the list (%s)"
-                    % (res.reason or "no build nearby lists it"))
-            else:
-                say("  chosen: NONE -- %s" % (_line_of(res, facts) or "")
-                    .replace("PdfPane: ", ""))
-            record = findpdf.record_of(facts.key)
-            if record is not None:
-                check = look.record_check
-                used = res.record is not None and res.target == record["pdf"]
-                if used:
-                    how = "used"
-                elif check is not None and not check.valid:
-                    how = "not used: %s" % check.reason
-                else:
-                    how = "not used: %s decides" % _TIER_WORDS.get(
-                        res.tier, "another rule")
-                say("  chosen in PdfPane: %s (%s)" % (record["pdf"], how))
-            listing = [b for b in look.builds if b.lists]
-            say("  builds nearby that list it: %s" % (
-                "none" if not listing else ""))
-            for build in listing:
-                say("    %s%s" % (build.pdf, "   (built from %s, which is "
-                                  "gone)" % build.main if build.orphan
-                                  else ""))
-        else:
-            say("This tab is neither a PDF nor a .tex, so there is nothing")
-            say("to check. Open one and run this again.")
-
-        if pdf:
-            say("")
-            say("The SyncTeX data")
-            sidecars = V.synctex.sidecars(pdf)
-            if not sidecars:
-                base = os.path.splitext(os.path.basename(pdf))[0]
-                say("  NONE. Neither %s.synctex.gz nor %s.synctex exists "
-                    "beside the PDF." % (base, base))
-                say("")
-                say("  This is the commonest cause of \"nothing happens\":")
-                say("  the PDF was built without -synctex=1, so there is no")
-                say("  correspondence to look anything up in. Add the flag to")
-                say("  your build -- pdflatex -synctex=1, or latexmk with")
-                say("  -synctex=1 -- rebuild, and try again.")
-            else:
-                for name in sidecars:
-                    say("  %s   %d bytes" % (name, os.path.getsize(name)))
-                # Rule R's verdict (V.sync_verdict), on this thread: the
-                # open tab's, found by the one-document rule, for the build
-                # on its screen; else from the files, against our own
-                # save's record of the file -- also with the PDF closed
-                # (OS-2).
-                stale, said, sure = V.sync_verdict(pdf, viewer)
-                if said:
-                    say("  %s" % V.synctex.stale_words(
-                        V.synctex.STATUS, stale, said, sure))
-
-        if pdf and spec is not None and path.lower().endswith(
-                (".tex", ".ltx", ".latex", ".rnw", ".dtx")):
-            say("")
-            say("A real forward-search query, and what it answered")
-            line = view.rowcol(view.sel()[0].end())[0] + 1 if len(view.sel()) \
-                else 1
-            try:
-                argument = V.synctex.view_argument(
-                    line, 1, V.to_tool(spec, os.path.normpath(
-                        os.path.abspath(path)), pdf))
-                target = V.to_tool(spec, pdf)
-                say("  $ synctex view -i %s -o %s" % (argument, target))
-                raw, error = V.run_synctex(spec, ["view", "-i", argument,
-                                                  "-o", target])
-                say("")
-                if error:
-                    # A failed run (v3.15, L1): its reason, not its output.
-                    detail = getattr(error, "detail", "")
-                    say("  FAILED: %s%s" % (error, " (%s)" % detail
-                                           if detail else ""))
-                else:
-                    for record_line in (raw or "(no output)").splitlines():
-                        say("  | %s" % record_line)
-                    records = V.synctex.parse_view(raw or "")
-                    say("")
-                    say("  parsed: %d record(s)%s"
-                        % (len(records),
-                           "" if records else " -- so nothing to scroll to"))
-                    for record in records:
-                        say("    %r" % (record,))
-                    untagged = V.synctex.no_tag(raw or "")
-                    if untagged:
-                        say("  synctex does not know this file: %s"
-                            % untagged)
-                        say("  (it is not part of the document this PDF "
-                            "was built from)")
-            except Exception as e:
-                say("  the query itself failed: %s: %s"
-                    % (type(e).__name__, e))
-
-        say("")
-        text = "\n".join(out)
-        print(text)
-        sublime.set_timeout(lambda: self._show(text), 0)
-
-    @staticmethod
-    def _subject(view):
-        """The PDF SyncTeX status is about: the tab's own, or the one a
-        .tex builds to (as its section below finds it), or None."""
-        viewer = V.for_view(view)
-        if viewer is not None:
-            return viewer.path
-        path = view.file_name() or ""
-        if not path.lower().endswith((".tex", ".ltx", ".latex", ".rnw",
-                                      ".dtx")):
-            return None
-        facts = findpdf.capture(view, anchor=findpdf.anchor_of(
-            view, view.settings().get("pdf_pane_pdf")))
-        res = findpdf.decide(facts, findpdf.last_look(facts.key))
-        return res.target if res.kind == findpdf.TARGET else None
-
-    def _show(self, text):
-        view = self.window.new_file()
-        view.set_name("PdfPane SyncTeX status")
-        view.set_scratch(True)
-        view.settings().set("word_wrap", False)
-        view.run_command("append", {"characters": text})
-
-
 def _input_panel_up(window):
     """Is an input panel up in `window` -- PdfPane's note, password, Go to
     page, Export or find prompt, or another package's? Showing an output
@@ -9208,12 +8872,6 @@ class PdfPaneExportPngCommand(PdfPaneBase):
         threading.Thread(target=work, daemon=True).start()
 
 
-# The self-check lives in selfcheck.py, which defines pdf_pane_selfcheck.
-# Commands are registered by class name across every module of core/ (boot.py
-# exports them all), so a second PdfPaneSelfcheckCommand here would be two
-# classes of one name: core/__init__.plugins() refuses that as an ImportError.
-
-
 # ----------------------------------------------------------------- lifecycle
 
 def too_old():
@@ -9545,11 +9203,6 @@ def plugin_unloaded():
     # from Python, M2): from here each says STALE and does nothing (F2),
     # but the generation_free edit helpers the next generation runs.
     V.stop_commands()
-    # The self-check's own probe phantoms, which outlive the report tab.
-    try:
-        selfcheck.forget_phantoms()
-    except Exception as e:                      # pragma: no cover
-        print("PdfPane: could not clear the self-check phantoms:", e)
 
 
 def at_exit():

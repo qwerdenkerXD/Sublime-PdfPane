@@ -246,11 +246,6 @@ core/pdfpane.py:4709	PdfPaneNoteHereCommand.run	timer.any	lambda: ask(keyed.wind
 core/pdfpane.py:4746	PdfPaneNoteHereCommand.run	timer.any	lambda: ask(keyed.window() or window, typed)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/pdfpane.py:4799	PdfPaneNoteHereCommand._keyed_now	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
 core/pdfpane.py:4909	PdfPaneSourceHereCommand.run	field.on.viewer	viewer.place(self.view)._set_sync_status	P	the act's line in the view it came from (F-STATUS)
-core/pdfpane.py:4947	PdfPaneSynctexStatusCommand.run	active_view	self.window.active_view	T	diagnostic
-core/pdfpane.py:4988	PdfPaneSynctexStatusCommand._collect	for_view	V.for_view(view)	T	diagnostic of the tab's own Viewer: run refuses a clone (2.6a)
-core/pdfpane.py:5013	PdfPaneSynctexStatusCommand._collect	field.on.viewer	viewer.tab_place.visible	T	the tab's own place, on purpose (diagnostics, the open route's jump)
-core/pdfpane.py:5059	PdfPaneSynctexStatusCommand._collect	settings.key	pdf_pane_pdf	N	a .tex view's setting
-core/pdfpane.py:5135	PdfPaneSynctexStatusCommand._collect	timer.any	lambda: self._show(text)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/pdfpane.py:5164	PdfPaneReloadCommand.is_enabled	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
 core/pdfpane.py:5174	PdfPaneReloadCommand.run	settings.key	pdf_pane_path	R	the command resolves the tab (§2.6a)
 core/pdfpane.py:6361	PdfPaneReloadCommand.run	field.on.viewer	viewer.place(self.view)._set_sync_status	P	the act's line in the view it came from (F-STATUS)
@@ -276,55 +271,6 @@ core/printing.py:458	ask_pages	timer.view	lambda: quietly(ask_pages, subject, wi
 core/printing.py:550	Job._progress	timer.any	self._progress	B	print acts on the document
 core/printing.py:847	Job._open	timer.any	open_it	B	print acts on the document
 core/printing.py:1032	_post	timer.any	lambda: quietly(_tell, window, line)	B	print acts on the document
-core/selfcheck.py:227	_Steps._next	timer.any	self._next	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:243	_Bench.__init__	self.view(other class)	_Bench	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:249	_Bench.measure	self.view(other class)	_Bench	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:252	_Bench.measure	self.view(other class)	_Bench	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:258	_Bench.measure	self.view(other class)	_Bench	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:260	_Bench.measure	timer.any	lambda: callback(w - base_w, h - base_h)	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:263	_Bench.measure	timer.any	after_add	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:265	_Bench.measure	timer.any	after_clear	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:293	_watch_settle	timer.any	poll	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:295	_watch_settle	timer.any	poll	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:428	PdfPaneProbePopupCommand.is_enabled	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:432	PdfPaneProbePopupCommand.run	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:436	PdfPaneProbePopupCommand.run	field.on.viewer	viewer.tab_place.visible	T	the tab's own place, on purpose (diagnostics, the open route's jump)
-core/selfcheck.py:437	PdfPaneProbePopupCommand.run	field.on.viewer	viewer.tab_place.visible	T	the tab's own place, on purpose (diagnostics, the open route's jump)
-core/selfcheck.py:520	PdfPaneProbeMinimapCommand.is_enabled	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:530	PdfPaneProbeMinimapCommand.run	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:683	PdfPaneProbePanelWidthCommand.run	id.keyed	_WIDTH_SETS.get	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:685	PdfPaneProbePanelWidthCommand.run	id.keyed	_WIDTH_SETS[id]	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:724	PdfPaneProbePanelWidthCommand.run	timer.any	measure	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:795	PdfPaneProbePanelGrowthCommand.run	timer.any	insert	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:849	PdfPaneProbeCommand.run	active_view	self.window.active_view	T	diagnostic: the probe chooser runs a tab probe on the view the palette was opened in, as each probe's own palette row did
-core/selfcheck.py:850	PdfPaneProbeCommand.run	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:859	PdfPaneProbeCommand.run	timer.view	lambda: view.is_valid() and view.run_command(command, args)	T	diagnostic: a 0 ms timer after the quick panel closes; checks view.is_valid at run
-core/selfcheck.py:863	PdfPaneProbeCommand.run	timer.any	lambda: self.window.run_command(command, args)	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:827	PdfPaneContextProbeCommand.is_visible	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:861	PdfPaneContextProbeCommand.run	for_view	V.for_view(self.view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:971	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:972	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:973	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:974	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:979	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:981	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:983	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:984	_Check.__init__	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:1007	_Check._go	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:1018	_Check.step_env	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:1184	_Check.step_scale	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:1283	_Check.step_drift	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:1305	_Check.step_drift	timer.any	before	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:1310	_Check.step_drift	timer.any	after	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:1332	_Check.step_drift	timer.any	scrolled	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:1344	_Check.step_horizontal	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:1364	_Check.step_horizontal	timer.any	panned	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:1388	_Check.step_horizontal	timer.any	measured	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:1609	_Check.step_scaling	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:1734	_Check.step_hotspots	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:2034	_Check.finish	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:2035	_Check.finish	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:2094	_Check.visual_note	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
 core/status.py:136	find_ui	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
 core/status.py:138	find_ui	settings.key	pdf_pane_path	T	diagnostic: the tab's own Viewer and view
 core/status.py:257	_tab_lines	settings.key	pdf_pane_path	T	Status: a keyed tab's line names the tab (a clone carries no key)
@@ -560,7 +506,6 @@ core/viewer.py:5789	Viewer._hold_reveal	field.on.other	place.reader_position	P	t
 core/viewer.py:5790	Viewer._hold_reveal	timer.any	lambda: self._hold_reveal(target, attempt + 1)	P	a reveal held in the place's view (checks place.live)
 core/viewer.py:10687	Viewer._arm_flash	timer.any	lambda: self.clear_flash(gen)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:5814	Viewer.clear_flash	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
-core/viewer.py:5838	Viewer.click_test	field.on.other	self.tab_place.current_page	T	the tab's own place, on purpose: its status, the forward search (X-CLONE-FWD), the search's start, diagnostics
 core/viewer.py:5924	Viewer.visible_slice	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:5928	Viewer.visible_slice	viewer.self.view	viewport_extent	P	the place's view: viewport_extent
 core/viewer.py:5949	Viewer._report_targets	field.on.other	self.tab_place.visible	T	the tab's own place, on purpose: its status, the forward search (X-CLONE-FWD), the search's start, diagnostics
@@ -928,8 +873,6 @@ core/viewer.py:13848	Viewer.poll	viewer.self.view	id	T	the Viewer's life is its 
 core/viewer.py:13836	Viewer.tab_valid	viewer.self.view	is_valid	T	the poll's own reads: liveness, refit width, calibration and the font tick's line height are the tab's (one set of pages)
 core/viewer.py:4571	Viewer.wake	viewer.bare.self.view	arg of live	T	the Viewer's life is its keyed view's (15g)
 core/matches.py:1550	List._pdf	settings.key	pdf_pane_path	T	the list's PDF is its keyed view's key, whose location's synctex it runs (the tool map)
-core/pdfpane.py:6485	PdfPaneSynctexStatusCommand._subject	for_view	V.for_view(view)	T	diagnostic of the tab's own Viewer: run refuses a clone (2.6a)
-core/pdfpane.py:6494	PdfPaneSynctexStatusCommand._subject	settings.key	pdf_pane_pdf	N	a .tex view's setting
 core/viewer.py:5222	Viewer._woken	VIEWERS.direct	VIEWERS.get	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
 core/viewer.py:5223	Viewer._woken	VIEWERS.direct	VIEWERS[self.view.id()]	T	the keyed view's Viewer (attach, open, close, failure): one per buffer
 core/viewer.py:5222	Viewer._woken	id.keyed	VIEWERS.get	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)

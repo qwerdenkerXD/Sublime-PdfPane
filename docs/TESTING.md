@@ -1,6 +1,7 @@
 # Testing PdfPane
 
-Three layers, and each catches things the others structurally cannot.
+Two layers, and each catches things the other structurally cannot; then a
+note on the editor, and the person.
 
 ## 1. The headless suite
 
@@ -177,39 +178,17 @@ several widths for one verdict. Every revert of the rule in the hue design
 (`~/.claude-scratch/pdfpane/hue/design.md` section 8) turns its own rows red
 on 1.23.10 and on 1.28.5 (`docs/PLAN.md`, *The page appearance*).
 
-## 2. `PdfPane: Self-check`, in the editor
+## In the editor
 
-Fourteen sections measuring what minihtml actually does on the running
-build, plus four questions no measurement can answer — whether the overlay band is
-painted *over* the page, whether a hotspot is clickable, which of two
-overlapping hotspots receives the click, whether forty rows on one page each answer
-their own press, and whether an `<a>` can keep the pointer from becoming a
-hand — which are asked as pictures and probes under the report.
+The self-check that measured minihtml on the running build is gone
+(`f80dbad:core/selfcheck.py`, his decision 2026-12-11); the facts it
+measured are recorded in `docs/PLAN.md`. In-editor behaviour is measured by
+the dev rig now, with jobs of its own. For a user, *PdfPane: Status* (what
+PdfPane knows now, in the bottom panel) and *PdfPane: Report a bug* (that,
+with Sublime's build, the OS, PdfPane's version, the display scale and the
+find log, in a tab to paste) are the instruments.
 
-The last one is what inverse search rests on, and it took five rounds in
-the editor to get right. A page carries one target per line of text;
-everything measured before it used one band or eight. Two things had to
-hold, and only one did: each row keeps its own hit area at real size and
-density, **and the rows have to be written top to bottom**. Emitted
-largest-first, every row but one stopped answering — while still painting
-perfectly, which is what made it invisible. The probe puts forty ordered
-rows beside forty shuffled ones.
-
-The third is not idle curiosity: every link rectangle in the fixture corpus
-sits under a line of text, so the answer decides whether a SyncTeX line
-hotspot may be drawn over a link. Until it is answered, the viewer refuses
-to draw one there.
-
-Its first section also names the find UI every PDF tab uses, Sublime's
-panel or PdfPane's prompt, and why: the build, a vim mode, or the signal
-that sent a tab to the prompt, with that signal's evidence. The pasteable
-line carries it as `find=`.
-
-Run it after any change to the phantom markup. The design rests on measured
-behaviour that the documentation gets wrong, and every one of those
-measurements is currently from Windows/4200 only.
-
-Two habits it enforces, both learned by getting them wrong:
+Two habits the self-check enforced, both learned by getting them wrong:
 
 - **A declared `width`/`height` reserves the box whether or not the image
   decodes.** Any measurement carrying those attributes is blind to whether
@@ -226,7 +205,7 @@ Two habits it enforces, both learned by getting them wrong:
 runs a test, and refuses to continue if anything is undefined. It is
 optional — the suite has no third-party dependencies and is not going to
 grow one — but the runner says loudly when it is skipped, because this is
-the only check that reads `viewer.py`, `pdfpane.py` and `selfcheck.py` at
+the only check that reads `viewer.py`, `pdfpane.py` and `status.py` at
 all. Those are 4,000 lines the suite can never import.
 
     pip install pyflakes
@@ -238,16 +217,16 @@ sits behind `mode == "wsl"`. On Windows it was a `NameError` on a worker
 thread: SyncTeX dead for the whole session, and the traceback in a console
 nobody was watching.
 
-### And the fourth layer, which is a person
+### And the last layer, which is a person
 
-`docs/VERIFY.md` is the checklist of what none of the three layers can
+`docs/VERIFY.md` is the checklist of what none of the layers can
 answer: whether a page looks right, whether a key reaches a command, whether
 a click lands where the reader aimed. It is written per session, ordered by
 what costs most if it is wrong, and it exists because everything in this
 package that has ever been badly wrong was wrong in the editor while the
 suite was green.
 
-## 3. The stubbed-Sublime harness
+## 2. The stubbed-Sublime harness
 
 `tools/harness/` — see its README. This is how `viewer.py` and `pdfpane.py`
 get exercised despite importing `sublime`, and it is the only layer that has

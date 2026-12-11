@@ -332,7 +332,7 @@ def _for_view(view):
 V.for_view = _for_view
 
 REAL = dict(synctex_tool=V.synctex_tool, run_synctex=V.run_synctex,
-            to_tool=V.to_tool, build_time=V.build_time,
+            to_tool=V.to_tool,
             newest_sidecar=V.synctex.newest_sidecar,
             verdict=V.synctex.verdict)
 
@@ -388,7 +388,6 @@ def fresh():
     V.synctex_tool = lambda pdf=None: Spec()
     V.run_synctex = fake_run
     V.to_tool = lambda spec, path, pdf=None: path
-    V.build_time = lambda path, viewer=None: None
     V.synctex.newest_sidecar = lambda p: os.path.join(WORK,
                                                       "main.synctex.gz")
     V.synctex.verdict = lambda *a, **k: (False, "", False)
@@ -585,7 +584,6 @@ def real():
     V.synctex_tool = REAL["synctex_tool"]
     V.run_synctex = REAL["run_synctex"]
     V.to_tool = REAL["to_tool"]
-    V.build_time = REAL["build_time"]
     V.synctex.newest_sidecar = REAL["newest_sidecar"]
     V.synctex.verdict = REAL["verdict"]
     V.forget_synctex()

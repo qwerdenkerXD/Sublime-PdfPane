@@ -447,8 +447,8 @@ _EOF = b"%%EOF\n"
 MAY_NOT_BELONG = "SyncTeX data may not belong to this PDF"
 
 # The forms of a verdict's line (stale_words): a search's note, Find All's
-# header, the SyncTeX check's line.
-NOTE, LIST, STATUS = "note", "list", "status"
+# header.
+NOTE, LIST = "note", "list"
 
 # Per path, the facts of its last version read: (stamp, (facts, inputs)),
 # an LRU of _CACHE_MAX versions (the look's verdict cache is this one: one
@@ -762,7 +762,7 @@ def build_facts(pdf_path, claim):
 def verdict(sidecar, pages, built_ns, mark=None, receipt=None):
     """Rule R's verdict on `sidecar` for the PDF on screen: `pages` its page
     count (None: unknown, the pages arm skipped), `built_ns` its build's
-    mtime_ns (viewer.build_time's answer: PdfPane's own saves never move
+    mtime_ns (Viewer._shown_build's: PdfPane's own saves never move
     it), `mark` and `receipt` build_facts' answer for it.
 
     (stale, said, sure): `said` the line's sentence when stale -- one
@@ -796,12 +796,8 @@ def verdict(sidecar, pages, built_ns, mark=None, receipt=None):
 def stale_words(form, stale, said, sure=False):
     """A verdict's words in `form`, the one place every line takes them:
     NOTE, a search's "  (...)" ("" when not stale); LIST, Find All's
-    header note; STATUS, the SyncTeX check's line, fresh included. No line
-    says "rebuild it": the pages line also shows, truly, while a DVI route
-    converts (his wording, 2026-11-30)."""
-    if form == STATUS:
-        return ("STALE: " if stale and sure else "MAYBE STALE: " if stale
-                else "not judged: " if sure is None else "fresh: ") + said
+    header note. No line says "rebuild it": the pages line also shows,
+    truly, while a DVI route converts (his wording, 2026-11-30)."""
     if not stale:
         return ""
     if form == LIST:
@@ -881,7 +877,7 @@ def pdf_candidates(tex_path, root=None, output_dir=None, override=None,
     project file's, when the value is a .sublime-project's own (design
     findpdf rev 3.1, 5.2, his decision); None takes the .tex's, as before.
     Every caller passes it (resolve_pdf, the .tex's menu row, the forward
-    search command, SyncTeX status).
+    search command).
     """
     names = []
     if override:

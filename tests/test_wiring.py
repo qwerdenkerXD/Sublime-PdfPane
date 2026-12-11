@@ -54,8 +54,8 @@ WIRING = ["Default.sublime-commands",
           "Tab Context.sublime-menu"]
 
 # Where a command class can be defined. Sublime registers them across every
-# module of the package, which is why the self-check's command counts here.
-MODULES = ["pdfpane.py", "viewer.py", "selfcheck.py", "printing.py"]
+# module of the package; status.py defines none.
+MODULES = ["pdfpane.py", "viewer.py", "printing.py"]
 
 COMMAND_KEYS = ("command", "press_command", "release_command")
 
@@ -158,14 +158,14 @@ class TestWiring(unittest.TestCase):
 
     def test_the_class_name_rule_is_the_one_sublime_uses(self):
         self.assertEqual(command_name("PdfPaneOpenCommand"), "pdf_pane_open")
-        self.assertEqual(command_name("PdfPaneSynctexStatusCommand"),
-                         "pdf_pane_synctex_status")
+        self.assertEqual(command_name("PdfPaneChooseToolsCommand"),
+                         "pdf_pane_choose_tools")
 
     def test_the_commands_this_package_advertises_are_all_there(self):
         # The four that went missing, named so the failure says which.
         defined = defined_commands()
         for command in ("pdf_pane_source_here", "pdf_pane_page_click",
-                        "pdf_pane_click_test", "pdf_pane_synctex_status"):
+                        "pdf_pane_status", "pdf_pane_report_bug"):
             self.assertIn(command, defined)
 
 
@@ -663,7 +663,10 @@ class TestThePlatformWords(unittest.TestCase):
     NEVER_UNTESTED = (r"\btested\b", r"\bnot available\b",
                       r"\bdoes(?: not|n't) work\b",
                       r"\b(?:not|never|no longer)\s+untested\b")
-    POINTER = "please report it with the PdfPane line from the console"
+    # The report's way in (status-report rev 3.1, section 4: README's
+    # l. 1076-1080 rewritten).
+    POINTER = ("please report it with *PdfPane: Report a bug*, and paste the "
+               "PdfPane lines from the console")
 
     def section(self):
         text = _read("README.md")
@@ -929,7 +932,7 @@ class TestExceptionsSurviveAReload(unittest.TestCase):
         return caught
 
     def test_no_module_catches_another_module_s_class_by_name(self):
-        for name in ("pdfpane.py", "viewer.py", "findui.py", "selfcheck.py",
+        for name in ("pdfpane.py", "viewer.py", "findui.py", "status.py",
                      "renderer.py", "pdftext.py", "layout.py", "overlay.py",
                      "synctex.py", "decoys.py", "pictures.py",
                      "clipboard.py", "listing.py"):
@@ -1605,24 +1608,15 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
             self.assertIn(said, readme, "%s.%s" % (module, name))
 
 
-class TestTheSelfCheckNamesTheFindUi(unittest.TestCase):
-    """"PdfPane: Self-check" says which find UI the PDF tabs use and why
-    (step 7); findui_probe.py runs selfcheck.find_ui. This holds that the
-    report and its pasteable one-liner carry it."""
+class TestStatusNamesTheFindUi(unittest.TestCase):
+    """"PdfPane: Status" says which find UI the PDF tabs use and why (step
+    7); findui_probe.py runs status.find_ui. This holds that Status carries
+    it, and Copy > Image's route (copy-image design v4 S9)."""
 
-    def function(self, name):
-        for node in ast.walk(ast.parse(_read("selfcheck.py"))):
-            if isinstance(node, ast.FunctionDef) and node.name == name:
-                return ast.unparse(node)
-        self.fail("selfcheck.py has no %s" % name)
-
-    def test_section_one_reports_it(self):
-        self.assertIn("find_ui()", self.function("step_env"))
-        # Copy > Image's route and its status (copy-image design v4 S9).
-        self.assertIn("clipboard_lines()", self.function("step_env"))
-
-    def test_and_the_one_liner_carries_it(self):
-        self.assertIn("find_label", self.function("one_liner"))
+    def test_status_reports_it(self):
+        code = _code(_defs(_tree("status.py"))["status_lines"])
+        self.assertIn("find_ui(", code)
+        self.assertIn("clipboard_lines(", code)
 
 
 # ------------------------------------------------------------------ box 25
@@ -3254,8 +3248,7 @@ class TestTheSaveNet(unittest.TestCase):
     def test_no_write_open_on_the_pdf_outside_w1(self):
         """C-8: with the belt gone, nothing in core/ opens a file for
         writing but these, none of them the PDF: the export's PNG, print's
-        and the renderer's own temp files and scripts, the self-check's
-        probe, the colour scheme, the cache store places.json and
+        and the renderer's own temp files and scripts, the colour scheme, the cache store places.json and
         own-saves.json are written through (_cache_write, find-all 0.7),
         and savenet's two opens for update (why_unwritable's probe, W1's
         hold_for_append), and renderer's read_back into PdfPane's own TEMP
@@ -3284,7 +3277,7 @@ class TestTheSaveNet(unittest.TestCase):
             ("renderer.py", "read_back"),
             ("savenet.py", "why_unwritable"), ("savenet.py", "hold_for_append"),
             ("savenet.py", "hold_for_append.wrap"),
-            ("selfcheck.py", "_write_probe"), ("viewer.py", "_scheme_file"),
+            ("viewer.py", "_scheme_file"),
             ("viewer.py", "_cache_write")})
 
     def test_the_extra_reads_happen_only_on_failure(self):
@@ -3461,8 +3454,6 @@ class TestTheKeptTab(unittest.TestCase):
         "drop_preview_clones":
             "Sublime's own preview of a buffer another view keeps: unkeyed, "
             "semi-transient, and clean, by its test",
-        "_Check.finish": "the self-check's measuring view, a scratch "
-                         "new_file never keyed",
         "reopen_now": "R-REOPEN's step 3: the tab's other views, unkeyed "
                       "(reopen_views), after its buffer is made scratch; "
                       "the tab itself closes as tab.close(closed), its "
@@ -3995,7 +3986,7 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
     generation's late callbacks can be made inert in one place."""
 
     FIVE = ("findpdf.py", "findui.py", "matches.py", "pdfpane.py",
-            "printing.py", "selfcheck.py", "status.py", "viewer.py")
+            "printing.py", "status.py", "viewer.py")
 
     def test_only_host_imports_sublime_in_core(self):
         import run
@@ -4135,8 +4126,6 @@ class TestTheRetiredGeneration(unittest.TestCase):
             "PdfPaneCancelPrintingCommand",
             "PdfPaneChoosePdfCommand",
             "PdfPaneChooseToolsCommand",
-            "PdfPaneClickTestCommand",
-            "PdfPaneContextProbeCommand",
             "PdfPaneCopyCommand",
             "PdfPaneDisableAutoOpenCommand",
             "PdfPaneDropPendingCommand",
@@ -4145,7 +4134,6 @@ class TestTheRetiredGeneration(unittest.TestCase):
             "PdfPaneFindAllCommand",
             "PdfPaneFindClearCommand",
             "PdfPaneFindCommand",
-            "PdfPaneFindDiagnosticsCommand",
             "PdfPaneFindFirstCommand",
             "PdfPaneFindFirstWindowCommand",
             "PdfPaneFindNativeAgainCommand",
@@ -4167,7 +4155,6 @@ class TestTheRetiredGeneration(unittest.TestCase):
             "PdfPaneMatchesOpenCommand",
             "PdfPaneMatchesPutBackCommand",
             "PdfPaneMenuFindCommand",
-            "PdfPaneMouseProbeCommand",
             "PdfPaneNoReplaceCommand",
             "PdfPaneNoteHereCommand",
             "PdfPaneOpenAsTextCommand",
@@ -4178,11 +4165,6 @@ class TestTheRetiredGeneration(unittest.TestCase):
             "PdfPanePageClickCommand",
             "PdfPanePressCommand",
             "PdfPanePrintCommand",
-            "PdfPaneProbeCommand",
-            "PdfPaneProbeMinimapCommand",
-            "PdfPaneProbePanelGrowthCommand",
-            "PdfPaneProbePanelWidthCommand",
-            "PdfPaneProbePopupCommand",
             "PdfPaneRedoMarkCommand",
             "PdfPaneRefuseSaveCommand",
             "PdfPaneRefuseSaveWindowCommand",
@@ -4193,12 +4175,9 @@ class TestTheRetiredGeneration(unittest.TestCase):
             "PdfPaneSaveAskCommand",
             "PdfPaneScrollCommand",
             "PdfPaneSelectAppearanceCommand",
-            "PdfPaneSelfcheckCommand",
-            "PdfPaneSelfcheckEventCommand",
             "PdfPaneSourceHereCommand",
             "PdfPaneStatusCommand",
             "PdfPaneStepPageCommand",
-            "PdfPaneSynctexStatusCommand",
             "PdfPaneUndoMarkCommand",
             "PdfPaneZoomCommand",
             "PdfPaneZoomWindowCommand",
@@ -4300,8 +4279,6 @@ class TestTheRetiredGeneration(unittest.TestCase):
                       _code(self.VIEWER["_with_state"]))
         self.assertIn("late_line=lambda: _a_command_waits(state)",
                       _code(self.VIEWER["_discover"]))
-        self.assertIn("V.with_backend(self._go, late_line=True)",
-                      _read("selfcheck.py"))
         passing = []
         for module in _package_modules():
             for node in ast.walk(_tree(module)):
@@ -4313,7 +4290,6 @@ class TestTheRetiredGeneration(unittest.TestCase):
             ("pdfpane.py", "sublime.set_timeout"),   # the in-place verdict
             ("pdfpane.py", "sublime.set_timeout"),   # Copy as text's _show
             ("pdfpane.py", "sublime.set_timeout"),   # export: its own line
-            ("selfcheck.py", "V.with_backend"),
             ("viewer.py", "self._post"),             # the index's re-pick
             ("viewer.py", "sublime.set_timeout"),
             ("viewer.py", "sublime.set_timeout"),
@@ -5207,9 +5183,7 @@ class TestNoNewTimers(unittest.TestCase):
 
     #: 38ce9b6's, counted 2026-10-26 (host.py's wrappers pass a delay on).
     SITES = {("findui.py", "TYPE_MS"): 2, ("pdfpane.py", "50"): 1,
-             ("printing.py", "1000"): 1, ("selfcheck.py", "16"): 2,
-             ("selfcheck.py", "300"): 1, ("selfcheck.py", "400"): 1,
-             ("selfcheck.py", "SETTLE_MS"): 8, ("viewer.py", "50"): 1,
+             ("printing.py", "1000"): 1, ("viewer.py", "50"): 1,
              ("viewer.py", "60"): 2, ("viewer.py", "FIND_STATUS_MS"): 1,
              ("viewer.py", "FLASH_MS"): 1,
              ("viewer.py", "SCHEME_LISTING_MS"): 2,
@@ -5520,8 +5494,8 @@ STATE = {
                 # A freeze's cause by gone_status's (E10K).
                 "_FROZE_BY": "constant"},
     "pdfpane": {"PdfPaneMenuFindCommand.DO": "constant",
-                # findpdf's list annotations and SyncTeX status' words.
-                "ANNOTATIONS": "constant", "_TIER_WORDS": "constant",
+                # findpdf's list annotations.
+                "ANNOTATIONS": "constant",
                 "_SLOT": "restart", "_CHECKING": "restart",
                 # The tool map's step 6: a reopen deferred to its save's
                 # last post, and a palette path being checked, are lost at a
@@ -5609,9 +5583,6 @@ STATE = {
     # and a retired generation posts nothing.
     "findpdf": {"_CHOICES": "restart", "_TEX": "restart",
                 "_RETIRED": "restart"},
-    "selfcheck": {"PdfPaneProbeMinimapCommand.SETS": "constant",
-                  "_WIDTH_SEEN": "restart", "_WIDTH_SETS": "restart",
-                  "_keep": "restart"},
     "viewer": {"CLOSED": "carried", "DARK_PAPER_BANDS": "constant",
                # What save_places writes besides the places: findpdf's
                # touches, registered at that generation's import.
@@ -5631,8 +5602,8 @@ STATE = {
                "_seen_choice": "restart", "_said_appearance": "restart",
                "_said_old_keys": "restart", "_confirmed": "restart",
                "OWN_WRITE_LEAVES": "constant",
-               "LIGHT_PAPER_BANDS": "constant", "PROBE_BANDS": "constant",
-               "PROBE_COLOURS": "constant", "SAVES": "restart", "_ROUTE": "restart",
+               "LIGHT_PAPER_BANDS": "constant",
+               "SAVES": "restart", "_ROUTE": "restart",
                # The read numbers (one counter for every Viewer, so a note
                # panel's stamp compares in an heir's): a reload starts the
                # Viewers and the buffers' panels (_PANELS) afresh, and the
@@ -6045,13 +6016,10 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
                    # K-CAP's measured exception, at the post (K2).
                    ("viewer.py", "name_tab"),
                    ("viewer.py", "Viewer.flush_pending"),
-                   ("pdfpane.py", "PdfPaneFindDiagnosticsCommand.run"),
-                   ("pdfpane.py", "PdfPaneSynctexStatusCommand._show"),
                    ("pdfpane.py", "PdfPaneExtractTextCommand._show"),
                    # Report a bug's new tab (status-report rev 3.1, 2).
                    ("pdfpane.py", "PdfPaneReportBugCommand.run"),
-                   ("selfcheck.py", "_Check.__init__"),
-                   ("selfcheck.py", "_Check.finish")}
+                   }
         found = set()
         for name in ["boot.py"] + _core_files():
             def walk(node, stack):
@@ -6721,7 +6689,7 @@ class TestThePagesRecord(unittest.TestCase):
 
     def test_one_reader_of_the_record(self):
         """Only Viewer.page_record reads the set's `phantoms` in core/ and
-        boot.py (pdfpane.py's self-check through it); nothing assigns it."""
+        boot.py (status.py's census through it); nothing assigns it."""
         readers = []
         for module in _package_modules():
             tree = _tree(module)
@@ -6747,8 +6715,10 @@ class TestThePagesRecord(unittest.TestCase):
         self.assertEqual(sorted(set(readers)), [("viewer.py", "page_record")])
         self.assertIn("type(record) is list",
                       _code(self.VIEWER["Viewer.page_record"]))
-        pane = _read("pdfpane.py")
-        self.assertEqual(pane.count("viewer.page_record() or ()"), 2)
+        self.assertEqual(_read("pdfpane.py").count(
+            "viewer.page_record() or ()"), 0)
+        self.assertEqual(_read("status.py").count(
+            "viewer.page_record() or ()"), 2)
 
     def test_the_writers_of_i1(self):
         """I1's list of the code that sets `_pushed = None` names exactly
@@ -6794,14 +6764,14 @@ class TestClones(unittest.TestCase):
 
     def test_one_set_of_pages_made_in_one_place(self):
         """A second set would lay every page twice: no PhantomSet and no
-        add_phantom but the Viewer's own and the self-check's -- and Find
+        add_phantom but the Viewer's own -- and Find
         All's list, whose phantoms go on its own panel and never on a view
         of a PDF (find-all 0.3, 8.2): every one of its add_phantom calls is
         on `panel` or `self.panel`."""
         made = []
         for folder in (ROOT, CORE):
             for name in sorted(os.listdir(folder)):
-                if not name.endswith(".py") or name == "selfcheck.py":
+                if not name.endswith(".py"):
                     continue
                 tree = ast.parse(_read(os.path.join(folder, name)), name)
                 for scope in ast.walk(tree):
@@ -6884,7 +6854,7 @@ class TestClones(unittest.TestCase):
         clone every PdfPane command does what it does in the tab -- the
         buffer's state through the tab, the view's own through its place;
         in PdfPaneBase, so no command is left out. A clone of a tab not
-        loaded offers nothing. A diagnostic says where to run it."""
+        loaded offers nothing. Status answers for the tab (V.tab_of)."""
         self.assertIn("V.viewer_of(self.view)",
                       _code(self.PANE["PdfPaneBase.viewer"]))
         self.assertIn("V.tab_of(self.view)",
@@ -6896,8 +6866,8 @@ class TestClones(unittest.TestCase):
         viewer_of = _code(self.VIEWER["viewer_of"])
         self.assertIn("live_keyed(view)", viewer_of)
         self.assertIn("viewer.layout is None", viewer_of)
-        self.assertIn("self.only_in_the_tab()",
-                      _code(self.PANE["PdfPaneClickTestCommand.run"]))
+        self.assertIn("V.tab_of(view)",
+                      _code(_defs(_tree("status.py"))["subject_of"]))
         drop = _code(self.PANE["PdfPaneDropPendingCommand.run"])
         self.assertIn("V.reading_back(self.tab())", drop)
         self.assertIn("V.tab_of(self.view)",
@@ -7453,131 +7423,6 @@ class TestProbeRowsAreUnique(unittest.TestCase):
                 space["row"](1)(lambda: None)
 
 
-class TestTheProbeEntry(unittest.TestCase):
-    """`PdfPane: Probe…` (his decision, 2026-12-01): the palette's eight
-    probe rows are one entry, a quick panel of selfcheck.PROBES, and every
-    route the rows had is still in it -- a probe of the PDF tab run on
-    the active view and listed only there, a window's probe everywhere."""
-
-    #: The routes the eight palette rows had on b446810, in their order.
-    ROUTES = [("pdf_pane_probe_popup", {"anchor": "visible"}),
-              ("pdf_pane_probe_popup", {"anchor": "page"}),
-              ("pdf_pane_probe_popup", {"anchor": "caret"}),
-              ("pdf_pane_probe_panel_width", {}),
-              ("pdf_pane_probe_panel_width", {"wide": True}),
-              ("pdf_pane_probe_panel_growth", {}),
-              ("pdf_pane_probe_minimap", {}),
-              ("pdf_pane_probe_minimap", {"clear": True})]
-    TAB = {"pdf_pane_probe_popup", "pdf_pane_probe_minimap"}
-
-    def setUp(self):
-        self.palette = json.loads(strip_comments(
-            _read("Default.sublime-commands")))
-        self.tree = _tree("selfcheck.py")
-
-    def probes(self):
-        for node in self.tree.body:
-            if isinstance(node, ast.Assign) and any(
-                    isinstance(t, ast.Name) and t.id == "PROBES"
-                    for t in node.targets):
-                return ast.literal_eval(node.value)
-        self.fail("selfcheck.PROBES is gone")
-
-    def test_the_palette_has_one_probe_entry(self):
-        rows = [r for r in self.palette
-                if "probe" in r.get("caption", "").lower()
-                or "probe" in r.get("command", "")]
-        self.assertEqual(rows, [{"caption": "PdfPane: Probe\u2026",
-                                 "command": "pdf_pane_probe"}])
-        self.assertIn("pdf_pane_probe", defined_commands())
-
-    def test_every_route_is_listed_once_and_exists(self):
-        probes = self.probes()
-        self.assertEqual([(command, args) for _r, command, args, _t
-                          in probes], self.ROUTES)
-        self.assertEqual(len({row for row, _c, _a, _t in probes}),
-                         len(probes))
-        defined = defined_commands()
-        for _row, command, _args, tab in probes:
-            self.assertIn(command, defined)
-            self.assertEqual(tab, command in self.TAB, command)
-        kinds = {command_name(node.name): node.bases[0].attr
-                 for node in self.tree.body
-                 if isinstance(node, ast.ClassDef)
-                 and node.name.startswith("PdfPaneProbe")
-                 and node.name != "PdfPaneProbeCommand"}
-        self.assertEqual(sorted(kinds), sorted({c for c, _a in self.ROUTES}))
-        for command, kind in kinds.items():
-            self.assertEqual(kind, "TextCommand" if command in self.TAB
-                             else "WindowCommand", command)
-
-    def run_entry(self, in_tab, pick):
-        """The command, run against stand-ins: what the panel lists, and
-        what the pick ran where (after the panel, on a timer)."""
-        node = [n for n in self.tree.body if isinstance(n, ast.ClassDef)
-                and n.name == "PdfPaneProbeCommand"][0]
-        ran, shown, timers = [], [], []
-
-        class View:
-            def settings(self):
-                return {"pdf_pane": True} if in_tab else {}
-
-            def is_valid(self):
-                return True
-
-            def run_command(self, command, args=None):
-                ran.append(("view", command, args))
-
-        class Window:
-            def active_view(self):
-                return View()
-
-            def run_command(self, command, args=None):
-                ran.append(("window", command, args))
-
-        class Host:
-            @staticmethod
-            def set_timeout(fn, delay=0):
-                timers.append(fn)
-
-            @staticmethod
-            def show_quick_panel(window, items, chosen):
-                shown.extend(items)
-                chosen(pick(items))
-
-        class WindowCommand:
-            def __init__(self, window):
-                self.window = window
-
-        space = {"PROBES": tuple(self.probes()), "sublime": Host,
-                 "sublime_plugin": type("P", (), {
-                     "WindowCommand": WindowCommand})}
-        exec(compile(ast.Module(body=[node], type_ignores=[]),
-                     "selfcheck.py", "exec"), space)
-        space["PdfPaneProbeCommand"](Window()).run()
-        self.assertEqual(ran, [], "a probe ran inside the panel's answer")
-        for fn in timers:
-            fn()
-        return shown, ran
-
-    def test_a_pick_runs_its_route(self):
-        for index, (command, args) in enumerate(self.ROUTES):
-            shown, ran = self.run_entry(True, lambda items: index)
-            self.assertEqual(len(shown), len(self.ROUTES))
-            self.assertEqual(ran, [("view" if command in self.TAB
-                                    else "window", command, args)])
-
-    def test_outside_a_pdf_tab_only_the_windows_probes(self):
-        shown, ran = self.run_entry(False, lambda items: len(items) - 1)
-        rows = [row for row, command, _a, _t in self.probes()
-                if command not in self.TAB]
-        self.assertEqual(shown, rows)
-        self.assertEqual(ran, [("window", "pdf_pane_probe_panel_growth",
-                                {})])
-        _shown, ran = self.run_entry(False, lambda items: -1)
-        self.assertEqual(ran, [])
-
-
 class TestTheLandingNoteIsGone(unittest.TestCase):
     """The In selection line went with its branch (his "delete it",
     2026-12-01), and with it the only writer of findui's landing note: the
@@ -7907,12 +7752,10 @@ class TestOneSourceForIdentity(unittest.TestCase):
 
     def test_rule_r_has_one_judge_and_one_wording(self):
         """Rule R (his, 2026-11-30; PLAN "Rule R"): one judge, one wording.
-        synctex.verdict is called by the Viewer's sync_verdict and the
-        module's (the SyncTeX check with no Viewer) alone; forward search,
-        inverse search and Find All's lookups, the warm-up and the check
-        all go through those; the build's time is the Viewer's built_ns
-        (_shown_build) or build_time's answer -- our own marks save is no
-        build (S11, B13). Every line's words come from synctex.stale_words:
+        synctex.verdict is called by the Viewer's sync_verdict alone;
+        forward search, inverse search and Find All's lookups and the
+        warm-up go through it; the build's time is the Viewer's built_ns
+        (_shown_build) -- our own marks save is no build (S11, B13). Every line's words come from synctex.stale_words:
         no other module says "older than", "another build", "may not
         belong" or "rebuild it" about the data. The old rule is gone."""
         defs = _defs(_tree("viewer.py"))
@@ -7931,16 +7774,11 @@ class TestOneSourceForIdentity(unittest.TestCase):
                     walk(child, stack)
             walk(_tree(name), [])
         self.assertEqual(sorted(callers), sorted([
-            ("pdfpane.py", "PdfPaneSynctexStatusCommand._collect",
-             "V.sync_verdict"),
             ("viewer.py", "Viewer.sync_verdict", "synctex.verdict"),
             ("viewer.py", "Viewer._run_forward", "self.sync_verdict"),
             ("viewer.py", "Viewer._lookup_source", "self.sync_verdict"),
-            ("viewer.py", "Viewer.warm_sync.warm", "self.sync_verdict"),
-            ("viewer.py", "sync_verdict", "viewer.sync_verdict"),
-            ("viewer.py", "sync_verdict", "synctex.verdict")]))
+            ("viewer.py", "Viewer.warm_sync.warm", "self.sync_verdict")]))
         self.assertIn("built_ns", _code(defs["Viewer._shown_build"]))
-        self.assertIn("build_time(path, viewer)", _code(defs["sync_verdict"]))
         for name in ("viewer.py", "pdfpane.py", "matches.py"):
             text = _read(name)
             for old in ("staleness(", "STALE_SLACK", "_duration("):
@@ -7952,7 +7790,8 @@ class TestOneSourceForIdentity(unittest.TestCase):
                 self.assertNotIn(old, words, (name, old))
         self.assertEqual(_read("viewer.py").count("synctex.stale_words("), 2)
         self.assertEqual(_read("matches.py").count("synctex.stale_words("), 1)
-        self.assertEqual(_read("pdfpane.py").count("synctex.stale_words("), 1)
+        self.assertEqual(_read("pdfpane.py").count("synctex.stale_words("), 0)
+        self.assertEqual(_read("status.py").count("synctex.stale_words("), 0)
 
     def test_rule_r_reads_no_file_on_the_ui_thread(self):
         """Rule R's UI-thread readers -- Find All's link scope and its note
@@ -7970,9 +7809,8 @@ class TestOneSourceForIdentity(unittest.TestCase):
     def test_own_saves_are_written_by_our_save_alone(self):
         """B6, B12 (v3.9, 0.7): the own-saves record is written at one
         place, Viewer._claim, under its by_save test, and at once (no
-        timer); build_time finds the open Viewer by find_view (the
-        one-document rule), never normcase (B7); its reserved PDF-carried
-        source is asked before the record (C64)."""
+        timer); its reserved PDF-carried source is asked before the record
+        (C64)."""
         calls = []
         for name in _core_files():
             def walk(node, stack, name=name):
@@ -7993,10 +7831,6 @@ class TestOneSourceForIdentity(unittest.TestCase):
                       "self.built_ns)", claim)
         self.assertNotIn("set_timeout", _code(defs["record_own_save"]))
         self.assertIn("unique=True", _code(defs["record_own_save"]))
-        resolver = _code(defs["build_time"])
-        self.assertIn("_open_viewer(path)", resolver)
-        self.assertIn("find_view(None, path)", _code(defs["_open_viewer"]))
-        self.assertNotIn("normcase", resolver + _code(defs["_open_viewer"]))
 
     def test_the_own_saves_bound_is_places_bound(self):
         """Review 7's r7-16: the own-saves bound is 250 documents, the
@@ -8107,7 +7941,7 @@ class TestTheFold(unittest.TestCase):
     def test_fo6_no_view_s_font_size_is_written_or_erased(self):
         """fo6, widened by ib10: the font comes from the shield alone. A
         write costs a full re-layout, identical writes included (0.1-0.15 s
-        on big20k, rig RX); reads (selfcheck's widget) are allowed."""
+        on big20k, rig RX); reads are allowed."""
         for name in ["boot.py"] + _core_files():
             for number, line in enumerate(_read(name).splitlines(), 1):
                 self.assertIsNone(self.FONT_WRITE.search(line),
@@ -8977,7 +8811,7 @@ class TestToolMap(unittest.TestCase):
         """T22 (R-READERS, RL7): the open, the adoption, the password
         probes, plain_view, reader_state and attach read their PDF's
         location's answer; "the" backend (V.backend(), _backend) is read
-        only by the self-check and the native location's own state.
+        only by the native location's own state (and the harness's seams).
         Revert: a reader back on V.backend()."""
         pane = _defs(_tree("pdfpane.py"))
         viewer = _defs(_tree("viewer.py"))
@@ -9000,8 +8834,6 @@ class TestToolMap(unittest.TestCase):
         # marks_unknown asks it without the wake).
         self.assertIn("no_renderer_for(path)", _code(viewer["_reader_state"]))
         for module in _core_files():
-            if module in ("selfcheck.py",):
-                continue
             self.assertNotIn("V.backend()", _read(module), module)
 
     def test_the_settings_name_the_maps(self):
@@ -9709,6 +9541,100 @@ class TestStatusAndReport(unittest.TestCase):
                        "pdf_pane_find_native_again", None), rows)
         self.assertIn(("PdfPane: Clear search highlights",
                        "pdf_pane_find_clear", None), rows)
+
+    def test_w2_no_dangling_command(self):
+        """W2: every wiring file there is -- read from the package root, so
+        a mousemap is not left out as it was from the hand list -- names
+        only commands that exist. Revert: `pdf_pane_click_test` planted in
+        Default (Windows).sublime-mousemap."""
+        derived = _wiring_files((".sublime-commands", ".sublime-keymap",
+                                 ".sublime-mousemap", ".sublime-menu"))
+        self.assertEqual(sorted(set(WIRING) - set(derived)), [])
+        self.assertIn("Default (Windows).sublime-mousemap", derived)
+        defined = defined_commands()
+        for name in derived:
+            data = json.loads(strip_comments(_read(name)))
+            for command in sorted(commands_in(data, set())):
+                if command.startswith("pdf_pane"):
+                    with self.subTest(name=name, command=command):
+                        self.assertIn(command, defined)
+
+    def test_w3_the_dropped_are_gone(self):
+        """W3: no dropped command or caption is left -- in core's string
+        constants and boot.py, the commands and the prefixed captions; in
+        every menu and palette caption, the bare names too; in README and
+        the install message, the bare names whatever the Markdown around
+        them. decoys.py's own "self-check" (the find model's check) is
+        legal: core is held to the prefixed forms. Reverts: keep the Main
+        menu's caption; keep README's "SyncTeX status, self-check"."""
+        defined = defined_commands()
+        for command in DROPPED_COMMANDS:
+            with self.subTest(defined=command):
+                self.assertNotIn(command, defined)
+        prefixed = tuple("PdfPane: " + name for name in DROPPED_NAMES)
+        commands = re.compile(r"\b(%s)\b" % "|".join(DROPPED_COMMANDS))
+        for module in _core_modules() + ["../boot.py"]:
+            name = "boot.py" if module == "../boot.py" else module
+            for owner, text in _code_strings(_tree(name)):
+                with self.subTest(module=name, owner=owner):
+                    self.assertIsNone(commands.search(text), text)
+                    self.assertFalse([p for p in prefixed if p in text],
+                                     text)
+        for caption in _captions():
+            with self.subTest(caption=caption):
+                folded = caption.lower()
+                self.assertFalse([b for b in DROPPED_BARE if b in folded])
+        for doc in ("README.md", "messages/install.txt"):
+            folded = _doc_text(doc).lower()
+            for bare in DROPPED_BARE:
+                with self.subTest(doc=doc, bare=bare):
+                    self.assertNotIn(bare, folded)
+
+    #: (doc, X): a quote that names no caption, with its reason.
+    QUOTE_EXCEPTIONS = {
+        # It names both "Extract text of …" rows, which the palette finds
+        # by these words.
+        ("messages/install.txt", "Extract text"),
+    }
+
+    def test_w4_every_quoted_caption_exists(self):
+        """W4: a caption quoted in core (`see "PdfPane: X"`, `Run "PdfPane:
+        X"`) or in README and the install message (`**PdfPane: X**`,
+        `*PdfPane: X*`, `"PdfPane: X"`) is a palette or menu caption, a
+        caption's prefix ending in "…", or a pinned exception. A quote
+        holding " -- " is a status-bar line, not a caption; no caption holds
+        " -- ". Revert: README's `*PdfPane: Open*` back."""
+        captions = set(_captions())
+        self.assertFalse([c for c in captions if " -- " in c])
+
+        def exists(where, said):
+            said = " ".join(said.split())
+            if " -- " in said or (where, said) in self.QUOTE_EXCEPTIONS:
+                return True
+            full = "PdfPane: " + said
+            if full in captions:
+                return True
+            return said.endswith("…") and any(
+                c.startswith(full[:-1]) for c in captions)
+        core = re.compile(r'(?:see|Run) "PdfPane: ([^"]+)"')
+        for module in _core_modules():
+            for owner, text in _code_strings(_tree(module)):
+                for said in core.findall(text):
+                    with self.subTest(module=module, owner=owner, said=said):
+                        self.assertTrue(exists(module, said))
+        for doc in ("README.md", "messages/install.txt"):
+            text = " ".join(_read(doc).split())
+            bold = re.compile(r"\*\*PdfPane: (.+?)\*\*")
+            quoted = []
+            quoted += bold.findall(text)
+            text = bold.sub("", text)
+            quoted += re.findall(r"(?<![*\w])\*PdfPane: ([^*]+?)\*(?![*\w])",
+                                 text)
+            quoted += re.findall(r'"PdfPane: ([^"]+)"', text)
+            self.assertTrue(quoted, doc)
+            for said in quoted:
+                with self.subTest(doc=doc, said=said):
+                    self.assertTrue(exists(doc, said), said)
 
     def test_w11_one_synctex_setting(self):
         """W11: "set synctex_path" (quoted or not) is written only by

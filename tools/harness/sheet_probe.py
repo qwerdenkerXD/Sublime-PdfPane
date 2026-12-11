@@ -1,8 +1,9 @@
 """C6: a page's bands come with its picture (spec c6/design.md, rows
-c6-1..c6-7, c6-9 and c6-10; c6-8 is tests/test_wiring.py).
+c6-1..c6-7 and c6-9; c6-8 is tests/test_wiring.py; c6-10 went with the click
+test, status-report rev 3.1).
 
 The rule (his "6. ok" and "yes to both", 2026-11-24): the placeholder carries
-only the flash, the click test's bands and the pending marks. Every other band
+only the flash and the pending marks. Every other band
 and anchor -- the hits, Find All's preview band, the annotations' and the
 links' anchors -- comes with the page's sheet: a raster, a stretched raster or
 the failed sheet (Viewer.sheet, Viewer.bands_held).
@@ -29,7 +30,7 @@ import types
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 import PdfPane.core.viewer as V
-import PdfPane.core.pdfpane as P
+import PdfPane.core.status as S
 from PdfPane.core import declined, listing, pdftext
 from PdfPane.core.renderer import PageAnnotation
 from pages_fixture import raster, make, Calls, Session, hits_on, memo_stale
@@ -43,7 +44,6 @@ def check(label, ok, detail=""):
         FAIL.append(label)
 
 
-PROBE_HREF = "pdfpane:probe/"
 ANCHOR = '<a href="%s"' % V.CLICK_HREF
 NOTE = "c6 annot note"
 
@@ -93,13 +93,11 @@ def kinds(v, page):
     for the anchors, the title for the annotation / link split."""
     w, h = v.layout.page_size(page)
     bands, hrefs, titles = v.page_bands(page, w, h)
-    found = {"flash": 0, "probe": 0, "hit": 0, "pending": 0, "annot": 0,
+    found = {"flash": 0, "hit": 0, "pending": 0, "annot": 0,
              "link": 0, "pending_titled": 0}
     for band, href, title in zip(bands, hrefs, titles):
         src = band[-1]
-        if href and href.startswith(PROBE_HREF):
-            found["probe"] += 1
-        elif href == V.CLICK_HREF:
+        if href == V.CLICK_HREF:
             found["annot" if NOTE in (title or "") else "link"] += 1
         elif src == v.bands["flash"]:
             found["flash"] += 1
@@ -114,10 +112,9 @@ def kinds(v, page):
 
 
 def anchors(v, page):
-    """(CLICK_HREF anchors, probe anchors) in the page's html now."""
+    """The CLICK_HREF anchors in the page's html now."""
     v._html.pop(page, None)
-    html = v.html(page)
-    return html.count(ANCHOR), html.count('<a href="%s' % PROBE_HREF)
+    return v.html(page).count(ANCHOR)
 
 
 def pushed(v, page):
@@ -144,7 +141,7 @@ def row(label, body):
 # -- c6-1 the matrix --------------------------------------------------------
 # Pages 0-3: raster / stretched / failed / placeholder, each carrying every
 # kind. Reverts: the `held` test removed; each exemption removed in turn
-# (flash, probe, pending); `failed` treated as held.
+# (flash, pending); `failed` treated as held.
 
 def c6_1():
     v = make(8, resident=0)
@@ -166,30 +163,28 @@ def c6_1():
                                         base="old note")])
     names = ["raster", "stretched", "failed", "placeholder"]
     for page in range(4):
-        # The single ones -- the flash, the probe, the preview, the cursor --
-        # all on this page for this pass.
+        # The single ones -- the flash, the preview, the cursor -- all on
+        # this page for this pass.
         v.flash = (page, (40.0, 60.0, 300.0, 72.0))
-        v.probe = (page, [((150.0, 250.0, 450.0, 280.0), "probe")])
         v._previewed = ("c6-list", page, 595.0, [(60.0, 500.0, 220.0, 512.0)])
         v.search.cursor = (page, 1)
         got = kinds(v, page)
-        click, probe = anchors(v, page)
+        click = anchors(v, page)
         sheet = v.sheet(page)[1]
         if page == 3:
-            ok = (got == {"flash": 1, "probe": 1, "hit": 0, "pending": 3,
+            ok = (got == {"flash": 1, "hit": 0, "pending": 3,
                           "annot": 0, "link": 0, "pending_titled": 3}
-                  and click == 0 and probe == 1)
-            what = ("only the flash, the probe band with its anchor and the "
-                    "three marks; 0 hits, 0 CLICK_HREF")
+                  and click == 0)
+            what = ("only the flash and the three marks; 0 hits, 0 "
+                    "CLICK_HREF")
         else:
-            ok = (got == {"flash": 1, "probe": 1, "hit": 3, "pending": 3,
+            ok = (got == {"flash": 1, "hit": 3, "pending": 3,
                           "annot": 1, "link": 1, "pending_titled": 3}
-                  and click == 2 and probe == 1)
+                  and click == 2)
             what = "every kind, as master"
         check("c6-1 %s page: %s" % (names[page], what),
               ok and sheet == names[page],
-              "sheet %s, %r, anchors %d, probe anchors %d"
-              % (sheet, got, click, probe))
+              "sheet %s, %r, anchors %d" % (sheet, got, click))
     v.close()
 
 
@@ -374,7 +369,7 @@ row("c6-4 paused", lambda: c6_4_closed("paused"))
 # -- c6-5 the memo audit ----------------------------------------------------
 # The fixture's pages carry hits, links and annotations; after each sheet
 # writer every memo equals a fresh build. Reverts (spot): evict's stale
-# branch, the `lost` loop, click_test's old-page repaint.
+# branch, the `lost` loop.
 
 def save_marks(v):
     """flush_pending as a plain save runs it, the file's half faked: the
@@ -430,14 +425,6 @@ def c6_5():
             raise AssertionError("flush_pending did not reach its pop: "
                                  "%r, pending %r" % (written, v.pending))
 
-    def click_a(v):
-        v.tab_place.visible = (1, 3)
-        v.click_test()
-
-    def click_b(v):
-        v.tab_place.visible = (2, 3)
-        v.click_test()
-
     def appearance_invert(v):
         """The page appearance "invert", through the setting (hue rev3)."""
         V.settings().set(V.APPEARANCE_SETTING, "invert")
@@ -453,9 +440,7 @@ def c6_5():
                ("set_zoom", lambda v: v.set_zoom(1.25)),
                ("a page appearance", appearance_invert),
                ("_drop_rasters", lambda v: v._drop_rasters()),
-               ("flush_pending's pop", flush),
-               ("click_test on page A", click_a),
-               ("click_test on page B", click_b)]
+               ("flush_pending's pop", flush)]
     for name, writer in writers:
         before = {p: v.sheet(p)[1] for p in range(16)}
         try:
@@ -582,10 +567,10 @@ row("c6-7 paused", lambda: c6_7("paused"))
 row("c6-7 more", c6_7_more)
 
 
-# -- c6-9 the self-check line -----------------------------------------------
-# The line PdfPaneSynctexStatusCommand._collect builds, driven against the
-# harness Viewer. Revert: `page in viewer.cache` in the code the command runs
-# (stretched says "no raster yet").
+# -- c6-9 Status's census line ---------------------------------------------
+# The line status.synctex_lines builds for the tab (PdfPane: Status's SyncTeX
+# part), driven against the harness Viewer. Revert: `page in viewer.cache`
+# in the code it runs (stretched says "no raster yet").
 
 LINE = re.compile(r"page (\d+)\s+(\d+) anchor\(s\) on screen.*?of the page"
                   r"(.*)$")
@@ -602,80 +587,22 @@ def c6_9():
     v.apply_phantoms()
     v.sync_usable = lambda: True
     v.view.is_scratch = lambda: False
-    texts = []
-    command = P.PdfPaneSynctexStatusCommand(sublime.active_window())
-    command._show = texts.append
-    with contextlib.redirect_stdout(io.StringIO()):
-        command._collect(v.view)
-    sublime.drain()
+    v.view.settings().set("pdf_pane_path", v.path)     # the keyed tab
     said = {}
-    for text in texts:
-        for line in text.splitlines():
-            got = LINE.search(line)
-            if got:
-                said[int(got.group(1)) - 1] = (int(got.group(2)),
-                                               got.group(3))
+    for line in S.synctex_lines(v.view):
+        got = LINE.search(line)
+        if got:
+            said[int(got.group(1)) - 1] = (int(got.group(2)), got.group(3))
     want = {0: (2, ""), 1: (2, ""), 2: (2, "  (failed)"),
             3: (0, "  (no raster yet -- links and notes come with it)"),
             4: (0, "  (no raster yet)")}
-    check("c6-9 the self-check: raster and stretched say nothing, failed "
+    check("c6-9 Status: raster and stretched say nothing, failed "
           "'(failed)', held pages what is to come",
           said == want, repr(said))
     v.close()
 
 
 row("c6-9", c6_9)
-
-
-# -- c6-10 the click test on a placeholder ----------------------------------
-# The current page is a placeholder with hits, a link and an annotation:
-# click_test's bands and their anchors at once, no CLICK_HREF and no hit band;
-# the raster brings those in the same push. A second click_test on another
-# page rebuilds the first without probe bands. Reverts: the probe exemption;
-# click_test's old-page repaint.
-
-def c6_10():
-    v = make(12, resident=0)
-    v.tab_place.visible = (0, 1)
-    v._ranges = [(0, 1)]
-    carry(v, [0, 5])
-    v.apply_phantoms()
-    with contextlib.redirect_stdout(io.StringIO()):
-        v.click_test()
-    shown = pushed(v, 0)
-    check("c6-10 click_test on a placeholder: its band and anchor at once, "
-          "no link/annotation anchor, no hit band",
-          v.sheet(0)[1] == V.SHEET_PLACEHOLDER
-          and shown.count('<a href="%s0/0"' % PROBE_HREF) == 1
-          and shown.count(ANCHOR) == 0 and hit_bands(shown) == 0,
-          "probe %d, anchors %d, hits %d"
-          % (shown.count(PROBE_HREF), shown.count(ANCHOR),
-             hit_bands(shown)))
-    v.deliver(v.generation, v.width, v.invert, v.tint, [0],
-              {0: raster("D", 0)}, None)
-    shown = pushed(v, 0)
-    check("c6-10 its raster arrives: the anchors and hit bands join in that "
-          "push, the probe band kept",
-          shown.count(ANCHOR) == 2 and hit_bands(shown) == 2
-          and shown.count(PROBE_HREF) == 1,
-          "probe %d, anchors %d, hits %d"
-          % (shown.count(PROBE_HREF), shown.count(ANCHOR),
-             hit_bands(shown)))
-    v.tab_place.visible = (5, 6)
-    v._ranges = [(5, 6)]
-    with contextlib.redirect_stdout(io.StringIO()):
-        v.click_test()
-    first, second = pushed(v, 0), pushed(v, 5)
-    check("c6-10 a second click_test on another page: the first rebuilt "
-          "without any probe band",
-          first.count(PROBE_HREF) == 0 and v._html[0].count(PROBE_HREF) == 0
-          and second.count('<a href="%s5/0"' % PROBE_HREF) == 1,
-          "first %d, second %d" % (first.count(PROBE_HREF),
-                                   second.count(PROBE_HREF)))
-    v.close()
-
-
-row("c6-10", c6_10)
 
 
 print()

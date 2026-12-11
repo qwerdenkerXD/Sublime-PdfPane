@@ -7,7 +7,7 @@ boot.py is the package's one plugin module, imports this package at its own
 top level, and is the only way code here starts or stops. A whole generation
 of these modules is imported together and retired together (boot.py).
 
-Importing this package imports every module (the three below import the
+Importing this package imports every module (the two below import the
 rest; test_wiring pins that none is left out), so an import that succeeds
 has compiled and run the top level of all of them.
 """
@@ -17,10 +17,9 @@ import sublime_plugin
 
 from . import pdfpane
 from . import printing
-from . import selfcheck
 
 #: The modules this package imports itself; they import the rest.
-ROOTS = (pdfpane, printing, selfcheck)
+ROOTS = (pdfpane, printing)
 
 #: The modules with plugin_loaded / plugin_unloaded, in the order Sublime
 #: called them while they were top level (alphabetical).

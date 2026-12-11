@@ -312,7 +312,7 @@ for kind in (TupleSet, HiddenSet):
           % kind.__name__, got["erase_phantoms"] == 1
           and (held, len(held)) == held_before and not shown(v.view),
           "%r, left %d" % (got, len(shown(v.view))))
-    check("ap6d %s: the self-check's count reads 0" % kind.__name__,
+    check("ap6d %s: Status's phantom count reads 0" % kind.__name__,
           len(v.page_record() or ()) == 0)
 
 # -- ap6e: the canary's empty reply (S8) -------------------------------------
@@ -607,11 +607,6 @@ def mark_redo(v):
     v.redo_mark()
 
 
-def probe_band(v):
-    """click_test's probe band on the current page."""
-    v.click_test()
-
-
 def preview(v):
     """Find All's preview band of a row (page 7)."""
     v.search = v.search or Session()
@@ -645,8 +640,7 @@ WRITERS = [("deliver", deliver), ("links", links),
            ("_tighten_titles", tighten),
            ("_load_pending (restored marks)", load_pending),
            ("a mark made (_push)", mark_push), ("undo_mark", mark_undo),
-           ("redo_mark", mark_redo), ("click_test's probe band", probe_band),
-           ("preview_hit", preview), ("preview_clear", preview_end),
+           ("redo_mark", mark_redo), ("preview_hit", preview), ("preview_clear", preview_end),
            ("reveal_hit (the cursor moves)", cursor_move),
            ("evict", evict),
            ("appearance invert", invert_on), ("appearance original", invert_off),
@@ -657,8 +651,7 @@ WRITERS = [("deliver", deliver), ("links", links),
 DRAWS = {"deliver", "links", "hits", "annots", "flash", "clear_flash",
          "restyle light", "appearance invert", "apply_width", "the outline",
          "regap (title size)", "_load_pending (restored marks)",
-         "a mark made (_push)", "undo_mark", "redo_mark",
-         "click_test's probe band", "preview_hit",
+         "a mark made (_push)", "undo_mark", "redo_mark", "preview_hit",
          "reveal_hit (the cursor moves)", "preview_clear"}
 v = make(16)
 for name, writer in WRITERS:

@@ -649,7 +649,7 @@ class TestTheRoute(unittest.TestCase):
     """Row 5.20, its Windows and macOS half (10.13, 10.15): a route is
     present only where it can run -- Windows' when its libraries load,
     macOS's when osascript is found -- and otherwise route() is None with
-    the reason the self-check prints. Linux's half is TestTheLinuxRule
+    the reason PdfPane: Status prints. Linux's half is TestTheLinuxRule
     (S5b). And v3 step 8: private WinDLLs, ctypes.windll
     never touched (C1); a host where ctypes cannot be imported has no route
     (C7); 64-bit handles (c_void_p)."""
@@ -974,7 +974,7 @@ class TestTheLinuxRule(unittest.TestCase):
     when DISPLAY is set and xclip is found, else wl-copy when
     WAYLAND_DISPLAY is set and wl-copy is found, else no route -- the
     fall-through by the tool found, not by the variable. With no route, the
-    self-check's reason: "no display" only with neither variable set, and
+    reason Status prints: "no display" only with neither variable set, and
     "install ..." never names a tool that is installed. Nothing is run."""
 
     TOOLS = ("xclip", "wl-copy")
@@ -1093,8 +1093,8 @@ class TestAnErrorWithNoMessage(unittest.TestCase):
                                  (None, "could not start xclip (OSError)"))
 
 
-class TestTheSelfcheckLine(unittest.TestCase):
-    """Design v4 S9 (C14), v4.1 10.13: the self-check prints the route and
+class TestTheStatusLine(unittest.TestCase):
+    """Design v4 S9 (C14), v4.1 10.13: PdfPane: Status prints the route and
     its status -- Windows' as tested, macOS's and Linux's as untested so
     far with a request to report, and with no route the reason, and that a
     tool installed since needs PdfPane reloaded (C7)."""

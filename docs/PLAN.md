@@ -106,6 +106,36 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## PdfPane: Status and PdfPane: Report a bug, in place of the self-check and the diagnostics  *(built 2026-12-11, branch `status-report`)*
+
+His decision 2026-12-11, verbatim: **"Simplify all (Recommended)"** -- *Status* is a snapshot of what is known now in
+PdfPane's existing lines word for word; *Report a bug* is that snapshot with Sublime's build, the OS, PdfPane's version,
+the find log and a slot to paste the console. The design is rev 3.1, `~/.claude-scratch/pdfpane/status-report/design-rev3.md`
+(rev 2 `design.md` for its removal inventory; the attacks a1-a3, r2a1, r2a2, r3a1, r3a2 beside it).
+
+- **PdfPane: Status** (`core/status.py`, `pdf_pane_status`) writes the bottom panel `output.PdfPane Status` once, from
+  memory: every place's tools (the self-check's environment block per place, the network shares' answer under this
+  system's, `being looked up` / `not looked up yet`), every keyed tab's own status-bar values (`status.BAR_KEYS`, held to
+  every `set_status` in core by test_wiring W13), print, Copy ▸ Image, the find UI, and SyncTeX for the file in front
+  (the old check's memory lines; `usable here` and its reason from the one synctex decider,
+  `viewer.synctex_cache_state`). No thread, timer, probe, lookup or stat of a document (W5, report_probe P-7).
+- **PdfPane: Report a bug** (`pdf_pane_report_bug`) opens a new tab: a privacy notice, the slot under *What happened*,
+  the Environment (`Written`, Sublime, the OS by its build, PdfPane's version read at import, the display lines), the
+  Status lines, the find log, and the Console slot. It starts scratch and becomes a normal tab at his first edit, so a
+  close after typing asks Sublime's Save Changes box (N1, settled by the coordinator; `_report_typed_in`).
+- Both refuse while an input panel is up; Escape with Status shown closes it first (`pdfpane_status_shown`).
+- **Gone**: `core/selfcheck.py` (the self-check, its probes and `PdfPane: Probe…`), `PdfPane: Click test` and the probe
+  bands, `PdfPane: Find diagnostics` (its text is the Report's find log), `PdfPane: SyncTeX status` with its deep dive
+  (the `.tex`'s candidates, the sidecars, Rule R's STALE/MAYBE STALE wording, the raw forward query), and the dead code
+  they left (`viewer.sync_verdict`, `build_time`, `_open_viewer`, `synctex.stale_words`' STATUS form). The code stays
+  readable at `f80dbad:core/selfcheck.py` and in b865a04's `core/pdfpane.py`; every measurement in this file that names
+  them is historical, the instrument of its day.
+- Writers fixed on the way (design 1.3): the synctex remedy names the PDF's place's setting (`synctex_setting`: Find
+  All's tool and probe pauses, the bar line and box, the cross-place sentence), the no-data box points at nothing, a
+  failed synctex probe says FAILED (and comes before its refusal), the find log's counts say what they count.
+- VERIFY §7's [dev rig] box "The self-check, end to end, on the release build" left the list (withdrawn: the
+  self-check is gone; report_probe covers Status and the Report headlessly).
+
 ## Pages drawn at the display's pixels: sharp at 125 and 150 % (077, step B)  *(landed f188534, 2026-12-10)*
 
 **The problem (triage 077, his eye 2026-11-17).** Sublime lays out in DIPs, and an `<img>`'s declared width and
@@ -15996,8 +16026,8 @@ run.
 
 1. **Headless** — `python3 tests/run.py` in WSL, forcing each backend in turn
    via `PDFPANE_TEST_BACKENDS`.
-2. **In-editor** — `PdfPane: Self-check`, all sections OK, plus the two
-   human answers: the band is green, and the click probe fires.
+2. **In-editor** — the dev rig's jobs; for a user, *PdfPane: Status* and
+   *PdfPane: Report a bug*.
 3. **Manual matrix** — (a) the 4-page deck, (b) 500+ pages, (c) CropBox ≠
    MediaBox, (d) rotated pages, (e) encrypted, (f) a scanned/photographic PDF
    (the class that breaks the memory budget), (g) the same at max zoom,
@@ -16015,8 +16045,9 @@ run.
 
 - **minihtml behaviour may vary by platform.** Everything rests on `data:`
   URLs, box reservation, overlay positioning and `<a>` hit regions, all
-  measured on Windows/4200 only. The self-check plus the M5 gate is the
-  response.
+  measured on Windows/4200 only. A pre-release on other platforms with
+  *PdfPane: Report a bug* (it names the build and the OS) is the response;
+  the self-check that measured them is gone (`f80dbad:core/selfcheck.py`).
 - **Windows users without WSL have no renderer.** Bundling binaries conflicts
   with Package Control norms; the Poppler backend, an actionable install
   message and non-destructive failure are the mitigation.
@@ -16150,7 +16181,8 @@ horizontal offset nobody has painted here. Also unmeasured: whether
 `<div><img></div>` occupies the same height as the bare `<img>` a page uses
 today. If it does not, a page grows the moment it gains its first band and
 `layout.py`'s cumulative offsets are wrong for exactly the pages being read.
-Both are now section 11 of the self-check.
+Both were section 11 of the self-check (gone since the status-report build,
+2026-12-11; `f80dbad:core/selfcheck.py`).
 
 **Blockers, in the order they will bite:**
 
@@ -16204,11 +16236,10 @@ impression than shipping once.
   multi-level outline. Assert backend equivalence. *(Built: 113 tests. Extend
   with overlay-geometry cases — page-y to `top:` offset conversion is pure
   arithmetic and belongs in `layout.py`.)*
-- **`PdfPane: Self-check`, shipped** — sections 1–10, including the visual
-  check and the interactive click probe. Two verdicts need a human
-  (`overlay`'s z-order and `click`), and they say so rather than guessing.
-- **The self-check is instrumentation, not mitigation.** Seek reports via a
-  pre-release tag and an ST forum thread; if a platform fails `data:`, box
+- **PdfPane: Status and Report a bug, shipped** (replacing the self-check,
+  his decision 2026-12-11).
+- **The report is instrumentation, not mitigation.** Seek reports via a
+  pre-release tag and an ST forum thread, asking for *PdfPane: Report a bug*; if a platform fails `data:`, box
   reservation, or overlays, ship with `platforms` restricted to those that
   pass rather than shipping broken. **Every one of the four minihtml
   behaviours the design rests on is measured on Windows/4200 only.**

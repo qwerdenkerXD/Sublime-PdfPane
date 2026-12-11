@@ -209,7 +209,7 @@ def find_delegate():
 
 def winning_html_print():
     """The html_print class Sublime runs now: the last one registered.
-    For the self-check, which names it and its module."""
+    For Status, which names it and its module."""
     found = html_prints()
     return found[-1] if found else None
 

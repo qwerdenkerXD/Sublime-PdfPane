@@ -25,7 +25,7 @@ ROW is 3-11, row 6.ROW; 12 is review 6's C4, the clipboard guard armed in
 the harness; 801-818 are S8's rows 8.1-8.18 (the copy job), and 519, 521,
 523 its rows 5.19 (run()'s half), 5.21 and 5.23 (design v4.1 10.15 v3);
 901-940 review 9's races (9.01-9.40), and 1001-1099 review 10's rows
-(10.1-10.99): the held line across a plugin reload, the self-check's line. Row 6.1 and 6.2 are test_wiring's (the entry, its
+(10.1-10.99): the held line across a plugin reload, Status's Copy ▸ Image line. Row 6.1 and 6.2 are test_wiring's (the entry, its
 place, its signatures; UNITS <-> the submenu). What a click on Image does
 is S7 and S8's.
 """
@@ -1764,14 +1764,14 @@ def _():
           sync_line(view) == HEIRS_LINE, repr(sync_line(view)))
 
 
-# ------------------------------------- S9: the self-check's line (review 10)
+# ---------------------- S9: Status's Copy ▸ Image line (review 10)
 #
-# Review 10's F2 and F3: what selfcheck.clipboard_lines() RETURNS, for each
+# Review 10's F2 and F3: what status.clipboard_lines() RETURNS, for each
 # state of the route at the start and now. The route is the clipboard
 # module's own route_status() asked on a world of the row's making -- the
 # platform, the tools `which` finds (or a which that raises), the session's
 # variables -- never this machine's, and never a write. The start's look is
-# the tabs' (V.clipboard_route_status(), cached); the self-check runs
+# the tabs' (V.clipboard_route_status(), cached); Status runs
 # after the world has moved on. Each line is written out here, never
 # computed by the code under test. Reverts: lines empty; the live route
 # read in the cache's place; the cached reason replaced by a look now.
@@ -1811,9 +1811,9 @@ def self_check_lines(start, now):
     with route_is(world):
         V.clipboard_route_status()                  # the tabs' look
         world.set(**now)
-        selfcheck = importlib.import_module("PdfPane.core.selfcheck")
+        status = importlib.import_module("PdfPane.core.status")
         try:
-            return selfcheck.clipboard_lines()
+            return status.clipboard_lines()
         except Exception as e:
             return "RAISES %r" % e
 
@@ -1891,7 +1891,8 @@ SELF_CHECK_STATES = [
 def _():
     for label, start, now, line in SELF_CHECK_STATES:
         got = self_check_lines(start, now)
-        check("row 10.20 the self-check's line: %s" % label, got == [line],
+        check("row 10.20 Status's Copy ▸ Image line: %s" % label,
+              got == [line],
               repr(got))
 
 

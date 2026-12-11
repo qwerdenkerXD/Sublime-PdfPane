@@ -3143,14 +3143,14 @@ check("find closed by Escape, the reader's selection on the park's span, Go "
       "to page: left alone", parked and s.selection() == park,
       "%r -> %r" % (park, s.selection()))
 
-# The self-check names the find UI in use, and why (step 7): what a report
+# PdfPane: Status names the find UI in use, and why (step 7): what a report
 # from macOS or Linux, where the panel is unmeasured, most needs to say.
-import PdfPane.core.selfcheck as SC
+import PdfPane.core.status as SC
 s = Scene().walking()
 with contextlib.redirect_stdout(io.StringIO()):
     F.fall_back(s.view, "the evidence of a test")
 label, lines = SC.find_ui([s.window])
-check("the self-check names the prompt for a tab a signal sent there, with "
+check("Status names the prompt for a tab a signal sent there, with "
       "the reason and the evidence", label == "panel,1-on-prompt"
       and any("uses PdfPane's find prompt" in line and "not measured for"
               in line for line in lines)
@@ -3187,7 +3187,7 @@ check("and the panel for every tab once it is tried again",
 sublime.version = lambda: "4148"
 label, lines = SC.find_ui([s.window])
 sublime.version = real_version
-check("below 4149 the self-check names the prompt, and the build",
+check("below 4149 Status names the prompt, and the build",
       label == "prompt" and "needs build 4149" in lines[0], repr(lines))
 preferences.set("ignored_packages", [])
 sublime.find_resources = vintage

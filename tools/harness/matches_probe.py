@@ -1,7 +1,8 @@
 """Find All's list in the bottom panel (find-all design v3.7, build step 3;
 rows L1-L3f, L6, L7, L11, L13-L16, L19, L25-L30, S1-S3, S5-S8, S10, T8b,
 T18 and T19, the panel's halves; v3.6/v3.7's one source for identity, I1-I4,
-I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4, F5; rule 0.7's B1-B4, B6-B12; review 7's R7-A, R7-01, R7-05); RF1-RF3, Find All again after Escape
+I6, I7, I11-I15, I18, S11; review 5's N-a and N-b; review 6's G1-G4; rule 0.7's B1-B4, B6, B8, B10-B12 (review 6's F5, B7 and B9
+went with the SyncTeX check, status-report rev 3.1); review 7's R7-A, R7-01, R7-05); RF1-RF3, Find All again after Escape
 lands no parked step (refind-step); FT-*, E-* and AL-*, the find target is
 the view in front (X-FIND-NOTARGET's rule, 2026-11-30, and its three
 attacks). `matches_probe.py L3 S2` runs those rows.
@@ -3943,81 +3944,6 @@ def _():
         s.v.path = home
 
 
-@row("F5")
-def _():
-    """The SyncTeX check run from the .tex finds the open PDF's Viewer as
-    forward search does (find_view, the own-name rule), not by the path's
-    exact spelling: the tab spells the PDF `Fake Doc.pdf`, the .tex
-    `fake doc.pdf`, one file to a folder that ignores case (names_the_pdf
-    answering "same file", as on Windows and macOS); after our save the
-    build's own sidecar reads fresh, against the Viewer's build. [review
-    6, F5(a)] Revert: the Viewer found by the exact path string -> none
-    found, the PDF's mtime, "STALE"."""
-    from PdfPane.core import savenet
-    import contextlib
-    import io
-    import types
-
-    class TexTab(BufferView):
-        def __init__(self, path):
-            BufferView.__init__(self)
-            self.path = path
-
-        def file_name(self):
-            return self.path
-
-        def rowcol(self, point):
-            return (self.text.count("\n", 0, point),
-                    point - (self.text.rfind("\n", 0, point) + 1))
-
-    s = Scene()
-    sidecar = os.path.join(TMP, "fake doc.synctex.gz")
-    tex = os.path.join(TMP, "fake doc.tex")
-    real = (V.synctex_tool, V.run_synctex, savenet.names_the_pdf)
-    home = os.path.join(TMP, "fake doc.pdf")
-    try:
-        savenet.names_the_pdf = lambda name, pdf, *a, **k: (
-            "exact" if name == pdf else "same file"
-            if name.lower() == pdf.lower() else "not")
-        fake_sidecar(sidecar, s.v.n_pages(), ns=s.v.built_ns)
-        with open(tex, "w") as f:
-            f.write("x\n")
-        our_save(s.v, minutes=33)
-        forget_own_saves()                  # only the open Viewer can say
-        spelled = os.path.join(TMP, "Fake Doc.pdf")
-        s.v.path = spelled                  # the tab's spelling of it
-        s.view.settings().set("pdf_pane_path", spelled)
-        V.synctex_tool = lambda pdf=None: types.SimpleNamespace(mode="native",
-                                                       argv=["synctex"])
-        V.run_synctex = lambda spec, args, timeout=20: ("", "")
-        source = TexTab(tex)
-        source.settings().set("pdf_pane_pdf", home)
-        s.window.add(source, select=False)
-        texts = []
-        command = P.PdfPaneSynctexStatusCommand(s.window)
-        command._show = texts.append
-        with contextlib.redirect_stdout(io.StringIO()):
-            command._collect(source)
-        sublime.drain()
-        lines = [line.strip() for text in texts for line in text.splitlines()
-                 if "STALE" in line or line.strip().startswith("fresh")]
-        chosen = [line.strip() for text in texts for line in text.splitlines()
-                  if "chosen:" in line]
-        check("F5 the check from the .tex: fresh against the open Viewer's "
-              "build", lines == ["fresh: nothing shows it is another "
-                                 "build's"]
-              and chosen and chosen[0].endswith("fake doc.pdf"),
-              repr((lines, chosen)))
-    finally:
-        V.synctex_tool, V.run_synctex, savenet.names_the_pdf = real
-        s.v.path = home
-        s.view.settings().set("pdf_pane_path", home)
-        for path in (sidecar, tex):
-            if os.path.exists(path):
-                os.remove(path)
-        s.close()
-
-
 @row("R4-2")
 def _():
     """Review 4's gap (eb5c348's sink filter): Find All for "needle", then
@@ -5088,40 +5014,6 @@ def _():
         restored_doc()
 
 
-@row("B7")
-def _():
-    """The resolver finds the open tab's Viewer through find_view's
-    one-document rule when the path asked differs from the tab's in a
-    folder's case (names_the_pdf answering "same file", as Windows and
-    macOS do); no record exists, so only the Viewer can say. Revert: an
-    exact-string lookup -> no Viewer, None (the mtime)."""
-    from PdfPane.core import savenet
-    restored_doc()
-    s = Scene()
-    real = savenet.names_the_pdf
-    home = os.path.join(TMP, "fake doc.pdf")
-    try:
-        build = s.v.built_ns
-        our_save(s.v, 33)
-        forget_own_saves()
-        spelled = os.path.join(TMP, "Fake Doc.pdf")
-        s.v.path = spelled
-        s.view.settings().set("pdf_pane_path", spelled)
-        savenet.names_the_pdf = lambda name, pdf, *a, **k: (
-            "exact" if name == pdf else "same file"
-            if name.lower() == pdf.lower() else "not")
-        answer = V.build_time(home)
-        check("B7 another spelling: the open Viewer's build time",
-              answer == build and answer != os.stat(home).st_mtime_ns,
-              "%s vs %s" % (answer, build))
-    finally:
-        savenet.names_the_pdf = real
-        s.v.path = home
-        s.view.settings().set("pdf_pane_path", home)
-        s.close()
-        restored_doc()
-
-
 @row("B8")
 def _():
     """The precedence at every claim that is not our save (OS-3): a claim
@@ -5156,58 +5048,6 @@ def _():
                                bare == claim[0], s.v.built_ns == before))
     finally:
         s.close()
-        restored_doc()
-
-
-@row("B9")
-def _():
-    """The SyncTeX status command from the .tex after our save and the
-    tab's close (no Viewer of the PDF): it reads the build's time through
-    build_time -- the record -- and says the sidecar is fresh (OS-2).
-    Revert: the resolver skipped -> "MAYBE STALE: ... 33 minutes older
-    than the PDF" (rule R's age hedge)."""
-    import contextlib
-    import io
-
-    class TexTab(BufferView):
-        def __init__(self, path):
-            BufferView.__init__(self)
-            self.path = path
-
-        def file_name(self):
-            return self.path
-
-        def rowcol(self, point):
-            return (self.text.count("\n", 0, point),
-                    point - (self.text.rfind("\n", 0, point) + 1))
-
-    restored_doc()
-    s = Scene()
-    sync = None
-    try:
-        build = s.v.built_ns
-        sync = Sync(s, build)
-        our_save(s.v, 33)
-        s.close()
-        s.window.remove(s.view)
-        source = TexTab(sync.tex)
-        source.settings().set("pdf_pane_pdf", s.v.path)
-        s.window.add(source, select=False)
-        texts = []
-        command = P.PdfPaneSynctexStatusCommand(s.window)
-        command._show = texts.append
-        with contextlib.redirect_stdout(io.StringIO()):
-            command._collect(source)
-        sublime.drain()
-        lines = [line.strip() for text in texts for line in text.splitlines()
-                 if "STALE" in line or line.strip().startswith("fresh")]
-        check("B9 the check from the .tex, the PDF closed: fresh",
-              not V.VIEWERS.get(s.view.id())
-              and lines == ["fresh: nothing shows it is another build's"],
-              repr(lines))
-    finally:
-        if sync is not None:
-            sync.close()
         restored_doc()
 
 
@@ -5270,7 +5110,7 @@ def _():
             at_return = json.load(f)
         stamp = os.stat(V._cache_file(V.OWN_SAVES_FILE)).st_mtime_ns
         for _ in range(3):
-            V.build_time(s.v.path)
+            V.own_save_build(os.stat(s.v.path))
             V.own_saves()
         check("B12 on disk at the return; reads write nothing",
               len(at_return) == 1 and os.stat(V._cache_file(
@@ -5310,7 +5150,8 @@ def _():
     """Review 7, F-A: a damaged own-saves.json -- an Infinity or 1e400 where
     a number goes, 200,000 brackets deep, not UTF-8 -- loads as empty with
     one console line and raises nowhere: the PDF opens (its claim made),
-    build_time answers, and our next save writes a whole file. The same for
+    the record reads as none (own_save_build), and our next save writes a
+    whole file. The same for
     places.json, whose load had the same recursion hole. Revert: the
     store's load or the records' filter catching only the errors they
     expected -> every PDF's open raises."""
@@ -5329,12 +5170,12 @@ def _():
             with contextlib.redirect_stdout(out):
                 empty = V.own_saves()
                 s = Scene()
-                answer = V.build_time(s.v.path)
+                answer = V.own_save_build(os.stat(s.v.path))
                 our_save(s.v, 2)
             with open(store) as f:
                 whole = json.load(f)
             if not (empty == [] and s.v.claim is not None
-                    and answer == s.v.built_ns and isinstance(whole, list)
+                    and answer is None and isinstance(whole, list)
                     and len(whole) == 1
                     and out.getvalue().count("could not be read") <= 1):
                 bad.append((label, out.getvalue()[:60]))
@@ -6549,8 +6390,9 @@ def _():
 def _():
     """Forward search after the change: a failed run says `PdfPane:
     SyncTeX failed (<reason>)`; a run with no record and a `No tag for`
-    say what they said; the status command prints `FAILED: <reason>` for a
-    failed run. Revert: a failed run with output parsed as an answer."""
+    say what they said. Revert: a failed run with output parsed as an
+    answer. (Its half on the SyncTeX status command went with it,
+    status-report rev 3.1.)"""
     window = FakeWindow()
     view, v, sidecar = sync_viewer(window, "y3 doc.pdf")
     real = V.synctex_tool
@@ -6572,29 +6414,6 @@ def _():
             if want not in said:
                 bad.append((name, said))
         check("Y3 forward search: each outcome's line", not bad, repr(bad))
-        spec = fake_synctex("y3 status", out=SYNC_BANNER, rc=1)
-        V.synctex_probe = lambda pdf=None: ("present", spec, None)
-        tex = PdfTab()
-        tex.file_name = lambda: SYNC_TEX
-        tex.is_scratch = lambda: False
-        tex.rowcol = lambda point: (2, 0)
-        real_for = V.for_view
-        V.for_view = lambda _view: v
-        import io
-        import contextlib
-        out = io.StringIO()
-        try:
-            command = P.PdfPaneSynctexStatusCommand(window)
-            command._show = lambda text: None      # its tab: not modelled
-            with contextlib.redirect_stdout(out):
-                command._collect(tex)
-                sublime.drain()
-        finally:
-            V.for_view = real_for
-        text = out.getvalue()
-        check("Y3 the status command: FAILED: <reason>, not the output",
-              "FAILED: exited with code 1" in text
-              and "| This is SyncTeX" not in text, text[-400:])
     finally:
         V.synctex_probe = REAL_PROBE
         V.synctex_tool = real

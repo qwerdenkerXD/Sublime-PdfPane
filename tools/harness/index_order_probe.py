@@ -21,8 +21,8 @@ his decision to Q-E, 2026-11-09; rows I1-I17).
     re-driven (B3).
   * I11: a dead text worker's chunk is read again (A6). I12: after Save
     As's "absent" (C-11) every chunk is read once more. I13: Poppler starts
-    no index, at an open or a reload (F4). I14: the SyncTeX status line
-    (A10). I15: inverse search's line on a page with no index (F5, B1).
+    no index, at an open or a reload (F4). I14: Status's SyncTeX index
+    line (A10). I15: inverse search's line on a page with no index (F5, B1).
     I18: Find All leaves no find step parked, so a reload after it does
     not scroll the view to a hit; nor does Find All again on a held,
     finished list after Escape (list_rebind), nor on a resumed one.
@@ -62,6 +62,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
 from buffer_view import BufferView, RealPhantom, LAID
 import PdfPane.core.viewer as V
+import PdfPane.core.status as S
 import PdfPane.core.pdfpane as P
 from PdfPane.core import listing, pdftext
 from PdfPane.core.layout import Layout
@@ -820,19 +821,26 @@ def poppler():
 
 
 def synctex_status_line(v):
-    """The SyncTeX status command's index line for `v`'s tab, with SyncTeX
-    taken as usable (the line is said only then). BufferView has no
-    is_scratch, which the command prints: stubbed False."""
+    """PdfPane: Status's index line for `v`'s tab (status.synctex_lines),
+    with SyncTeX usable -- the line is said only then: the tab's own test
+    stubbed true, its place's synctex cache primed present (Status reads
+    the cache, never probes). BufferView has no is_scratch, which the part
+    prints: stubbed False."""
     v.sync_usable = lambda: True
     v.view.is_scratch = lambda: False
-    texts = []
-    command = P.PdfPaneSynctexStatusCommand(sublime.active_window())
-    command._show = texts.append
-    with contextlib.redirect_stdout(io.StringIO()):    # it prints the page
-        command._collect(v.view)
-    sublime.drain()
-    lines = [line.strip() for text in texts for line in text.splitlines()
-             if "the text index is" in line]
+    v.view.settings().set("pdf_pane_path", v.path)     # the keyed tab
+    state = V.location_of(v.path)
+    with V._synctex_lock:
+        was = state.sync_spec, state.sync_probed
+        state.sync_spec = V.R.ToolSpec("synctex", ["synctex"], "native",
+                                       "synctex 1.5")
+        state.sync_probed = True
+    try:
+        lines = [line.strip() for line in S.synctex_lines(v.view)
+                 if "the text index is" in line]
+    finally:
+        with V._synctex_lock:
+            state.sync_spec, state.sync_probed = was
     return lines[0] if lines else None
 
 

@@ -516,15 +516,6 @@ def mark_from_item(item):
     return mark
 
 
-# While a click is armed, the targets are shown. "Click a line" is not a
-# usable instruction if the lines are invisible -- and a reader who clicks
-# and gets nothing cannot tell an inert page from a missed line. Light
-# enough to read the text through, solid enough to see where a line ends.
-BAND_PROBE_FAINT = translucent_png((90, 175, 255, 46))
-
-# The click test: one unmissable band, in the real tab, on the real
-# document. Everything else about hotspots has been measured in a scratch
-# view, which is not where they have to work.
 # What a band is, which decides only what happens when two share a top edge:
 # a link over a line takes the press, a highlight never wants one. Vertical
 # position comes first for every kind -- see page_bands.
@@ -1011,7 +1002,6 @@ def _link_label(link):
 # decision: docs/PLAN.md, item 3 ("Decisions waiting for him").
 BAND_RANK_FLASH = 0
 BAND_RANK_HIT = 1
-BAND_RANK_PROBE = 2
 BAND_RANK_TEX = 3
 BAND_RANK_ANNOT = 4
 BAND_RANK_LINK = 5
@@ -1030,16 +1020,6 @@ SHEET_STRETCHED = "stretched"
 SHEET_FAILED = "failed"
 SHEET_PLACEHOLDER = "placeholder"
 SHEET_PREVIOUS = "previous"
-
-# One colour per probe band, so a press can be reported by what was pressed
-# rather than by where the reader thinks they pressed.
-PROBE_BANDS = [
-    translucent_png((0, 220, 120, 150)),        # green
-    translucent_png((255, 120, 0, 150)),        # orange
-    translucent_png((220, 0, 200, 150)),        # magenta
-    translucent_png((0, 140, 255, 150)),        # blue
-]
-PROBE_COLOURS = ["GREEN", "ORANGE", "MAGENTA", "BLUE"]
 
 # Where a forward search landed. Bright, and gone again shortly: it answers
 # "which line did I just jump to", and a mark that stayed would be confused
@@ -2662,7 +2642,7 @@ def synctex_setting(pdf=None, state=None):
 
 def synctex_binary_lines(state):
     """The location `state`'s synctex as PdfPane knows it now, each line
-    indented two spaces (the words of SyncTeX status' "The binary", design
+    indented two spaces (the words of the SyncTeX check's "The binary", design
     status-report rev 3.1, F-B, F-C): from synctex_cache_state, never a
     probe. A failure comes first, its refusal's line after it, as in
     Viewer._sync_missing_tool."""
@@ -5128,7 +5108,7 @@ class Place:
 
 #: The clipboard route and why there is none, asked once per generation
 #: (design v4.1 10.4, 10.14): [] until asked, then [(route, None)] or
-#: [(None, why)] -- one look, so the self-check's reason is the look the
+#: [(None, why)] -- one look, so Status's reason is the look the
 #: tabs use (review 10's F2). A route_status() that raised is (None, its
 #: error), kept, so it is never asked again (row 5.13).
 _ROUTE = []
@@ -5771,8 +5751,6 @@ class Viewer:
         # survives a zoom, like every other band.
         self.flash = None
         self.flash_gen = 0
-        # [(rect, label), ...] on `probe_page` for the click test, or None.
-        self.probe = None
         # Set once the tool has been looked for and not found. Without it a
         # machine with no TeX installation would index a whole document at
         # load and tile every page with click targets whose only possible
@@ -8067,8 +8045,8 @@ class Viewer:
         placeholder's rectangle.
 
         The rule (C6, his "6. ok" and "yes to both", 2026-11-24): the
-        placeholder carries only the flash, the click test's bands and the
-        pending marks. Every other band and anchor comes with the page's
+        placeholder carries only the flash and the pending marks. Every
+        other band and anchor comes with the page's
         sheet: a raster, a stretched raster or the failed sheet
         (bands_held). So the sheet is an input of the memo: every writer of
         `cache`, `stale` and `failed` drops that page's html (or all of
@@ -8116,14 +8094,14 @@ class Viewer:
         preview band, its annotations' and its links' anchors come one
         render later, with the picture they point into. The failed sheet
         keeps them (his "yes", 2026-11-24): no picture will ever come
-        there. Read by page_bands and the self-check's line. The previous
+        there. Read by page_bands and Status's census line. The previous
         build's raster carries no band at all (bare)."""
         return self.sheet(page)[1] == SHEET_PLACEHOLDER
 
     def bare(self, page):
         """True while `page` shows the previous build's raster: it carries
-        no band at all -- not the flash, the click test's bands or the
-        pending marks the placeholder keeps, because over a picture they
+        no band at all -- not the flash or the pending marks the placeholder
+        keeps, because over a picture they
         would point at what the new build no longer has there. Its edge and
         its header stay: they are the slot's, the new layout's."""
         return self.sheet(page)[1] == SHEET_PREVIOUS
@@ -8135,8 +8113,8 @@ class Viewer:
         do (EOF 2): in `writing` the PDF on disk is not complete (no
         %%EOF at its end; the build's end reloads), paused it is changing
         (the poll's next tick decides). In `changed` and `gone` there is
-        no such raster: _enter retires them. The menu's row and the
-        self-check's line say it; an action's run says the state's own
+        no such raster: _enter retires them. The menu's row and Status's
+        census line say it; an action's run says the state's own
         line (disk_allows)."""
         state = self.reading_state()
         if state == declined.WRITING:
@@ -8156,7 +8134,7 @@ class Viewer:
             and (self.bare(page) or not self.drawn(page))
 
     def sheet_note(self, page):
-        """The self-check's word on `page`'s sheet, after its anchor count:
+        """Status's word on `page`'s sheet, after its anchor count:
         nothing on a raster or a stretched raster (both carry their
         anchors), "(failed)" on the failed sheet, and on a page still on
         its way whether its links and notes are still to come."""
@@ -8463,7 +8441,7 @@ class Viewer:
         slot after a push (I2 at `_pushed`) -- or None when this build's
         set has no list `phantoms` (it is not in the API docs): then every
         push takes the full path and close leaves the set alone. The one
-        reader of `ps.phantoms` (the self-check reads it through here);
+        reader of `ps.phantoms` (Status's census reads it through here);
         edited in place, never re-bound, so a set without it raises
         nowhere."""
         record = getattr(self.ps, "phantoms", None)
@@ -13701,22 +13679,13 @@ class Viewer:
             return debug("ignored, not a 3-part target")
         try:
             int(parts[1])                   # the page: an integer too
-            index = int(parts[2])
+            int(parts[2])                   # and the band's index
         except ValueError:
             return debug("ignored, not a numeric target")
         # Any press on the page means the reader is looking at this tab.
         self.tab_place.take_focus()
         if parts[0] == "pdfpane:focus":
             return                          # focusing was the whole point
-        if parts[0] == "pdfpane:probe":
-            bands = self.probe[1] if self.probe else []
-            label = bands[index][1] if index < len(bands) else "?"
-            message = "PdfPane: CLICK TEST -- pressed %s (%s)" % (
-                ("the %s band" % PROBE_COLOURS[index % len(PROBE_COLOURS)])
-                if len(bands) <= 4 else "band %d of %d" % (index, len(bands)),
-                label)
-            print(message)
-            return self._set_sync_status(message)
         debug("ignored, unknown target scheme %r" % parts[0])
 
     def _pressed_place(self):
@@ -14489,113 +14458,6 @@ class Viewer:
 
     # -- inverse search ----------------------------------------------------
 
-    def click_test(self, on_a_line=False, crowd=False):
-        """Put one large clickable band on the current page and wait.
-
-        Written because "I can see the targets but cannot click them" has
-        two very different causes -- the press never reaching minihtml, or
-        reaching it and being dropped -- and every measurement of the second
-        so far has been made in a scratch view rather than in a PdfPane tab
-        on a real document. This is the same construct the line targets use,
-        one band, impossible to miss.
-
-        `on_a_line` puts it on the exact rectangle of a real text span
-        instead, which is the sharper question: a band in the middle of the
-        page and a band on a line differ only in where they are, so if the
-        first fires and the second does not, something is covering those
-        pixels -- and the only thing PdfPane draws after the line targets is
-        the document's own links.
-
-        The probe's bands show on any sheet, the placeholder included (C6),
-        so the line this says is true at once. On a page whose raster has
-        not landed, the page's own links and notes are not in the phantom
-        yet: they join with the raster, so a press made before it tests the
-        page without them.
-        """
-        if not self.layout:
-            return
-        page = self.tab_place.current_page()
-        box = self.layout.boxes[page]
-        note = "in the middle of the page"
-        rect = (box.w_pt * 0.25, box.h_pt * 0.35,
-                box.w_pt * 0.75, box.h_pt * 0.55)
-        bands = [(rect, "half the page, the shape that worked")]
-        if crowd:
-            # Every span a target, exactly as arming does -- but with the
-            # probe's href, so a press reports itself instead of running a
-            # search. This is the only way to ask "is it the number of
-            # them?" in the tab where it matters, and the answer decides
-            # whether inverse search has to ship fewer targets per page.
-            boxes = self.line_boxes.get(page)
-            if not boxes:
-                return self._set_sync_status(
-                    "PdfPane: no text spans known for page %d yet"
-                    % (page + 1))
-            bands = [(tuple(boxes[k * 4:k * 4 + 4]), "span %d" % k)
-                     for k in range(len(boxes) // 4)]
-            note = ("%d bands, one per span -- the same crowd arming puts "
-                    "there" % len(bands))
-        elif on_a_line:
-            boxes = self.line_boxes.get(page)
-            # Degraded rather than refused: this is the palette entry, and a
-            # reader who runs it wants an answer to "does a press reach the
-            # page at all". Falling through to the single band answers that
-            # much; refusing answers nothing and reads as the command being
-            # broken. It said "no text spans known for page N yet" and drew
-            # nothing, and the report was that only the green band appeared.
-            if not boxes or len(boxes) // 4 < 3:
-                # And start the index, so running it again answers the
-                # sharper question. A document with no SyncTeX data indexes
-                # lazily -- on its first search -- so an ordinary PDF has no
-                # spans at all until something asks for them, which is why
-                # this always drew the plain band.
-                self.start_index()
-                note = ("in the middle of the page -- no text index for "
-                        "page %d yet, so this is the plain band. Reading "
-                        "the text now; run it again for four bands on real "
-                        "lines" % (page + 1))
-                on_a_line = False
-            else:
-                # Four spans spread down the page, so the bands do not overlap
-                # and a press can only mean one of them.
-                count = len(boxes) // 4
-                picks = [self._span_near(boxes, box.h_pt * f)
-                         for f in (0.30, 0.45, 0.60)]
-                a, b, c = (tuple(boxes[k * 4:k * 4 + 4]) for k in picks)
-                bands = [
-                    (a, "span %d, exactly as its target would be" % picks[0]),
-                    ((b[0], (b[1] + b[3]) / 2.0 - (b[3] - b[1]) * 1.5,
-                      b[2], (b[1] + b[3]) / 2.0 + (b[3] - b[1]) * 1.5),
-                     "span %d, three times taller" % picks[1]),
-                    ((box.w_pt * 0.08, c[1], box.w_pt * 0.92, c[3]),
-                     "span %d, same height, full width" % picks[2]),
-                    ((box.w_pt * 0.25, box.h_pt * 0.75,
-                      box.w_pt * 0.75, box.h_pt * 0.88),
-                     "a big band, the control"),
-                ]
-                note = ("%d bands on real text, of %d spans"
-                        % (len(bands), count))
-        # The page being left is repainted too, as flash_at does: a probe
-        # band left baked into its memo would answer a press with the NEW
-        # probe's label (the press handler reads self.probe[1][index] and
-        # never the page in the href).
-        stale = self.probe[0] if self.probe is not None else None
-        self.probe = (page, bands)
-        self.repaint_pages({page} if stale is None else {page, stale})
-        message = ("PdfPane: page %d now carries %s -- press each one; it "
-                   "names itself"
-                   % (page + 1, note if on_a_line else
-                      "one green band " + note))
-        print(message)
-        for i, (rect, label) in enumerate(bands[:8]):
-            print("  %-8s %s  rect=%s"
-                  % (PROBE_COLOURS[i % len(PROBE_COLOURS)]
-                     if len(bands) <= 4 else "band %d" % i, label,
-                     tuple(round(v, 1) for v in rect)))
-        if len(bands) > 8:
-            print("  ... and %d more" % (len(bands) - 8))
-        self._set_sync_status(message)
-
     def visible_slice(self, page):
         """(y0, y1) of the part of `page` on screen, in rendered points.
 
@@ -14614,13 +14476,6 @@ class Viewer:
         if down is None:
             return None
         return max(0.0, top / down[1]), max(0.0, bottom / down[1])
-
-    @staticmethod
-    def _span_near(boxes, y_pt):
-        """Index of the span whose middle is nearest `y_pt`."""
-        return min(range(len(boxes) // 4),
-                   key=lambda k: abs((boxes[k * 4 + 1] +
-                                      boxes[k * 4 + 3]) / 2.0 - y_pt))
 
     def _report_targets(self, what):
         """Say, in the console, what is actually on the visible pages.
@@ -15917,8 +15772,7 @@ class Viewer:
         rectangle.
 
         Which bands a page carries follows its sheet (C6, sheet()): on the
-        placeholder only the flash, the click test's bands and the pending
-        marks; the hits, Find All's preview band, the annotations' and the
+        placeholder only the flash and the pending marks; the hits, Find All's preview band, the annotations' and the
         links' anchors come with the page's raster, stretched raster or
         failed sheet (bands_held). The memo is rebuilt with the sheet,
         because every writer of the sheet drops it.
@@ -15952,22 +15806,9 @@ class Viewer:
                 palette["flash"],
                 None, rank=BAND_RANK_FLASH)
 
-        if self.probe is not None and self.probe[0] == page and self.layout:
-            width_pt = self.layout.boxes[page].w_pt
-            probes = self.probe[1]
-            for i, (rect, _label) in enumerate(probes):
-                # A handful of bands get a colour each; a crowd gets one
-                # colour, because 137 rainbow stripes name nothing.
-                src = (PROBE_BANDS[i % len(PROBE_BANDS)] if len(probes) <= 4
-                       else PROBE_BANDS[0] if i % 10 == 0
-                       else BAND_PROBE_FAINT)
-                add([rect], width_pt, src,
-                    "pdfpane:probe/%d/%d" % (page, i),
-                    rank=BAND_RANK_PROBE)
-
         # Withheld on the placeholder: the hits, the preview band and (below)
-        # the annotations and the links. The flash above, the probe and the
-        # pending marks are shown on every sheet.
+        # the annotations and the links. The flash above and the pending
+        # marks are shown on every sheet.
         entry = None if held else self.text_rects.get(page)
         previewed = None if held else self._previewed
         if entry and self.search is not None:
@@ -18346,55 +18187,6 @@ def own_save_build(st):
     if st is None:
         return None
     return savenet.own_save_build(own_saves(), st)
-
-
-def build_time(path, viewer=None):
-    """When the PDF at `path` was built, mtime_ns, or None for "its mtime"
-    (find-all 0.7): the one answer rule R's age arm takes. The first
-    of: the open Viewer's built_ns (`viewer`, else the one find_view finds
-    by the one-document rule); the own-saves record the file now matches.
-    A record is this machine's (Q7, his answer: a PDF marked elsewhere stays
-    a gap)."""
-    if viewer is None and path:
-        viewer = _open_viewer(path)
-    if viewer is not None and viewer.built_ns is not None:
-        return viewer.built_ns
-    return own_save_build(_stat(path)) if path else None
-
-
-def _open_viewer(path):
-    """The open Viewer of the PDF at `path` by the one-document rule
-    (find_view), or None."""
-    try:
-        view = find_view(None, path)
-        return viewer_of(view) if view is not None else None
-    except Exception:
-        traceback.print_exc()
-        return None
-
-
-def sync_verdict(path, viewer=None):
-    """Rule R's verdict, (stale, said, sure), on the SyncTeX data beside the
-    PDF at `path`, on a WORKER thread (the SyncTeX check's): the open
-    Viewer's (`viewer`, else the one find_view finds) for the build on its
-    screen; with none, from the files alone -- the build's time as
-    build_time answers it (our own save's record, else the PDF's mtime),
-    the page count unknown, so the pages arm is skipped."""
-    sidecar = synctex.newest_sidecar(path) if path else None
-    if sidecar is None:
-        return False, "", False
-    if viewer is None:
-        viewer = _open_viewer(path)
-    if viewer is not None and viewer.built_ns is not None:
-        # The sidecar beside `path`, the name the check resolved: the
-        # Viewer's own spelling of the file may differ (F5).
-        return viewer.sync_verdict(sidecar)
-    st = _stat(path)
-    built = build_time(path, viewer)
-    if built is None and st is not None:
-        built = st.st_mtime_ns
-    facts = synctex.build_facts(path, _state_of(st)) or (None, None)
-    return synctex.verdict(sidecar, None, built, *facts)
 
 
 def open_pdf(window, path, transient=False, on_ready=None, password=None,

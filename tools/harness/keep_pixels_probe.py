@@ -715,7 +715,7 @@ try:
           and row == "Waiting … page 150: the PDF on disk is not complete",
           "%s, %s, %r" % (state, kind, row))
     check("W1b and a run there says the writing state's own line, as does "
-          "the self-check's", said and said == v.state_reply("writing")
+          "Status's census line", said and said == v.state_reply("writing")
           and "waiting: the PDF on disk is not complete" in note,
           "%r / %r" % (said, note))
     del landed[:]

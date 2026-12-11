@@ -1,9 +1,10 @@
 """Finding the PDF of a .tex (design findpdf rev 3.1,
 ~/.claude-scratch/pdfpane/findpdf/design.md, section 16): rows FW1-FW5,
-FP1-FP6, FR1-FR2, FF1-FF8, FK1, FL1-FL3, FC1, FS1-FS5 and FG1.
+FP1-FP6, FR1-FR2, FF1-FF8, FK1, FL1-FL3, FC1, FS1-FS4 and FG1 (FS5 went
+with the SyncTeX check's deep dive, status-report rev 3.1).
 
-The REAL commands (PdfPaneForwardSearchCommand, PdfPaneChoosePdfCommand,
-PdfPaneSynctexStatusCommand), the real look on its worker, the real store
+The REAL commands (PdfPaneForwardSearchCommand, PdfPaneChoosePdfCommand),
+the real look on its worker, the real store
 in the harness's cache folder, real files in folders whose names have
 spaces; fakes are Sublime, the windows and views, the quick panel and the
 file dialog (recorded and answered here), and the jump itself (_search_on
@@ -1715,52 +1716,6 @@ def fs():
 
 guarded("FS1-FS4", fs)
 
-
-def fs5():
-    proj = path("fs5 status")
-    ch1 = write(os.path.join(proj, "chapters", "ch1.tex"), "x")
-    built = os.path.join(proj, "build", "main.pdf")
-    sidecar(built, [dot(proj, "main.tex"), dot(proj, "chapters/ch1.tex")])
-    write(os.path.join(proj, "main.tex"), DOC)
-    WIN._project = {"settings": {"pdf_pane_pdf": "build/main.pdf"}}
-    WIN._project_file = os.path.join(proj, "thesis.sublime-project")
-    view = TexView(ch1, settings={"pdf_pane_pdf": "build/main.pdf"})
-    WIN.focused = view
-    shown = []
-    cmd = P.PdfPaneSynctexStatusCommand(WIN)
-    cmd._show = lambda text: shown.append(text)
-    real = (V.synctex_probe, V.for_view)
-    V.synctex_probe = lambda pdf=None: ("absent", None, "probe")
-    V.for_view = lambda v: None
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            cmd._collect(view)
-        sublime.drain()
-    finally:
-        V.synctex_probe, V.for_view = real
-    text = shown[-1] if shown else ""
-    check("FS5 SyncTeX status: the anchored candidate exists",
-          "EXISTS    %s" % built in text, text)
-    F.remember(F.respelled(ch1), built, True, True)
-    WIN._project = WIN._project_file = None
-    view = TexView(ch1)
-    WIN.focused = view
-    V.synctex_probe = lambda pdf=None: ("absent", None, "probe")
-    V.for_view = lambda v: None
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            cmd._collect(view)
-        sublime.drain()
-    finally:
-        V.synctex_probe, V.for_view = real
-    text = shown[-1] if shown else ""
-    check("FS5 SyncTeX status: the chosen and the built lines",
-          "chosen in PdfPane: %s (used)" % built in text
-          and "builds nearby that list it:" in text
-          and "    %s" % built in text, text)
-
-
-guarded("FS5", fs5)
 
 # ============================================================ FG: reload
 

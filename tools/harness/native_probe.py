@@ -3303,11 +3303,6 @@ def _():
         del BACKEND.text
     check("row 75 Extract text in the clone: the clone's page",
           asked[:1] == [[5]], repr(asked))
-    del STATUS[:]
-    P.PdfPaneClickTestCommand(other).run(None)
-    check("row 75 a diagnostic in the clone: the line, nothing run",
-          "PdfPane: run this in the PDF's own tab" in STATUS
-          and viewer.probe is None, repr(STATUS[-1:]))
 
     fresh()
     BACKEND.gate.clear()                # the tab's geometry still to come

@@ -739,14 +739,6 @@ class TestRuleR(unittest.TestCase):
                          "  (%s)" % said)
         self.assertEqual(synctex.stale_words(synctex.LIST, True, said),
                          "  (%s -- links may be off)" % said)
-        self.assertEqual(synctex.stale_words(synctex.STATUS, True, said,
-                                             True), "STALE: " + said)
-        self.assertEqual(synctex.stale_words(synctex.STATUS, True, "x"),
-                         "MAYBE STALE: x")
-        self.assertEqual(synctex.stale_words(synctex.STATUS, False, "x"),
-                         "fresh: x")
-        self.assertEqual(synctex.stale_words(synctex.STATUS, False, "x",
-                                             None), "not judged: x")
         self.assertEqual(synctex.stale_words(synctex.NOTE, False, said), "")
         self.assertIn("1 page,", synctex.verdict(
             shape(os.path.join(self.tmp, "one"), pdf="pdftex2",

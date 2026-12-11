@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**182 boxes are open. The 111 marked [dev rig] are the dev rig's, not yours.** The
+**181 boxes are open. The 110 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -175,13 +175,13 @@ the next one. Checks marked **[panel]** are the ones this matters for. The
 command palette is an overlay and leaves the panel alone.
 
 **Two instruments.**
-- *The diagnostics* is **PdfPane: Find diagnostics** in the palette, run
-  after a check. It opens a report in a new
-  tab whose trace holds the last 60 events, oldest first. A landing reads
+- *The Report's Find log* is the **Find log** section of **PdfPane: Report a
+  bug** in the palette, run after a check. It opens a new tab whose find
+  log's trace holds the last 60 events, oldest first. A landing reads
   `landing (a, b): <verb> -- <why> (anomaly=… predicted=… continued=…)`,
   where the verb is `next`, `prev`, `all`, `research` or `stray`.
-- *PdfPane: Self-check* now says in its first section, on a line starting
-  `find UI`, which find UI the PDF tabs use: `Sublime's find panel`, or
+- *PdfPane: Status* says, on a line starting `find UI`, which find UI the
+  PDF tabs use: `Sublime's find panel`, or
   PdfPane's prompt and why.
 
 Each check says what a working run looks like, then **Log:**, the line that
@@ -258,7 +258,7 @@ panel opened with ctrl+f.
       the find panel it opens the original again"*, and which "the original"
       was decides whether anything has to change: Sublime's find panel with
       your query, or PdfPane's own prompt? **Log:** `window.active_panel()`
-      right after it, and the diagnostics.
+      right after it, and the Report's Find log.
 - [ ] **One landing per keystroke, in YOUR editor** (new, 2026-09-23; your
       packages and find history, which the rig's clean copies do not have). One
       letter typed into the find field is written into FOUR of Sublime's
@@ -267,11 +267,11 @@ panel opened with ctrl+f.
       the tree before the fix the first letter sent the tab to the prompt.
       It hears one now in a clean 4213 with no other packages and no find
       history; yours has both. ctrl+f on an empty field, type a word slowly,
-      then send the diagnostics. **Working:** one `landing … right after a
+      then send the Report's Find log. **Working:** one `landing … right after a
       keystroke` per letter, and no `fallback to the prompt`. **Log:** the
       `landing` lines, and any `fallback` line.
 - [ ] **A fallback while you read normally.** If a tab ever goes to the
-      prompt by itself, send the diagnostics: the trace is the whole
+      prompt by itself, send the Report's Find log: the trace is the whole
       diagnosis. The one in your §8 notes — *"I don't know what I did, as I
       can't repro"* — is explained (a typed landing inside the park, which no
       longer falls back), but nobody has reproduced your sequence.
@@ -290,7 +290,7 @@ where only your own setup can.
       for your reading, not a run: only if you ever see the view jump back to the page holding the `…` after a Find:
       is it Sublime's own landing again, or the selection where PdfPane
       parked it since (which moves to the page of the match)? PdfPane counts
-      both as Sublime undoing it. **Log:** the diagnostics, right after.
+      both as Sublime undoing it. **Log:** the Report's Find log, right after.
 - [ ] [dev rig] [panel] **Does `on_modified` fire once per change — for the changes that are
       not a typed letter?** A typed letter is answered (four widgets, one
       `findui.typed` since 2026-09-23). Left: a select-all then one typed
@@ -335,12 +335,12 @@ where only your own setup can.
       field. **Log:** none.
 - [ ] [dev rig] [panel] **Does the tab switch's own show_panel reach the command hooks?**
       With the panel open, click into the other PDF tab, then send the
-      diagnostics. PdfPane's own `show_panel` does reach them — every ctrl+f
+      Report's Find log. PdfPane's own `show_panel` does reach them — every ctrl+f
       over a PDF tab logs `on_post_window_command saw show_panel` (the rig,
       one window and one tab) — but the re-show after a switch has never been
       seen. **Log:** is there an `on_window_command saw show_panel` line right
       after the tab switch? PdfPane no longer depends on it, but a "no"
-      means the diagnostics miss those.
+      means the find log misses those.
 - [ ] [dev rig] [panel] **A tab closed in front of others.** With the panel open and three
       PDF tabs, close the one in front so Sublime moves to another.
       **Working:** the panel ends on the tab in front, once, the focus in
@@ -473,15 +473,13 @@ Sublime restarts, or *PdfPane: Try the native find panel again* is run.
       F3 walks the search that was up, and alt+f3 walks the prompt's search
       from the first page. **Log:** the console prints the
       same sentence, *"The evidence: a test"*, and the trace before it.
-- [ ] [dev rig] **The self-check names it.** Run *PdfPane: Self-check* now.
-      **Working:** its first section has a line starting `find UI` and
-      ending `Sublime's find panel`, then one with `uses PdfPane's find
-      prompt:` and the reason, then `its evidence: a test` under it. The
-      pasteable line at the top carries `find=panel,1-on-prompt`.
-      **Log:** the self-check tab.
+- [ ] [dev rig] **Status names it.** Run *PdfPane: Status* now.
+      **Working:** its `find UI` line ends `Sublime's find panel`, then one
+      with `uses PdfPane's find prompt:` and the reason, then `its evidence:
+      a test` under it. **Log:** the Status panel.
 - [ ] [dev rig] **And back.** *PdfPane: Try the native find panel again*. **Working:**
       the panel comes back on the next ctrl+f; in a tab that never fell back
-      the entry is greyed; a new self-check's `find UI` line ends
+      the entry is greyed; a new Status's `find UI` line ends
       `Sublime's find panel`, with nothing under it. **Log:** the status bar says *"PdfPane:
       this tab uses Sublime's find panel again"*.
 
@@ -491,14 +489,14 @@ Sublime restarts, or *PdfPane: Try the native find panel again* is run.
       the prompt with the standing reason *"Vintage is on, …"* — is answered on the dev
       rig, *Answered*): with `"Vintage"` out of `ignored_packages`, the status bar's
       whole line is *"PdfPane: Vintage is on, whose n, N and / search the buffer
-      themselves; this tab uses PdfPane's find prompt"*, and *PdfPane: Self-check*
+      themselves; this tab uses PdfPane's find prompt"*, and *PdfPane: Status*
       reads a `find UI` line with `PdfPane's find prompt, in every PDF tab: Vintage
       is on`.
       With Vintage ignored again, ctrl+f in a tab opened after that opens
       Sublime's panel. PdfPane tells them apart by `ignored_packages` and by
       the package having plugin files in `find_resources("*.py")`; if
       Vintage is enabled and the native panel still opens, that is the
-      answer. **Log:** the status bar and the self-check.
+      answer. **Log:** the status bar and Status.
 - [ ] **Can the vim check be felt?** Switching into a PDF tab asks Sublime
       for every plugin file (`find_resources("*.py")`), once per switch.
       **Working:** with your many packages installed, a switch into a PDF tab
@@ -531,7 +529,7 @@ build 4200 called it New View into File).
       the list of views should hold both clones.
 - [ ] [dev rig] [panel] **Clicking into the other clone: which event comes first?** — a
       measurement. With the panel open, click into the other clone, then
-      send the diagnostics. **Log:** is the `activated:` line before or
+      send the Report's Find log. **Log:** is the `activated:` line before or
       after the `selection moved in` line for that click?
 - [ ] [dev rig] **Undo in the other clone.** With a search up in one, Edit ▸ Undo from
       the menu in the other. **Working:** both tabs repair once, with no
@@ -851,7 +849,7 @@ and J4 to J9b of the design on 2026-11-12, and J2b on 2026-11-13 (*Answered*).
       the status bar says copied only once the tool holds the clipboard;
       wl-copy's popup, where it shows, does not make PdfPane think it lost
       focus. Say whether `plugin_host` is a child subreaper, and send the
-      self-check's Copy ▸ Image line with it.
+      Status's Copy ▸ Image line with it.
 
 ## 13. Find All as a list — new, 2026-11-15
 
@@ -1053,9 +1051,9 @@ All six [dev rig] boxes answered 2026-11-24 (*Answered*: 'D1b on the build').
 ## 19. A page's bands come with its picture — new, 2026-11-24
 
 Built (spec `~/.claude-scratch/pdfpane/c6/design.md` §7; `docs/PLAN.md`'s *A page's bands come with its picture
-(C6)*). The placeholder carries only the flash, the click test's bands and the pending marks; hits, Find All's preview
+(C6)*). The placeholder carries only the flash and the pending marks; hits, Find All's preview
 band and link and note anchors come with the page's raster, stretched raster or failed sheet. The headless half is
-`sheet_probe.py` c6-1..c6-10 and test_wiring c6-8. Every run: the build pinned by hash beside master a743db1 in the same
+`sheet_probe.py` c6-1..c6-9 and test_wiring c6-8. Every run: the build pinned by hash beside master a743db1 in the same
 hour, alternating, 4215 and 4213; rig2's tools and jobs (`~/.claude-scratch/pdfpane/phantoms/rig2/README.txt`), its box
 watch, its leftover check and his retry rule; thresholds on a quiet machine (rig2's load caveat), a loaded run reported
 with its load.
@@ -1429,10 +1427,6 @@ your display (PLAN): pp. 1-2 exact at 125 % and 150 % at full width, and a live 
 
 ## 7. Before release (M5), and only then
 
-- [ ] [dev rig] **The self-check, end to end, on the release build.** `selfcheck.py`
-      has no automated coverage beyond its find UI line, which `findui_probe.py`
-      runs, and its Copy ▸ Image line, which `copy_image_probe.py` row 10.20 runs:
-      run *PdfPane: Self-check* on the release build and read every section.
 - [ ] **"Open PDF…" at the end of the File menu: fine for release?** (your call).
       It lands there because Sublime's own File children carry no `id` to anchor
       against.
@@ -1593,7 +1587,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | Does a **menu** invocation carry coordinates? | Yes — and an undocumented `text_point`, whose row is the page. So a menu item can act on the word that was right-clicked. |
 | Does a `button1` mousemap fire over a page? | No, anchor or not. Button **2** does, with coordinates, and a `press_command` on it pre-empts the menu — so the plain gesture must stay Sublime's. |
 | Does a right-click focus the tab? | From any pixel, page or grey margin. That is why the left-margin focus strip was deleted: *"nobody will notice it anyway"*. |
-| Can a popup be the table of contents? | **Withdrawn, not measured.** `update_popup` takes content only, so a popup can never be re-aimed; the only focus-loss preservation in the API is auto-complete's; and the placement fix is build 4121, above our 4107 floor. The three probe commands stay in the self-check as platform measurements, but nothing waits on them. |
+| Can a popup be the table of contents? | **Withdrawn, not measured.** `update_popup` takes content only, so a popup can never be re-aimed; the only focus-loss preservation in the API is auto-complete's; and the placement fix is build 4121, above our 4107 floor. The three probe commands stayed in the self-check as platform measurements (gone with it since the status-report build, 2026-12-11; `f80dbad:core/selfcheck.py`), but nothing waits on them. |
 | Does a written annotation show in other readers? | Yes — confirmed in another reader 2026-08-27, so what PdfPane writes carries a usable appearance stream and nothing has to build `/AP` by hand. |
 | Is the build floor high enough for the mousemap `"context"` key? | Not needed. `Example.sublime-mousemap` is a file to copy, not shipped behaviour, and it carries the caveat: the key needs build 4151, and a reader on 4107–4150 is told to bind an unused gesture. |
 | §8f's `[rig]` box: a project window with its own scheme, and a PDF tab in a second window without it — does each wear its own window's scheme, with no repaint on switching? | **Yes, with box 25** (landed 2026-10-15): on the dev rig, the project window's PDF tab wears Monokai's pair file and the plain window's Mariana's, in every read over three window switches, 3 runs of 3; the recording shows each window change once, when it is raised, then no repaint for 5 s. 47589c7 wore Mariana in the project window. `docs/PLAN.md`, item 1, step 4, *"Box 25"*. |

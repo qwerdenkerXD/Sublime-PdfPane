@@ -41,7 +41,6 @@ ROWS = [
     ("upgrade", "pass"),
     ("upgrade-nopurge", "control"),
     ("j1", "pass"),
-    ("j8", "pass"),
     ("init-raises-unvouched", "pass"),
     ("mixin-raises", "pass"),
     ("command-anywhere", "pass"),
@@ -1369,8 +1368,8 @@ elif ROUTE in ("upgrade", "upgrade-nopurge"):
           "_package = sys.modules[__package__]\nUPGRADED = 2")
     with open(os.path.join(TREE, "core", "newmod.py"), "w") as f:
         f.write("NEW = True\n")
-    plant("core/__init__.py", "from . import selfcheck",
-          "from . import selfcheck\nfrom . import newmod")
+    plant("core/__init__.py", "from . import printing",
+          "from . import printing\nfrom . import newmod")
     reload_boot()                            # ... and enables
     # (The control, with no purge, imports nothing fresh: its stale
     # host.py makes it a core that did not import, F7.)
@@ -1413,29 +1412,6 @@ elif ROUTE == "j1":
     check("upgrade after it: one guard listener",
           listeners() == [PKG + ".core.pdfpane"], listeners())
 
-elif ROUTE == "j8":
-    # J-8: pdfpane's plugin_unloaded clears its OWN generation's self-check
-    # phantoms, even while another generation stands in sys.modules (as
-    # step 4's trial import, dropped, would have staged one; here by hand:
-    # the live modules popped, a fresh import).
-    OLD_CORE.selfcheck._keep.append("an old phantom set")
-    live_modules = {n: m for n, m in sys.modules.items()
-                    if n == PKG + ".core" or n.startswith(PKG + ".core.")}
-    for name in live_modules:
-        sys.modules.pop(name)
-    import importlib
-    staged = importlib.import_module(PKG + ".core")
-    staged.selfcheck._keep.append("a staged phantom set")
-    edit_boot("an edit")
-    reload_boot()                            # R-boot'
-    check("the old generation's own selfcheck forgot its phantoms",
-          OLD_CORE.selfcheck._keep == [], OLD_CORE.selfcheck._keep)
-    check("and the other generation's were not its to forget",
-          staged.selfcheck._keep == ["a staged phantom set"],
-          staged.selfcheck._keep)
-    check("then a fresh generation runs, rebuilt",
-          new_generation() and live() is not staged and settle(loaded))
-
 elif ROUTE in ("init-raises-unvouched", "mixin-raises"):
     # L-9 at boot's top level: a class Sublime's load_module would raise on
     # (an EventListener whose constructor raises; a callback inherited from
@@ -1469,8 +1445,8 @@ elif ROUTE in ("init-raises-unvouched", "mixin-raises"):
           sorted({n for n in names if names.count(n) > 1}))
 
 elif ROUTE == "command-anywhere":
-    # A command class in a core module other than pdfpane, printing and
-    # selfcheck is registered (attack scope S-3), and one gone from core/
+    # A command class in a core module other than pdfpane and printing
+    # is registered (attack scope S-3), and one gone from core/
     # is no longer registered after the next run of boot.py (L-4).
     PROBE_CLASS = ("import traceback\n",
                    "import traceback\n\nimport sublime_plugin\n\n\n"

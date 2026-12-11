@@ -57,18 +57,11 @@
     {"caption": "PdfPane: List every match (Find All)",
      "command": "pdf_pane_find_all"},
 
-    // What the find plumbing heard and did: every landing on the find
-    // panel's hidden line, the verb it was read as, and why. docs/VERIFY.md
-    // section 8 reads its lines; the palette is an overlay, so running it
-    // leaves the find panel open, where the console would replace it.
-    {"caption": "PdfPane: Find diagnostics (what the find panel did)",
-     "command": "pdf_pane_find_diagnostics"},
-
     // Print opens the pages in your browser, whose print dialog does the
     // printer, the range and the copies -- the way File > Print and File:
     // Print do for a PDF tab, which run the same decision. This row is
-    // for a Sublime where PdfPane's html_print could not be defined (the
-    // self-check says). Cancel stops a print being prepared; with nothing
+    // for a Sublime where PdfPane's html_print could not be defined
+    // (PdfPane: Status says). Cancel stops a print being prepared; with nothing
     // running it says so.
     {"caption": "PdfPane: Print", "command": "pdf_pane_print"},
     {"caption": "PdfPane: Cancel printing",
@@ -88,18 +81,6 @@
     // pick is remembered in PdfPane's own cache, never in your files.
     {"caption": "PdfPane: Choose the PDF for this file…",
      "command": "pdf_pane_choose_pdf"},
-
-    // Run this when forward or inverse search does nothing: it reports the
-    // binary, the .synctex.gz, which PDF a .tex resolves to, and the raw
-    // answer synctex gave.
-    {"caption": "PdfPane: SyncTeX status",
-     "command": "pdf_pane_synctex_status"},
-
-    // The other half of that report: SyncTeX status says what the tooling
-    // knows, this says whether a press on the page reaches us at all. It
-    // draws four named bands and prints which one answered.
-    {"caption": "PdfPane: Click test (does the page take a press?)",
-     "command": "pdf_pane_click_test", "args": {"on_a_line": true}},
 
     // "fit": true still means width -- that is what the key bindings send.
     {"caption": "PdfPane: Fit to width", "command": "pdf_pane_zoom",
@@ -148,16 +129,5 @@
     // Status and what an issue needs -- Sublime's build, the OS, PdfPane's
     // version, the display scale, the find log, and a slot for the console
     // lines you paste yourself -- in a new tab.
-    {"caption": "PdfPane: Report a bug", "command": "pdf_pane_report_bug"},
-
-    // Reports what the package found and what minihtml actually does on this
-    // machine. Ask for its output in a bug report.
-    {"caption": "PdfPane: Self-check (takes about a minute)",
-     "command": "pdf_pane_selfcheck"},
-
-    // The probes: one-off measurements of what Sublime does here, for a bug
-    // report or a design question. One entry lists them all in a quick
-    // panel (his decision, 2026-12-01; selfcheck.PROBES), so they do not
-    // crowd the palette; a probe of the PDF tab is listed only there.
-    {"caption": "PdfPane: Probe…", "command": "pdf_pane_probe"}
+    {"caption": "PdfPane: Report a bug", "command": "pdf_pane_report_bug"}
 ]

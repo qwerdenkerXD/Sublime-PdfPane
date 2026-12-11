@@ -185,8 +185,8 @@ a place could not be asked (WSL or a mutool that did not answer). With
 never installed it.** `texlive-binaries` depends on `dvisvgm`, which depends
 on `mupdf-tools` — so a TeX Live install brings `mutool` with it, which is
 the fast backend arriving for free at exactly the readers this package is
-for. Run **PdfPane: Self-check** before installing anything; it says what was
-found and where. That chain is a Debian packaging decision and nothing more:
+for. Run **PdfPane: Status** before installing anything; its *Tools* part says
+what was found and where. That chain is a Debian packaging decision and nothing more:
 it does not follow on Fedora or Arch, and MacTeX is a separate distribution
 that makes no such promise.
 
@@ -248,7 +248,7 @@ the tabs whose tool it changed. A tab whose mutool vanished mid-session (an
 upgrade that replaced a versioned folder, an uninstall) refuses its saves,
 keeps its marks, and says how they reach the new one.
 
-Run **PdfPane: Self-check** to see what was found and where.
+Run **PdfPane: Status** to see what was found and where.
 
 ### Installing mutool
 
@@ -358,7 +358,7 @@ An encrypted PDF asks for its password as it opens, and asks again if it is
 wrong. A tab of one that is already open — after a restart, say — asks only
 when you bring it to the front, so you enter a password only for the tab you
 want to read, one prompt at a time. Escape keeps the tab open and says it
-needs a password; *PdfPane: Reload* or *PdfPane: Open* asks again, and so does
+needs a password; *PdfPane: Reload* or *PdfPane: Open PDF* asks again, and so does
 coming back to it from another tab. A search key on such a tab or on a clone of
 it — `ctrl+f`, F3, shift+F3, alt+F3, *Find All* — says that line too, as it does on any
 tab whose document is not loaded (a missing file says it is not there, a tab
@@ -484,7 +484,7 @@ it is reopened or Sublime restarts, or until **PdfPane: Try the native find
 panel again**. The prompt is one line: `enter` and `shift+enter` walk the
 matches, `alt+r` / `alt+c` / `alt+w` (`super+alt+` on a Mac) toggle the
 modes, and its caption says
-which are on. **PdfPane: Self-check** says which of the two every tab uses,
+which are on. **PdfPane: Status** says which of the two every tab uses,
 and why.
 
 ### Find All
@@ -732,9 +732,10 @@ how a phantom takes the mouse rather than a choice.
 
 Set `"synctex": false` to turn both directions off.
 
-If nothing happens, run **PdfPane: SyncTeX status**. It reports the binary,
-the `.synctex.gz`, which PDF a `.tex` resolves to, and the raw answer
-`synctex` gave — one of those is always the reason.
+If nothing happens, run **PdfPane: Status** in the `.tex` or the PDF. Its
+*Tools* part says each place's synctex, and its *SyncTeX* part whether
+inverse search is usable in the tab and why. When forward search goes wrong,
+its line on the status bar says why for 6 s; the console keeps every failure.
 
 If the `.synctex.gz` is another build's, PdfPane says so and jumps
 anyway. `synctex` itself compares nothing: paired with a stale file it
@@ -776,7 +777,7 @@ searches the caret's line:
 
 Everything else lives in the command palette under `PdfPane:` — outline,
 reload, the page appearance, the other two fits, extract text, export PNG, print, open
-externally, SyncTeX status, self-check. Nothing
+externally, Status, Report a bug. Nothing
 is bound outside a PdfPane tab, and no bare letters are taken. If you want
 `n`/`p`/`o`/`r`, they are in `Example.sublime-keymap`, commented out, ready to
 paste into your own key bindings.
@@ -1043,7 +1044,7 @@ With auto-open on, a PDF you open as Sublime opens any file becomes PdfPane's in
 first, which is what costs the time and the peak. As measured on one 4-page PDF padded to size: at 50 MB the first page
 comes after 4 to 5 s, and the peak is about 790 MB for a moment; at 200 MB, after 14 to 16 s, and about 3 GB. Once open that
 tab holds much less: about 62 MB and about 121 MB. A PDF of thousands of real pages holds more, by how much is not measured.
-Closing the tab gives it back. A tab *PdfPane: Open* makes itself, with no Sublime tab to take over, holds more on the same
+Closing the tab gives it back. A tab *PdfPane: Open PDF* makes itself, with no Sublime tab to take over, holds more on the same
 PDF: about 400 MB and 1.5 GB.
 
 Sublime also lays a heavy PDF out over a while after it opens, and until then it knows only the first pages' height.
@@ -1077,11 +1078,11 @@ laid over it as a separate black-and-white layer). A picture repeated as a
 pattern offers Image on one tile at most.
 
 Tested on Windows. On macOS and Linux it is untested so far: if a copy fails
-or pastes wrongly there, please report it with the PdfPane line from the
-console (ctrl+`). On Linux it uses xclip or wl-clipboard, whichever your
-session has; that program keeps running in the background until the next
-copy takes the clipboard. *PdfPane: Self-check* says which one it found, or
-why there is none.
+or pastes wrongly there, please report it with *PdfPane: Report a bug*, and
+paste the PdfPane lines from the console (ctrl+`) into its Console slot. On
+Linux it uses xclip or wl-clipboard, whichever your session has; that program
+keeps running in the background until the next copy takes the clipboard.
+*PdfPane: Status* says which one it found, or why there is none.
 
 ### Printing
 
@@ -1136,10 +1137,10 @@ What it does not do, and where it can differ:
 
 - **Sublime without its own Print in PdfPane's plugin host** (Default loaded
   in another host): *File ▸ Print* then prints the tab's empty page lines;
-  *PdfPane: Print* prints the pages. *PdfPane: Self-check* says which.
+  *PdfPane: Print* prints the pages. *PdfPane: Status* says which.
 - **Another package's Print.** One whose `html_print` loads or reloads after
-  PdfPane's takes Print over on every tab until PdfPane reloads; the
-  self-check names whichever is current. One that rewrites `html_print` in
+  PdfPane's takes Print over on every tab until PdfPane reloads;
+  *PdfPane: Status* names whichever is current. One that rewrites `html_print` in
   an `on_text_command` listener can bypass PdfPane from the menu and keys.
   PdfPane hands every other tab to the `html_print` that would have run
   without it, but that package's own `is_enabled`, `is_visible` and
@@ -1239,15 +1240,21 @@ there. The ones worth knowing:
 
 ## If something does not work
 
+- **Reporting a bug.** *PdfPane: Report a bug* opens a tab with what an issue
+  needs: Sublime's build, the OS, PdfPane's version, the display scale, the
+  status and the find log, and a slot for the console lines you paste
+  yourself. Read it before you paste it: it carries your user name inside
+  file paths, the full path of every file you switched to lately, and the
+  section titles of your open PDFs; the console can quote your note texts.
 - **Search finds nothing on a PDF that plainly contains the words.** Run
-  *PdfPane: Self-check* and say which backend it found: on Poppler there is
-  no text at all to search.
-- **Forward or inverse search does nothing.** Run *PdfPane: SyncTeX status*
-  in either the `.tex` or the PDF. It reports the binary, the `.synctex.gz`
-  and whether it is stale, which PDF a `.tex` resolves to, and the raw
-  answer `synctex` gave. If a press on the page seems to reach nothing at
-  all, *PdfPane: Click test* draws four named bands and prints which one
-  answered.
+  *PdfPane: Status*: its *Tools* part says the backend each place's PDFs open
+  with, and a view-only tab's line says `view only (poppler …)`; on Poppler
+  there is no text at all to search.
+- **Forward or inverse search does nothing.** Run *PdfPane: Status* in
+  either the `.tex` or the PDF. Its *Tools* part says each place's synctex,
+  and its *SyncTeX* part whether inverse search is usable in the tab and
+  why. When forward search goes wrong, its line on the status bar says why
+  for 6 s; the console keeps every failure.
 - **What PdfPane keeps between sessions.** Files in Sublime's cache
   folder, under `PdfPane/`: `places.json`, the page each PDF was left at;
   `own-saves.json`, which file states are PdfPane's own saves of your
@@ -1265,8 +1272,8 @@ there. The ones worth knowing:
 - **A tab says it uses PdfPane's find prompt.** Sublime's find panel over
   that tab did something it was not measured doing, and the console has
   the evidence. *PdfPane: Try the native find panel again* brings the panel
-  back. Run *PdfPane: Self-check* and send its output: it names the find UI
-  every tab uses, and why.
+  back. Run *PdfPane: Report a bug* and send what it opens: it names the find
+  UI every tab uses and why, with the find log.
 - **Print opens the pages in an editor, or not at all.** Print uses your
   default browser, as Sublime's own *File ▸ Print* does. Set
   `print_using_browser` in your Preferences to the browser to use —
@@ -1440,10 +1447,9 @@ while it runs, they are not written again until then.
 ## Developing
 
 `docs/PLAN.md` is the working plan: what is built, what each measurement
-settled, and what is left. `docs/TESTING.md` covers the three test layers —
-the headless suite, the in-editor self-check, and the stubbed-Sublime harness
-in `tools/harness/` that is the only way to exercise `viewer.py` outside the
-plugin host.
+settled, and what is left. `docs/TESTING.md` covers the test layers — the
+headless suite and the stubbed-Sublime harness in `tools/harness/` that is the
+only way to exercise `viewer.py` outside the plugin host.
 
 ```sh
 python3 tests/run.py

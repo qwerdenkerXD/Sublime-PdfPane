@@ -5,15 +5,15 @@ Every matrix row of the judge (stale-slack/rethink-judge.md: F1-F5, S1-S3,
 C1) as a folder of REAL TeX Live 2023 builds (tests/fixtures/stale, mixed
 and stamped as each row measured it), opened in a PDF tab of matches_probe's
 fake Sublime, and read through the four places that say what the SyncTeX
-data is worth:
+data is worth (three since the SyncTeX check went, status-report rev 3.1:
+its STALE / MAYBE STALE wording is said nowhere now):
 
   * forward search: the real _run_forward and _forward_done, synctex's run
     stubbed to an empty answer, so the line is "SyncTeX has nothing for
     doc.tex:1" plus the note;
   * inverse search: the real _lookup_source and _inverse_done;
   * Find All: the real list, its real lookups (source_of_hit), the header's
-    note and the links' scope;
-  * the SyncTeX check: the real PdfPaneSynctexStatusCommand._collect.
+    note and the links' scope.
 
 The rows use nothing the rule's code added, so the same file runs on master
 e63522e (with this branch's harness) and says where the old rule lied. The
@@ -167,25 +167,6 @@ class Case:
                 break
         return lst
 
-    def status(self):
-        """The check run from the .tex (as F5 and B9 in matches_probe): it
-        finds the open tab's Viewer by the one-document rule."""
-        texts = []
-        source = TexTab(self.tex)
-        source.settings().set("pdf_pane_pdf", self.path)
-        self.window.add(source, select=False)
-        command = P.PdfPaneSynctexStatusCommand(self.window)
-        command._show = texts.append
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                command._collect(source)
-            sublime.drain()
-        finally:
-            self.window.remove(source)
-        return [line.strip() for text in texts for line in text.splitlines()
-                if line.strip().startswith(("STALE", "MAYBE STALE",
-                                            "fresh", "not judged"))]
-
     def close(self):
         V.synctex_tool, V.run_synctex = self.real
         lst = M._LISTS.get(self.window.id())
@@ -195,9 +176,9 @@ class Case:
         self.window.remove(self.view)
 
 
-def judge(label, case, words, sure=False):
-    """The four places, against `words` (None: nothing said; else the
-    sentence, `sure` for the STALE status, else MAYBE STALE)."""
+def judge(label, case, words):
+    """The three places, against `words` (None: nothing said; else the
+    sentence)."""
     try:
         note = "" if words is None else "  (%s)" % words
         line = case.forward()
@@ -217,12 +198,6 @@ def judge(label, case, words, sure=False):
               and head.endswith(noted) and ("SyncTeX" in head) == bool(words)
               and lst.link_scope == want_scope,
               repr((head, lst.link_scope if lst else None)))
-        status = case.status()
-        want = (["fresh: "] if words is None else
-                ["%s: %s" % ("STALE" if sure else "MAYBE STALE", words)])
-        check("%s the SyncTeX check" % label,
-              len(status) == 1 and status[0].startswith(want[0])
-              and (words is None or status == want), repr(status))
     finally:
         case.close()
 
@@ -300,7 +275,7 @@ def _():
     is newer). Revert: the pages arm off -> red."""
     judge("F4 961 -> 969 shape", Case("f4 more", "dvi2", sidecar="dvi3",
                                       log="dvi3", sidecar_at=12.0),
-          PAGES_LINE % (sheets(3), 2), sure=True)
+          PAGES_LINE % (sheets(3), 2))
     judge("F4 the same pages", Case("f4 same", "dvi2", sidecar="dvi2b",
                                     log="dvi2b", sidecar_at=12.0), FRESH)
 
@@ -309,7 +284,7 @@ def _():
 def _():
     """The converter re-run alone, 61.88 s after its TeX pass: a true
     hedge with its age. Red on master (a sure "1 minute older -- rebuild
-    it"). Revert: the age arm sure -> red (STALE)."""
+    it")."""
     judge("F5 reconvert", Case("f5", "dvi2", log="dvi2", pdf_at=61.88),
           AGE % "1 minute")
 
@@ -328,7 +303,7 @@ def _():
     for how, at in (("cp", 9.99), ("cp -p", 8.0)):
         judge("S1 %s" % how, Case("s1 " + how, "pdftex3", sidecar="dvi2",
                                   pdf_at=at),
-              PAGES_LINE % (sheets(2), 3), sure=True)
+              PAGES_LINE % (sheets(2), 3))
 
 
 @row("S1-WRITER")
@@ -341,10 +316,10 @@ def _():
     for at in (7.0, -7.3):
         judge("S1 writer %+.1f s" % at,
               Case("s1 writer %s" % at, "pdftex2", sidecar="dvi2",
-                   log="dvi2", pdf_at=at), WRITER % "pdfTeX", sure=True)
+                   log="dvi2", pdf_at=at), WRITER % "pdfTeX")
     judge("S1 writer LuaTeX", Case("s1 writer lua", "luatex2",
                                    sidecar="xdv2", pdf_at=3.0),
-          WRITER % "LuaTeX", sure=True)
+          WRITER % "LuaTeX")
 
 
 @row("S1-PULLED")
@@ -391,7 +366,7 @@ def _():
                          ("xdv3", "xdv2")):
         judge("S2 pages %s" % pdf, Case("s2 " + pdf, pdf, sidecar=sidecar,
                                         pdf_at=8.0),
-              PAGES_LINE % (sheets(2), 3), sure=True)
+              PAGES_LINE % (sheets(2), 3))
     judge("S2 -pdfdvi same pages (declared)",
           Case("s2 dvi", "dvi2b", sidecar="dvi2", pdf_at=17.3), FRESH)
     judge("S2 -pdfxe same pages (declared)",

@@ -147,8 +147,8 @@ def prompt_owning(view):
     return None
 
 
-# A ring of what the find plumbing actually did, for
-# "PdfPane: Find diagnostics". Every round of "it still does not work" has
+# A ring of what the find plumbing actually did, for the find log in
+# "PdfPane: Report a bug". Every round of "it still does not work" has
 # come down to not knowing WHICH hop dropped it -- whether the key binding
 # was reached at all, whether the context key was asked, whether the
 # replacement took. Guessing at that from the outside has now cost three
@@ -832,7 +832,7 @@ NATIVE_BUILD = 4149
 VIM_PACKAGES = ("Vintage", "NeoVintageous")
 
 _FALLBACK = {}          # view id -> why a signal sent the tab to the prompt
-_EVIDENCE = {}          # view id -> that signal's evidence, for the self-check
+_EVIDENCE = {}          # view id -> that signal's evidence, for Status
 _TOLD = set()           # view ids already told why they use the prompt
 
 # (ignored_packages, the vim package on) as last worked out: find_resources
@@ -871,7 +871,7 @@ def vim_package():
 
 def standing_reason():
     """Why every PDF tab uses the prompt, whatever happens in it -- the
-    build or a vim mode -- or None. The self-check reports it too."""
+    build or a vim mode -- or None. Status reports it too."""
     build = _build()
     if build is not None and build < NATIVE_BUILD:
         return ("Sublime's find panel needs build %d or later, and this is "
@@ -957,7 +957,7 @@ def fell_back(view):
 
 def fallback_evidence(view):
     """The evidence of the signal that sent this tab to the prompt, or
-    None: what the self-check shows beside the tab."""
+    None: what Status shows beside the tab."""
     return _EVIDENCE.get(view.id()) if view is not None else None
 
 

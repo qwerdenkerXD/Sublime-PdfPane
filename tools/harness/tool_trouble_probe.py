@@ -1,9 +1,9 @@
 """Tool trouble on every surface (synctex-status design.md, Round 3, R3-10):
 what kept mutool, Poppler or synctex from being used is carried from the
 probe that saw it to every surface that reports a tool missing -- the
-status bar, the console, the quick panel, the self-check, the Poppler
-announcement, the outline, printing, the SyncTeX status tab, forward and
-inverse search, and Find All -- and each says what is true. Rows tt1-tt16
+status bar, the console, the quick panel, PdfPane: Status (its Tools and
+SyncTeX parts), the Poppler announcement, the outline, printing, forward
+and inverse search, and Find All -- and each says what is true. Rows tt1-tt16
 and q3b's viewer half; the renderer's rows are tests/test_renderer.py's
 TestToolTrouble, the bar note's tools/harness/status_probe.py, the pins
 tests/test_wiring.py's tp20, tp24 and tp25.
@@ -41,7 +41,6 @@ from matches_probe import check
 import PdfPane.core.viewer as V
 import PdfPane.core.renderer as R
 import PdfPane.core.pdfpane as P
-import PdfPane.core.selfcheck as SC
 import PdfPane.core.status as S
 import PdfPane.core.matches as M
 import PdfPane.core.printing as PR
@@ -295,28 +294,12 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
 
 
 def self_check():
-    """The self-check's renderer part: from "backend" to its verdict."""
-    check_ = SC._Check.__new__(SC._Check)
-    check_.r = SC._Report()
-    check_.view = FakeView()
-    # The section's other parts are not this probe's (matches_probe's
-    # clipboard route is a fake of its own).
-    real = SC.clipboard_lines, SC.find_ui
-    SC.clipboard_lines, SC.find_ui = (lambda: []), (lambda: ("", []))
-    try:
-        check_.step_env(lambda: None)
-    finally:
-        SC.clipboard_lines, SC.find_ui = real
-    lines = check_.r.lines
-    start = next(i for i, l in enumerate(lines) if l.startswith("backend"))
-    end = next(i for i, l in enumerate(lines)
-               if l.startswith("  => ") and " renderer" in l)
-    return lines[start:end + 1]
-
-
-def verdict(status, note=""):
-    return "  => %-8s %s%s" % (status, "renderer",
-                               ("  -- " + note) if note else "")
+    """This system's renderer lines as PdfPane: Status says them (its Tools
+    part, status.tools_lines): from "backend" to its synctex label, the
+    block's indent taken off."""
+    lines = S.tools_lines()[1:]
+    end = next(i for i, l in enumerate(lines) if l.startswith("    synctex"))
+    return [l[4:] for l in lines[:end]]
 
 
 def looked_line():
@@ -355,17 +338,11 @@ def no_old_remedy(text, kind):
 
 
 def status_tab():
-    """The SyncTeX status tab's "The binary" part, the probe run live."""
-    cmd = P.PdfPaneSynctexStatusCommand.__new__(P.PdfPaneSynctexStatusCommand)
-    cmd._show = lambda text: None
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        cmd._collect(FakeView())
-    sublime.drain()
-    lines = out.getvalue().splitlines()
-    start = lines.index("The binary")
-    end = lines.index("", start)
-    return lines[start:end]
+    """Status's synctex lines for this system's place (Tools, V.
+    synctex_binary_lines), after the probe ran live: it reads the cache
+    only."""
+    V.synctex_probe()
+    return V.synctex_binary_lines(V.all_locations()[0])
 
 
 def sync_missing():
@@ -505,7 +482,7 @@ def _():
 
 @row("tt3")
 def _():
-    """tt3: the self-check's renderer part, whole-text: no backend with a
+    """tt3: Status's renderer lines for this system, whole-text: no backend with a
     refused path and with WSL's own diagnostic (F2); a backend found with a
     refused path, a failed search, WSL's diagnostic (Poppler for Windows
     with no distribution: the commonest Windows install) and a file WSL
@@ -517,37 +494,28 @@ def _():
     cases = (
         ("no backend + refused", REFUSED, lambda: (
             ["backend           NONE FOUND", "  " + REFUSED_LINE, "  "]
-            + help_lines + [looked_line(),
-                            verdict(SC.FAIL, "no usable PDF renderer: "
-                                    "mutool_path does not work")])),
+            + help_lines + [looked_line()])),
         ("no backend + wsl_said", WSL_SAID_SEARCH, lambda: (
-            ["backend           NONE FOUND"] + win_lines
-            + [verdict(SC.FAIL, "no PDF renderer on this machine")])),
+            ["backend           NONE FOUND"] + win_lines)),
         ("found + refused", dict(REFUSED, answers=POPPLER), lambda: (
             poppler_lines() + ["not used          " + REFUSED_LINE,
-                               looked_line(),
-                               verdict(SC.PASS, "mutool_path does not work")])),
+                               looked_line()])),
         ("found + a failed search", dict(platform="win32", answers=merged(poppler_win, {wsl("mutool"): TIMEOUT})), lambda: (
             poppler_lines() + [
                 "not used          mutool did not answer when PdfPane looked "
                 "for it (PdfPane stopped its probe after 20 s); it may be "
-                "installed.", looked_line(),
-                verdict(SC.PASS, "mutool did not answer")])),
+                "installed.", looked_line()])),
         ("found + wsl_said", dict(platform="win32", answers=merged(poppler_win, {wsl("mutool"): NODISTRO})), lambda: (
             poppler_lines() + ["not used          "
-                               + SEARCH_SAID % ("mutool", SAID),
-                               verdict(SC.PASS)])),
+                               + SEARCH_SAID % ("mutool", SAID)])),
         ("found + file", dict(platform="win32", answers=merged(poppler_win, {wsl("mutool"): wsl_absent("mutool")})), lambda: (
             poppler_lines() + [
                 "not used          no mutool on PATH answered, and WSL's "
-                "default distribution, Ubuntu, has none on its PATH.",
-                verdict(SC.PASS)])),
+                "default distribution, Ubuntu, has none on its PATH."])),
         # review F4 (V6): `unusable` shows the time and LOOK_AGAIN.
         ("no backend + unusable (failed check)", UNUSABLE, lambda: (
             ["backend           NONE FOUND", "  " + UNUSABLE_LINE, "  "]
-            + help_lines + [looked_line(),
-                            verdict(SC.FAIL, "no usable PDF renderer: mutool "
-                                    "failed its JavaScript check")])))
+            + help_lines + [looked_line()])))
     for label, case, want in cases:
         look(**case)
         got = self_check()
@@ -717,7 +685,7 @@ def synctex_world(kw, env):
 
 @row("tt6")
 def _():
-    """tt6: the SyncTeX status tab's "The binary" for every R3-7 row,
+    """tt6: Status's synctex lines (Tools) for every R3-7 row,
     whole-text: a set path's own line, never NOT FOUND or Searched;
     SYNCTEX_LOOK_AGAIN under `refused` and `unstartable`, and not under a
     failure (which says "asked again next time")."""
@@ -726,9 +694,9 @@ def _():
             got = status_tab()
         text = "\n".join(got)
         check("tt6 %s" % label,
-              got == ["The binary"] + want
+              got == want
               and (kind is None or not no_old_remedy(text, kind)),
-              repr((got, ["The binary"] + want)))
+              repr((got, want)))
 
 
 @row("tt7")
@@ -933,7 +901,7 @@ def read_sites(viewer):
 
 @row("tt9")
 def _():
-    """tt9: the status tab's "usable here" reason (_why_not): a refused
+    """tt9: Status's "usable here" reason (status.why_not): a refused
     synctex_path's short form in place of "the synctex binary was not
     found", and R3-4's clause after "needs MuPDF"."""
     with synctex_world(dict(synctex_path="/usr/bin/nope"), {}):
@@ -962,10 +930,10 @@ def _():
 
 @row("tt3b")
 def _():
-    """The review's F4: on Windows the self-check's renderer verdict is the
-    PDFs on Windows' own -- never "no PDF renderer on this machine" while
-    a WSL distribution's PDFs open with its tools (its own line, after the
-    verdict, says so). Revert: the verdict without its Windows scope."""
+    """The review's F4: on Windows Status's renderer lines for this system
+    are the PDFs on Windows' own -- headed so, never "on this machine" --
+    while a WSL distribution's PDFs open with its tools, in their own
+    block."""
     look(**WSL_SAID_SEARCH)
     debian = V.location_named("debian", "Debian")
     debian.backend, debian.error = R.MuPdfBackend({"mutool": R.ToolSpec(
@@ -973,34 +941,40 @@ def _():
         None
     try:
         with world({}, "win32"):
-            got = self_check()
+            got = S.tools_lines()
     finally:
         V._LOCATIONS.clear()
-    check("tt3b (F4) on Windows, Debian's PDFs served: the verdict names "
-          "its scope, never 'on this machine'",
-          got[-1] == verdict(SC.FAIL, "no PDF renderer for PDFs on Windows"),
+    debian = got.index("  Debian's PDFs") if "  Debian's PDFs" in got \
+        else None
+    check("tt3b (F4) on Windows, Debian's PDFs served: this system's block "
+          "names its scope, Debian's its own tools, never 'on this machine'",
+          got[0] == "  Windows PDFs"
+          and got[1] == "    backend           NONE FOUND"
+          and debian is not None
+          and got[debian + 1] == "    backend           mupdf (wsl)"
+          and not any("on this machine" in line for line in got),
           repr(got))
 
 
 @row("tt10")
 def _():
     """tt10 (A1): nothing set, a discovery probe that did not answer (a
-    win32 timeout of wsl.exe -e mutool): the bar, the panel and the verdict
-    say so, never "install"; WSL's no-distribution diagnostic keeps today's
+    win32 timeout of wsl.exe -e mutool): the bar and the panel say so,
+    never "install", and Status's block says none was found; WSL's no-distribution diagnostic keeps today's
     install help (true: there is no distribution to hold a tool)."""
     look(platform="win32", answers={wsl("mutool"): TIMEOUT})
     status, _console = no_backend_report()
     row0 = panel_row0()
-    got = (status, row0, self_check()[-1])
+    got = (status, row0, self_check()[0])
     want = (["PdfPane: no PDF renderer -- mutool did not answer; see the "
              "console (ctrl+`)"], "mutool did not answer -- see the console",
-            verdict(SC.FAIL, "no usable PDF renderer: mutool did not answer"))
+            "backend           NONE FOUND")
     check("tt10 a timeout: the fixed texts", got == want, repr(got))
     look(**WSL_SAID_SEARCH)
     status, _console = no_backend_report()
-    got = (status, panel_row0(), self_check()[-1])
+    got = (status, panel_row0(), self_check()[0])
     want = ([U_STATUS], "install a renderer and it will work -- see the "
-            "console", verdict(SC.FAIL, "no PDF renderer on this machine"))
+            "console", "backend           NONE FOUND")
     check("tt10 no distribution: today's install help", got == want,
           repr(got))
 
@@ -1391,13 +1365,10 @@ def probes_after(probes, act):
 
 
 def status_tab_of(view):
-    cmd = P.PdfPaneSynctexStatusCommand.__new__(P.PdfPaneSynctexStatusCommand)
-    cmd._show = lambda text: None
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        cmd._collect(view)
-    sublime.drain()
-    return out.getvalue().splitlines()
+    """Status's SyncTeX part for `view`, and its synctex lines for this
+    system's place (Tools): memory only, no probe."""
+    return (S.synctex_lines(view)
+            + V.synctex_binary_lines(V.all_locations()[0]))
 
 
 def restyle_all():
@@ -1709,10 +1680,9 @@ def _():
     with world({("/opt/ok/synctex", "-v"): SYNCTEX_OK}):
         after = status_tab()
     check("tt14 refused -> fixed synctex_path: the spec, no refusal line",
-          before[1] == "  " + SYNC_REFUSED
-          and after == ["The binary", "  %s" % (V.synctex_known()[1],),
-                        "  runs natively"]
-          and "/opt/ok/synctex" in after[1]
+          before[0] == "  " + SYNC_REFUSED
+          and after == ["  %s" % (V.synctex_known()[1],), "  runs natively"]
+          and "/opt/ok/synctex" in after[0]
           and V.synctex_refusal() is None, repr((before, after)))
     look(**dict(REFUSED, answers=POPPLER))
     tab = Tab(V.backend())
