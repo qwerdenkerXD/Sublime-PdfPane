@@ -13444,7 +13444,7 @@ Find in Files it searched the find field's query over the PDF (*"PdfPane: no mat
 'def'"*). The *"left alone"* line never appears: `_find_instead`'s guard asks
 `is_find_family_widget(view)`, and on this route the view is `window.active_view()`, the tab
 (the main session's reading of the code; the rig had read None). VERIFY's box and the guard's
-comment predate Q1. Re-asked 2026-12-11 after the rig run.
+comment predate Q1. Re-asked 2026-12-11 after the rig run: his answer "Keep Q1" (2026-12-11); the guard's comment is corrected to say so.
 
 ### Why 361 green checks stood over them: the fake was kinder than the editor
 

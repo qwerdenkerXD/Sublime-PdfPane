@@ -3023,7 +3023,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # something other than the text under the cursor: alt+f3 in
             # incremental find's field searching the find panel's `lorem`
             # while the reader is looking at `zz`, which is bug 5 of
-            # 2026-09-23 through the other door. Left to Sublime there.
+            # 2026-09-23 through the other door. Left to Sublime there --
+            # on the TEXT route only, which no measured key takes: alt+f3
+            # from any widget reaches on_window_command (R1, 4213,
+            # 2026-10-17; the dev rig on 4215 and 4213, 2026-12-11), whose
+            # view is the tab in front, so it is answered as the tab's, as
+            # Sublime's own alt+f3 acts on the tab from there (his find-fix
+            # Q1, "keep", 2026-10-17, kept again 2026-12-11; findui_probe
+            # pins it).
             # The refusals stay wide: refusing a key changes nothing but
             # what the reader is told.
             if view is not None and findui.is_find_family_widget(view) \
