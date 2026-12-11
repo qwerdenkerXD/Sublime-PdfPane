@@ -42,6 +42,7 @@ import PdfPane.core.viewer as V
 import PdfPane.core.renderer as R
 import PdfPane.core.pdfpane as P
 import PdfPane.core.selfcheck as SC
+import PdfPane.core.status as S
 import PdfPane.core.matches as M
 import PdfPane.core.printing as PR
 
@@ -91,7 +92,7 @@ WIN_SAID_SEARCH = (
     "mutool PdfPane did not find: %s." % (SAID, R.CHOOSE_TOOLS))
 U_STATUS = "PdfPane: no PDF renderer found -- see the console (ctrl+`)"
 LOST = "searching, links, annotations, the outline, the scheme, readable and invert appearances and SyncTeX"
-SELF_CHECK = ' -- see "PdfPane: Self-check"'
+SEE_STATUS_TAIL = ' -- ' + R.SEE_STATUS
 
 
 def wsl_absent(name):
@@ -654,7 +655,7 @@ U_SHORT = "PdfPane: synctex was not found -- install it or set \"synctex_path\""
 U_LONG = ("PdfPane cannot do LaTeX synchronisation: the `synctex` program was "
           "not found.\n\nIt ships with TeX Live and MiKTeX. If it is "
           "installed somewhere unusual, set \"synctex_path\" in the PdfPane "
-          "settings.\n\nRun \"PdfPane: SyncTeX status\" for the details.")
+          "settings.\n\nRun \"PdfPane: Status\" for the details.")
 AGAIN = "  " + R.SYNCTEX_LOOK_AGAIN
 
 
@@ -664,32 +665,32 @@ def failed(reason):
 
 def modal(line):
     return ("PdfPane cannot do LaTeX synchronisation: %s\n\nRun \"PdfPane: "
-            "SyncTeX status\" for the details." % line)
+            "Status\" for the details." % line)
 
 
 SYNC_CASES = (
     ("U absent", {}, dict(), NOT_FOUND, None, (U_SHORT, U_LONG)),
     ("refused", dict(synctex_path="/usr/bin/nope"), dict(),
      ["  " + SYNC_REFUSED, AGAIN], "refused",
-     ('PdfPane: synctex_path does not work -- see "PdfPane: SyncTeX status"',
+     ('PdfPane: synctex_path does not work -- see "PdfPane: Status"',
       modal(SYNC_REFUSED))),
     ("failed", dict(synctex_path="/opt/x/synctex"),
      dict(answers={("/opt/x/synctex", "-v"): TIMEOUT}),
-     ["  " + SYNC_FAILED, failed("timed out")], "failed",
+     [failed("timed out"), "  " + SYNC_FAILED], "failed",
      ("PdfPane: SyncTeX failed (timed out)", None)),
     ("wsl_said", dict(synctex_path=WSL_NOPE),
      dict(platform="win32", answers={wsl("/usr/bin/nope"): NODISTRO}),
-     ["  " + SYNC_WSL, failed(CUT)], "wsl_said",
+     [failed(CUT), "  " + SYNC_WSL], "wsl_said",
      ("PdfPane: SyncTeX failed (%s)" % CUT, None)),
     ("unstartable, native", dict(synctex_path="/usr/bin"),
      dict(answers={("/usr/bin", "-v"): FOLDER}),
-     ["  " + SYNC_FOLDER, AGAIN, failed("could not be started")],
+     [failed("could not be started"), "  " + SYNC_FOLDER, AGAIN],
      "unstartable", ("PdfPane: SyncTeX failed (could not be started)", None)),
     ("unstartable, its WSL twin", dict(synctex_path=WSL_BIN),
      dict(platform="win32", answers={wsl("/usr/bin"): DENIED}),
      ["  " + SYNC_TWIN, "  " + R.SYNCTEX_LOOK_AGAIN_WINDOWS], "unstartable",
-     ('PdfPane: synctex_path could not be started -- see "PdfPane: SyncTeX '
-      'status"', modal(SYNC_TWIN))),
+     ('PdfPane: synctex_path could not be started -- see "PdfPane: Status"',
+      modal(SYNC_TWIN))),
     ("U failed, a timeout", {},
      dict(platform="win32", answers={wsl("synctex"): TIMEOUT}),
      [failed("timed out")], None, ("PdfPane: SyncTeX failed (timed out)",
@@ -802,7 +803,7 @@ def _():
               answer == ("absent",) and lst.pause == ("setting", None)
               and lines == ["PdfPane: Find All's source links paused -- "
                             "synctex_path does not work -- see \"PdfPane: "
-                            "SyncTeX status\""]
+                            "Status\""]
               and "synctex was not found" not in out.getvalue()
               and "install" not in head,
               repr((answer, lst.pause, lines, head)))
@@ -817,7 +818,7 @@ def _():
             ("a failed synctex_path", dict(synctex_path="/opt/x/synctex"),
              dict(answers={("/opt/x/synctex", "-v"): TIMEOUT}),
              "setting_probe", 'synctex_path did not answer (timed out) -- see '
-             '"PdfPane: SyncTeX status", then Find All again'),
+             '"PdfPane: Status", then Find All again'),
             ("U, a timeout", {}, dict(platform="win32", answers={
                 wsl("synctex"): TIMEOUT}), "probe_failed",
              "synctex did not answer (timed out) -- Find All again to look "
@@ -825,13 +826,13 @@ def _():
             ("U, WSL's diagnostic", {}, dict(platform="win32", answers={
                 wsl("synctex"): UNEXPECTED}), "probe",
              "synctex could not be run (%s) -- install it or set "
-             "synctex_path, then Find All again" % CUT_U),
+             "\"synctex_path\", then Find All again" % CUT_U),
             # review F4 (V7, C23): a native folder's short form already says
             # it could not be started; no "(could not be started)" after it.
             ("a native folder as synctex_path", dict(synctex_path="/usr/bin"),
              dict(answers={("/usr/bin", "-v"): FOLDER}), "setting_probe",
-             'synctex_path could not be started -- see "PdfPane: SyncTeX '
-             'status", then Find All again')):
+             'synctex_path could not be started -- see "PdfPane: Status", '
+             'then Find All again')):
         reset()
         settings(**kw)
         s, lst = scene()
@@ -897,8 +898,7 @@ def print_line(viewer):
 
 
 def why_not(viewer):
-    cmd = P.PdfPaneSynctexStatusCommand.__new__(P.PdfPaneSynctexStatusCommand)
-    return cmd._why_not(viewer, V.settings())
+    return S.why_not(viewer, V.settings())
 
 
 def announce(viewer):
@@ -940,10 +940,16 @@ def _():
         V.synctex_probe()
     viewer = Tab(MP.FakeBackend())
     viewer.sync_absent = True
+    # A sidecar: the reason after it is the binary's (status-report 3.1,
+    # F-E: no sidecar is said first).
+    viewer.sync_sidecar = "/tmp/x.synctex.gz"
     got = why_not(viewer)
     check("tt9 a refused synctex_path", got == 'synctex_path does not work '
-          '(see "The binary" above)', repr(got))
-    reset()
+          '(see Tools above)', repr(got))
+    # Unset, and its probe found none (F-E reads the cache, not the load's
+    # sync_absent).
+    with synctex_world({}, {}):
+        V.synctex_probe()
     viewer.sync_absent = True
     got = why_not(viewer)
     check("tt9 ... unset, absent: today's", got == "the synctex binary was "
@@ -951,7 +957,7 @@ def _():
     look(**dict(REFUSED, answers=POPPLER))
     got = why_not(Tab(V.backend()))
     check("tt9 R3-4's clause", got == sites("mutool_path does not work"
-                                            + SELF_CHECK)[3], repr(got))
+                                            + SEE_STATUS_TAIL)[3], repr(got))
 
 
 @row("tt3b")
@@ -1008,17 +1014,17 @@ def _():
     with_poppler = dict(answers=POPPLER)
     cases = (
         ("refused", dict(REFUSED, answers=POPPLER),
-         "mutool_path does not work" + SELF_CHECK),
+         "mutool_path does not work" + SEE_STATUS_TAIL),
         ("failed setting", dict(mutool_path="/opt/x/mutool", answers=merged(POPPLER, {("/opt/x/mutool", "-v"): TIMEOUT})),
-         "mutool_path did not answer" + SELF_CHECK),
+         "mutool_path did not answer" + SEE_STATUS_TAIL),
         ("wsl_said setting", dict(platform="win32", mutool_path=WSL_NOPE,
                                   answers=merged(POPPLER, {
                                       wsl("/usr/bin/nope"): NODISTRO})),
-         "WSL could not be asked for mutool_path" + SELF_CHECK),
+         "WSL could not be asked for mutool_path" + SEE_STATUS_TAIL),
         ("failed search", dict(platform="win32", answers=merged(POPPLER, {wsl("mutool"): TIMEOUT})),
-         "mutool did not answer" + SELF_CHECK),
+         "mutool did not answer" + SEE_STATUS_TAIL),
         ("unusable", dict(answers=merged(POPPLER, MUTOOL)),
-         "mutool failed its JavaScript check" + SELF_CHECK),
+         "mutool failed its JavaScript check" + SEE_STATUS_TAIL),
         ('"backend": "poppler"', dict(with_poppler, backend="poppler"),
          '"backend" was "poppler" when PdfPane looked for a renderer'),
         ("wsl_said search", dict(platform="win32", answers=merged(POPPLER, {wsl("mutool"): NODISTRO})), ""),
@@ -1453,8 +1459,10 @@ def _():
                     check("tt19 %s: the status tab, not usable, and why"
                           % label,
                           "  usable here    False" in tab
-                          and '    because: synctex_path could not be '
-                          'started (see "The binary" above)' in tab
+                          # A failure decides, its refusal said under
+                          # Tools (status-report 3.1, M1).
+                          and '    because: the synctex probe failed (see '
+                          'Tools above)' in tab
                           and not any("Inverse search is ready" in l
                                       for l in tab),
                           repr([l for l in tab if "usable" in l
@@ -1465,7 +1473,7 @@ def _():
                           % label,
                           "  usable here    False" in tab
                           and '    because: synctex_path does not work (see '
-                          '"The binary" above)' in tab
+                          'Tools above)' in tab
                           and not any("Inverse search is ready" in l
                                       for l in tab)
                           and "  " + SYNC_REFUSED in tab,
@@ -1591,8 +1599,8 @@ def _():
         return real_run_raw(argv, timeout)
     for label, path, fake, status, modal_text in (
             ("refused", "/usr/bin/nope", False,
-             'PdfPane: synctex_path does not work -- see "PdfPane: SyncTeX '
-             'status"', modal(SYNC_REFUSED)),
+             'PdfPane: synctex_path does not work -- see "PdfPane: Status"',
+             modal(SYNC_REFUSED)),
             ("not installed", "", True, U_SHORT, U_LONG),
             ("failed (a folder)", "/usr/bin", False,
              "PdfPane: SyncTeX failed (could not be started)", None)):

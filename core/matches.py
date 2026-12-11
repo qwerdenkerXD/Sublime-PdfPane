@@ -128,22 +128,24 @@ FAIL_CAP = 10
 #: The source-links line's pause part, by cause, each true for its cause
 #: (v3.15, L2). A set synctex_path's two causes are composed when the list
 #: pauses, from its trouble entry's short form (R3-7, C6): "setting" (it
-#: does not work) and "setting_probe" (it failed).
+#: does not work) and "setting_probe" (it failed); "tool" and "probe" with
+#: the setting that gives the PDF's place its synctex (viewer.
+#: synctex_setting: design status-report rev 3.1, F-H).
 PAUSED = {
     # synctex_path unset, and no synctex found.
     "tool": ("synctex was not found -- install it (TeX Live or MiKTeX) and "
-             "restart Sublime, or set synctex_path"),
-    "setting": "%s" + R.SEE_SYNCTEX_STATUS,
+             "restart Sublime, or set %s"),
+    "setting": "%s -- " + R.SEE_STATUS,
     "data": "the SyncTeX data is gone -- rebuild, then Find All again",
     # synctex_path unset, and WSL itself could not be asked: true whatever
     # WSL said (the coordinator's call on review 11's F2).
-    "probe": ("synctex could not be run (%s) -- install it or set "
-              "synctex_path, then Find All again"),
+    "probe": ("synctex could not be run (%%s) -- install it or set %s, "
+              "then Find All again"),
     # synctex_path unset, and a probe that did not answer (timed out,
     # could not start, WSL's ERROR line).
     "probe_failed": (R.DID_NOT_ANSWER % "synctex"
                      + " (%s) -- Find All again to look again"),
-    "setting_probe": ("%s (%%s)" + R.SEE_SYNCTEX_STATUS
+    "setting_probe": ("%s (%%s) -- " + R.SEE_STATUS
                       + ", then Find All again"),
     "failures": "lookups failed (%s) -- Find All again to retry",
 }
@@ -1556,9 +1558,11 @@ class List(listing.Holder):
         """The probe found no synctex to run: paused on the set synctex_path
         that does not work, when there is one, else on "tool" -- the one
         place this choice is made (R3-7, F3)."""
-        refusal = V.synctex_refusal(self._pdf())
+        pdf = self._pdf()
+        refusal = V.synctex_refusal(pdf)
         if refusal is None:
-            return self._pause_for("tool")
+            return self._pause_for(
+                "tool", said=PAUSED["tool"] % V.synctex_setting(pdf))
         self._pause_for("setting",
                         said=PAUSED["setting"] % R.tool_trouble([refusal]))
 
@@ -1577,7 +1581,8 @@ class List(listing.Holder):
                 said = PAUSED["setting_probe"] % short
             return self._pause_for("setting_probe", reason, said)
         if R.reason_kind(V.synctex_failure(pdf)) == "wsl_said":
-            return self._pause_for("probe", reason)
+            return self._pause_for(
+                "probe", reason, PAUSED["probe"] % V.synctex_setting(pdf))
         self._pause_for("probe_failed", reason)
 
     def _retry_all(self):

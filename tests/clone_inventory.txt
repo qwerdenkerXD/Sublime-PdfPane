@@ -286,8 +286,6 @@ core/selfcheck.py:263	_Bench.measure	timer.any	after_add	T	diagnostic: the tab's
 core/selfcheck.py:265	_Bench.measure	timer.any	after_clear	T	diagnostic: the tab's own Viewer and view
 core/selfcheck.py:293	_watch_settle	timer.any	poll	T	diagnostic: the tab's own Viewer and view
 core/selfcheck.py:295	_watch_settle	timer.any	poll	T	diagnostic: the tab's own Viewer and view
-core/selfcheck.py:377	find_ui	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
-core/selfcheck.py:379	find_ui	settings.key	pdf_pane_path	T	diagnostic: the tab's own Viewer and view
 core/selfcheck.py:428	PdfPaneProbePopupCommand.is_enabled	settings.key	pdf_pane	T	diagnostic: the tab's own Viewer and view
 core/selfcheck.py:432	PdfPaneProbePopupCommand.run	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
 core/selfcheck.py:436	PdfPaneProbePopupCommand.run	field.on.viewer	viewer.tab_place.visible	T	the tab's own place, on purpose (diagnostics, the open route's jump)
@@ -327,6 +325,16 @@ core/selfcheck.py:1734	_Check.step_hotspots	self.view(other class)	_Check	T	diag
 core/selfcheck.py:2034	_Check.finish	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
 core/selfcheck.py:2035	_Check.finish	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
 core/selfcheck.py:2094	_Check.visual_note	self.view(other class)	_Check	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/status.py:136	find_ui	for_view	V.for_view(view)	T	diagnostic: measures the tab's own Viewer and view (a clone's palette says 'run this in the tab')
+core/status.py:138	find_ui	settings.key	pdf_pane_path	T	diagnostic: the tab's own Viewer and view
+core/status.py:257	_tab_lines	settings.key	pdf_pane_path	T	Status: a keyed tab's line names the tab (a clone carries no key)
+core/status.py:282	tabs_lines	settings.key	pdf_pane_path	T	Status: a keyed tab's line names the tab (a clone carries no key)
+core/status.py:347	_viewer_lines	field.on.viewer	viewer.tab_place.visible	T	the tab's own place, on purpose (diagnostics, the open route's jump)
+core/status.py:396	_tex_lines	settings.key	pdf_pane_pdf	N	a .tex view's setting
+core/status.py:421	synctex_lines	settings.key	pdf_pane_path	T	the subject is the tab (V.tab_of)
+core/status.py:422	synctex_lines	for_view	V.for_view(view)	T	the subject is the tab (V.tab_of)
+core/status.py:497	display_lines	active_view	window.active_view	T	the Report's display lines: the view in front when Status has no subject
+core/status.py:502	display_lines	for_view	V.for_view(subject)	T	the subject is the tab (V.tab_of)
 core/viewer.py:783	<module>	VIEWERS.direct	VIEWERS = {}	B	every Viewer, by design
 core/viewer.py:792	forward_press	timer.any	lambda: _forward_clear(source_id, gen)	N	a forward search's line on its .tex: keyed on the source view, not a Viewer's view
 core/viewer.py:873	_drawn_already	x.view	other.view	B	the document's scheme per window; every view of the buffer (found: F-SCHEME)

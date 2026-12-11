@@ -93,8 +93,7 @@ M = {
     "C": "PdfPane: SyncTeX failed (timed out)",
     "D": "PdfPane: synctex was not found -- install it or set "
          "\"synctex_path\"",
-    "E": "PdfPane: synctex_path does not work -- see \"PdfPane: SyncTeX "
-         "status\"",
+    "E": "PdfPane: synctex_path does not work -- see \"PdfPane: Status\"",
     "F": "PdfPane: no SyncTeX data beside main.pdf -- rebuild with "
          "-synctex=1",
     "G1": "PdfPane: SyncTeX failed (timed out)",
@@ -1473,7 +1472,7 @@ def op4():
                 V._synctex_refused = REFUSALS[cache]
         viewer._sync_told.discard("tool")
         answer_row("OP4 row 6, %s: the key's line, the same words" % cache,
-                   refused_so, "PdfPane: " + words + R.SEE_SYNCTEX_STATUS)
+                   refused_so, "PdfPane: " + words + " -- " + R.SEE_STATUS)
     state_row("row 7, tool absent: greyed", STEX, [SPDF, SIDE],
               cache="absent",
               expect=(False, shown + " -- synctex was not found", True))

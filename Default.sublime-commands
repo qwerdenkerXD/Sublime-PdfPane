@@ -141,6 +141,15 @@
     {"caption": "PdfPane: Disable auto-open",
      "command": "pdf_pane_disable_auto_open"},
 
+    // What PdfPane knows now: the tools of each place, every open PDF tab's
+    // own status-bar lines, the find UI, print and copy, and SyncTeX for the
+    // file in front -- in the bottom panel, at once (core/status.py).
+    {"caption": "PdfPane: Status", "command": "pdf_pane_status"},
+    // Status and what an issue needs -- Sublime's build, the OS, PdfPane's
+    // version, the display scale, the find log, and a slot for the console
+    // lines you paste yourself -- in a new tab.
+    {"caption": "PdfPane: Report a bug", "command": "pdf_pane_report_bug"},
+
     // Reports what the package found and what minihtml actually does on this
     // machine. Ask for its output in a bug report.
     {"caption": "PdfPane: Self-check (takes about a minute)",

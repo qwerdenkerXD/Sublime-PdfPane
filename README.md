@@ -232,8 +232,7 @@ the tool runs there; the tools for the PDFs inside a WSL distribution are
 keyed by the distribution's name (`{"Debian": "/opt/mupdf/bin/mutool"}`).
 `pdftoppm_path`'s `pdfinfo` and `pdftotext` are looked for beside it, on the
 same side. A path that does not run is said in the console, in
-**PdfPane: Self-check** and **SyncTeX status**, and wherever the missing
-tool is reported. Off Windows PdfPane does not fall back to another copy of
+**PdfPane: Status**, and wherever the missing tool is reported. Off Windows PdfPane does not fall back to another copy of
 the tool; on Windows one that does not run counts as none there, and the
 other side's is used. PdfPane looks for mutool and Poppler again when
 `"backend"` or a tool path it reads changes, and for synctex at its next use
@@ -543,20 +542,20 @@ PDF's build, the header says so and the links are underlined dim. When
 `synctex` itself cannot be used, the header says why. With SyncTeX data,
 `synctex_path` unset and no `synctex` found, it says `source links: synctex
 was not found -- install it (TeX Live or MiKTeX) and restart Sublime, or set
-synctex_path`. With `synctex_path` set to a path that does not work, it
-says `synctex_path does not work -- see "PdfPane: SyncTeX status"`, or
-`synctex_path could not be started -- see "PdfPane: SyncTeX status"` for a
+"synctex_path"`. With `synctex_path` set to a path that does not work, it
+says `synctex_path does not work -- see "PdfPane: Status"`, or
+`synctex_path could not be started -- see "PdfPane: Status"` for a
 folder or a file inside WSL that cannot be run, and `synctex_path could not
-be started -- see "PdfPane: SyncTeX status", then Find All again` for one on
+be started -- see "PdfPane: Status", then Find All again` for one on
 this machine, which is asked again. With
 `synctex_path` unset and a probe for `synctex` that did not answer -- it
 timed out, could not be started, or WSL reported an error -- it says
 `synctex did not answer (…) -- Find All again to look again`. When WSL
 itself could not be asked for it, it says `synctex could not be run (…) --
-install it or set synctex_path, then Find All again`. With `synctex_path`
+install it or set "synctex_path", then Find All again`. With `synctex_path`
 set and its probe failing, it says `synctex_path did not answer (…) -- see
-"PdfPane: SyncTeX status", then Find All again`, or `WSL could not be asked
-for synctex_path (…) -- see "PdfPane: SyncTeX status", then Find All again`
+"PdfPane: Status", then Find All again`, or `WSL could not be asked
+for synctex_path (…) -- see "PdfPane: Status", then Find All again`
 when WSL itself said why.
 
 **In the bottom panel**, the default. It opens where the find panel was,

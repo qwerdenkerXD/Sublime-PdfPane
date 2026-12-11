@@ -1698,7 +1698,7 @@ def _():
     """unverified-design row 13r: a kept tab (no Viewer) whose PDF's
     location answered with no renderer: Enter and ctrl+z (enabled on a
     keyed tab with no Viewer) say "no renderer yet -- ...; see "PdfPane:
-    Self-check"". Revert: "no renderer" not checked (row 13's words)."""
+    Status"". Revert: "no renderer" not checked (row 13's words)."""
     fresh_world(debian=DEB_SET)
     win = window()
     try:
@@ -1726,7 +1726,7 @@ def _():
             undone = list(STATUS)
         state = V.marks_unknown(view, None).state
         fact = "PdfPane: no renderer yet"
-        remedy = 'see "PdfPane: Self-check"'
+        remedy = 'see "PdfPane: Status"'
         check("U13r a kept tab, no renderer: row 13r -- Enter and ctrl+z",
               state == "13r" and enabled
               and entered[-1:] == ["%s -- your text is in the console; %s"

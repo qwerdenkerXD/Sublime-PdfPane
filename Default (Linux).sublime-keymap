@@ -276,14 +276,16 @@
         // does not list it among what came out -- so for three weeks escape
         // cleared the highlights only while the prompt was open.
         //
-        // Not while Find All's list is shown in the window: Escape there is
-        // Sublime's habit, closing the panel (Default's hide_panel), and a
-        // second Escape clears (find-all design 0.2, U13).
+        // Not while Find All's list or PdfPane: Status is shown in the
+        // window: Escape there is Sublime's habit, closing the panel
+        // (Default's hide_panel), and a second Escape clears (find-all
+        // design 0.2, U13; status-report design rev 3.1, 1.4).
         "keys": ["escape"], "command": "pdf_pane_find_clear",
         "context": [
             {"key": "setting.pdf_pane_view", "operand": true},
             {"key": "pdfpane_searching", "operand": true},
-            {"key": "pdfpane_matches_shown", "operand": false}
+            {"key": "pdfpane_matches_shown", "operand": false},
+            {"key": "pdfpane_status_shown", "operand": false}
         ]
     },
     {

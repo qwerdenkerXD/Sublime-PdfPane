@@ -30,6 +30,7 @@ from . import savenet
 from . import selfcheck
 from . import printing          # already imported via selfcheck: no new cycle
 from . import findpdf
+from . import status
 
 # The build floor: 4213, his decision. It was raised because set_name kept a
 # view's file_name() there (save-net/unnamed, 2026-10-16; on 4200 it clears
@@ -3092,11 +3093,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """Sublime's find panel changed, over one of our tabs.
 
         Only that one: the prompt is a show_input_panel widget and reports
-        its own changes through the on_change callback it was given.
+        its own changes through the on_change callback it was given. And a
+        Report tab's first edit (_report_typed_in).
         """
         self._seen_effect(view, "buffer modified in", modified=True)
         if findui.is_find_widget(view):
             findui.typed(view)
+        _report_typed_in(view)
 
     def on_clone(self, view):
         """A Split View clone of a PdfPane tab saves in place too (Y). A
@@ -3276,6 +3279,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # closes it first, through Default's hide_panel (0.2, U13).
             value = matches.shown(view.window() if view is not None
                                   else None)
+        elif key == "pdfpane_status_shown":
+            # PdfPane: Status is up in this window: Escape in the PDF tab
+            # closes it first, through Default's hide_panel, as for Find
+            # All's list (design status-report rev 3.1, 1.4).
+            window = view.window() if view is not None else None
+            value = window is not None and \
+                window.active_panel() == "output." + status.PANEL
         elif key == "pdfpane_matches_anchor":
             # A results tab's list holds an anchor: Escape puts back (4.5.3).
             value = matches.anchored(view)
@@ -8261,29 +8271,10 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         # map: a SyncTeX's location is its PDF's).
         subject = self._subject(view)
         state, spec, reason = V.synctex_probe(subject)
-        refusal = V.synctex_refusal(subject) if state != "present" else None
         say("The binary")
-        if refusal is not None:
-            # A set synctex_path that is not used: its own line, never "NOT
-            # FOUND" or "Searched" (R3-7); when it is the path to fix, when
-            # PdfPane looks again.
-            say("  " + R.trouble_lines([refusal]))
-            if refusal[R.ENTRY_KIND] in ("refused", "unstartable"):
-                say("  " + R.synctex_look_again())
-        if state == "failed":
-            # A probe that failed is not "not found" (find-all v3.15, L3).
-            say("  FAILED: %s -- not kept; it is asked again next time."
-                % reason)
-        elif spec is not None:
-            say("  %s" % (spec,))
-            say("  runs %s" % ("inside WSL -- paths are translated in both "
-                               "directions" if spec.mode == "wsl"
-                               else "natively"))
-        elif refusal is None:
-            say("  NOT FOUND. Install TeX Live or MiKTeX, or set "
-                "\"synctex_path\".")
-            say("  Searched: PATH, the platform's usual directories, and "
-                "(on Windows) wsl.exe.")
+        for line in V.synctex_binary_lines(
+                V.location_of(subject) if subject else V.all_locations()[0]):
+            say(line)
         say("")
 
         path = view.file_name() or ""
@@ -8342,8 +8333,7 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
                        spans, len(links), 100.0 * area / page_area,
                        viewer.sheet_note(page)))
             if not usable:
-                say("    because: %s" % self._why_not(viewer, settings,
-                                                      state))
+                say("    because: %s" % status.why_not(viewer, settings))
             elif viewer.index_state == "complete" and viewer.line_boxes:
                 say("")
                 say("  Inverse search is ready: RIGHT-CLICK a line of")
@@ -8510,35 +8500,100 @@ class PdfPaneSynctexStatusCommand(sublime_plugin.WindowCommand):
         res = findpdf.decide(facts, findpdf.last_look(facts.key))
         return res.target if res.kind == findpdf.TARGET else None
 
-    def _why_not(self, viewer, settings, state="present"):
-        """Why inverse search is not usable here; `state` is the synctex
-        probe's, as "The binary" above says it."""
-        if not settings.get("synctex", True):
-            return "\"synctex\" is false"
-        if not viewer.backend.supports_stext:
-            clause = V.backend_clause(viewer,
-                                      lambda backend: backend.supports_stext)
-            return ("the %s backend has no structured text -- inverse search "
-                    "needs MuPDF%s" % (viewer.backend.name,
-                                       "; " + clause if clause else ""))
-        if viewer.sync_absent or state != "present":
-            refusal = V.synctex_refusal(viewer.path)
-            if refusal is not None:
-                return ('%s (see "The binary" above)'
-                        % R.tool_trouble([refusal]))
-            if state == "failed":
-                return 'the synctex probe failed (see "The binary" above)'
-            return "the synctex binary was not found"
-        if viewer.sync_sidecar is None:
-            return "there is no .synctex.gz beside the PDF"
-        return "unknown -- please report this line"
-
     def _show(self, text):
         view = self.window.new_file()
         view.set_name("PdfPane SyncTeX status")
         view.set_scratch(True)
         view.settings().set("word_wrap", False)
         view.run_command("append", {"characters": text})
+
+
+def _input_panel_up(window):
+    """Is an input panel up in `window` -- PdfPane's note, password, Go to
+    page, Export or find prompt, or another package's? Showing an output
+    panel over one closes it through its on_cancel, losing what was typed
+    (measured, pwfocus rig 2026-10-31), so Status and Report a bug wait for
+    it (design status-report rev 3.1, 1.4). The value PdfPane already reads
+    for one (_our_prompt_focused, the password prompt's ask)."""
+    return window is not None and window.active_panel() == "input"
+
+
+def _wait_for_prompt(caption):
+    """What `PdfPane: <caption>` says while an input panel is up. No Enter:
+    in PdfPane's find prompt Enter steps, and Escape closes every input
+    panel."""
+    return ("PdfPane: %s would close the input box that is open -- finish "
+            "it, or close it with Escape, then run PdfPane: %s again"
+            % (caption, caption))
+
+
+class PdfPaneStatusCommand(sublime_plugin.WindowCommand):
+    """PdfPane: Status -- what PdfPane knows now, in the bottom panel
+    (core/status.py; design status-report rev 3.1, 1). Instant: it reads
+    memory and writes the panel once; a second run rewrites it. Shown
+    without the focus, so the keys stay in the file."""
+
+    def run(self):
+        if _input_panel_up(self.window):
+            return sublime.status_message(_wait_for_prompt("Status"))
+        window = self.window
+        text = "\n".join(status.status_lines(window,
+                                             status.subject_of(window)))
+        # Found before it is made: a second create_output_panel empties a
+        # panel (Find All rig R2).
+        panel = window.find_output_panel(status.PANEL) \
+            or window.create_output_panel(status.PANEL)
+        settings = panel.settings()
+        for key in ("gutter", "line_numbers", "word_wrap",
+                    "scroll_past_end"):
+            settings.set(key, False)
+        panel.set_read_only(False)
+        try:
+            panel.run_command("pdf_pane_replace", {"text": text})
+        finally:
+            panel.set_read_only(True)
+        panel.clear_undo_stack()
+        window.run_command("show_panel", {"panel": "output." + status.PANEL})
+
+
+class PdfPaneReportBugCommand(sublime_plugin.WindowCommand):
+    """PdfPane: Report a bug -- Status and what an issue needs, in a new
+    tab to read and paste (core/status.py; design status-report rev 3.1,
+    2). Everything is computed before the tab is made, and written once;
+    PdfPane never changes it afterwards. It starts as a scratch tab, so a
+    close asks nothing, and becomes a normal one at his first edit, so a
+    close after typing asks Sublime's Save Changes box (_report_typed_in;
+    N1, settled by the coordinator)."""
+
+    def run(self):
+        if _input_panel_up(self.window):
+            return sublime.status_message(_wait_for_prompt("Report a bug"))
+        window = self.window
+        text, slot = status.report_text(window, status.subject_of(window))
+        view = window.new_file()
+        view.set_name("PdfPane bug report")
+        view.set_scratch(True)
+        markdown = "Packages/Markdown/Markdown.sublime-syntax"
+        if markdown in sublime.find_resources("Markdown.sublime-syntax"):
+            view.assign_syntax(markdown)
+        view.settings().set("word_wrap", False)
+        view.run_command("append", {"characters": text})
+        view.settings().set(status.REPORT_WRITTEN, view.change_count())
+        view.sel().clear()
+        view.sel().add(sublime.Region(slot))
+        view.show(slot)
+
+
+def _report_typed_in(view):
+    """A Report tab edited after PdfPane's own write becomes a normal tab,
+    so closing it asks Sublime's Save Changes box: his description is not
+    lost to a ctrl+w (N1, settled by the coordinator). Once; any other view
+    is left alone."""
+    written = view.settings().get(status.REPORT_WRITTEN)
+    if written is None or view.change_count() <= written:
+        return
+    view.settings().erase(status.REPORT_WRITTEN)
+    view.set_scratch(False)
 
 
 class PdfPaneReloadCommand(PdfPaneBase):

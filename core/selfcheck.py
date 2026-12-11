@@ -35,11 +35,10 @@ import sublime_plugin
 from . import host as sublime
 from . import findui
 from . import overlay
-from . import clipboard
-from . import printing
 from . import viewer as V
 from . import renderer as R
 from .renderer import encode_png, png_size, solid_png
+from .status import _yn, print_lines, clipboard_lines, find_ui
 
 SETTLE_MS = 100         # time given to Sublime to lay a phantom out
 LINES = 1000            # buffer lines in the scratch view; section 9 needs one per phantom
@@ -323,85 +322,8 @@ class _Report:
         return UNKNOWN
 
 
-def _yn(value):
-    return "yes" if value else "no"
-
-
-def print_lines(back=None):
-    """What printing will use (docs/PLAN.md, print): pdftocairo, which
-    html_print Sublime runs now, and whether PdfPane defined its own.
-
-    The winner is the LAST html_print registered: a package whose
-    html_print loads after PdfPane's takes Print from every tab until
-    PdfPane reloads (README, R2), and this is where that shows.
-    """
-    lines = []
-    if back is not None:
-        cairo = back.tools.get("pdftocairo")
-        if cairo is not None:
-            found = cairo.version
-        elif back.name == "poppler":
-            found = "NOT FOUND -- Poppler cannot print without it"
-        else:
-            found = "not looked for: %s prints by itself" % back.name
-        lines.append("pdftocairo        %s" % found)
-    winner = printing.winning_html_print()
-    lines.append("html_print        %s" % (
-        "%s (module %s)" % (winner.__name__, winner.__module__)
-        if winner is not None else "none registered"))
-    lines.append("PdfPane's Print   %s" % (
-        "defined: File > Print in a PDF tab prints its pages"
-        if printing.html_print_defined() else
-        "not defined (no html_print to hand on to when it loaded): File > "
-        "Print prints the page lines, PdfPane: Print prints the pages"))
-    return lines
-
-
-def clipboard_lines():
-    """Copy > Image's route and its status (design v4 S9, C14; v4.1 10.13):
-    the one the tabs use -- found once, cached, with its reason -- and with
-    none, why. Then a look now: a route found since the start is said, as
-    the tabs see it only after a restart (review 10's F2). A look that
-    raises changes nothing."""
-    route, why = V.clipboard_route_status()
-    found = None
-    if route is None:
-        try:
-            found = clipboard.route_status()[0]
-        except Exception:
-            pass
-    return [clipboard.status_line(route, why, found)]
-
-
-def find_ui(windows=None):
-    """Which find UI the PDF tabs use, and why (docs/PLAN.md, item 1, step
-    7): (a short label for the one-liner, the report's lines).
-
-    Sublime's find panel over a PDF was measured on Windows, build 4200,
-    only, so a report from anywhere else most needs to say whether a tab
-    fell back to the prompt and on what evidence. All of it is findui's
-    own state: the standing reasons (the build, a vim mode), and each tab
-    a signal sent to the prompt, with that signal's own evidence.
-    `windows` defaults to every window.
-    """
-    standing = findui.standing_reason()
-    if standing is not None:
-        return "prompt", ["find UI           PdfPane's find prompt, in every "
-                          "PDF tab: %s" % standing]
-    lines = ["find UI           Sublime's find panel"]
-    fallen = [view for window in (sublime.windows() if windows is None
-                                  else windows)
-              for view in window.views()
-              if V.for_view(view) is not None and findui.fell_back(view)]
-    for view in fallen:
-        name = os.path.basename(view.settings().get("pdf_pane_path") or "")
-        lines.append("  but %s uses PdfPane's find prompt: %s"
-                     % (name or "view %d" % view.id(),
-                        findui.fallback_reason(view)))
-        lines.append("    its evidence: %s" % findui.fallback_evidence(view))
-    if fallen:
-        return "panel,%d-on-prompt" % len(fallen), lines
-    return "panel", lines
+# _yn, print_lines, clipboard_lines and find_ui live in status.py now
+# (design status-report rev 3.1): imported above.
 
 
 # ----------------------------------------------------------------- the check

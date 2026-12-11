@@ -68,8 +68,7 @@ READER_STATE = {
     # The facts are declined's, every line's own (unverified-design 5).
     "loading": declined.LOADING_FACT + " -- print again in a moment",
     "missing": declined.MISSING_FACT + " -- print it when it is back",
-    "no renderer": declined.NO_RENDERER_FACT
-                   + " -- see \"PdfPane: Self-check\"",
+    "no renderer": declined.NO_RENDERER_FACT + " -- " + R.SEE_STATUS,
     "not open": declined.NOT_OPEN_FACT + " -- PdfPane: Reload tries again; "
                 "print after that",
 }

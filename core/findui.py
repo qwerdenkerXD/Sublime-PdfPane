@@ -702,7 +702,11 @@ def diagnostics(window):
     acted = [t for t in TRACE if t.startswith("act ")]
     pre = [t for t in TRACE if t.startswith("pre ")]
     landed = [t for t in TRACE if t.startswith("landing ")]
-    lines = ["PdfPane: find diagnostics",
+    lines = ["PdfPane: find log",
+             # The counts read every event kept, the trace prints the last
+             # 60 of them (design status-report rev 3.1, F-J).
+             "  counts below are over the last %d events kept (at most %d)"
+             % (len(TRACE), TRACE_MAX),
              "  a PdfPane tab behind %s" % (viewer_of(window) is not None),
              "  the find widget seen %s" % (find_widget(window) is not None),
              "",
@@ -737,7 +741,7 @@ def diagnostics(window):
              "    a button, and no landing      -> Sublime's find found no",
              "                                    decoys to land on.",
              "",
-             "  Trace, oldest first:"]
+             "  Trace, oldest first (the last %d):" % min(60, len(TRACE))]
     lines.extend("    %s" % t for t in TRACE[-60:] or ["(nothing recorded)"])
     lines.append("")
     if not asked:

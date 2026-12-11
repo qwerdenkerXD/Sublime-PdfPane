@@ -2128,8 +2128,10 @@ def sibling_paths(pdftoppm, names):
 ENTRY_NAME, ENTRY_SETTING, ENTRY_WRITTEN, ENTRY_LINE, ENTRY_KIND = range(5)
 #: A mutool that could not run JavaScript, for any reason (F12, Re-check R7).
 JS_CHECK = "failed its JavaScript check"
-#: Where a set synctex_path's trouble is said in full (R3-7).
-SEE_SYNCTEX_STATUS = ' -- see "PdfPane: SyncTeX status"'
+#: The one pointer to PdfPane: Status, where a tool's trouble is said in
+#: full (R3-7; design status-report rev 3.1, F-K): its users write
+#: ' -- ' + SEE_STATUS.
+SEE_STATUS = 'see "PdfPane: Status"'
 #: The words of a WSL that could not be asked at all (its own UTF-16
 #: diagnostic), written once (R3-1, Re-check R9).
 WSL_NOT_ASKED = "WSL could not be asked for %s"

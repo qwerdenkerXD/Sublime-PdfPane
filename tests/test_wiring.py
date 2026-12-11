@@ -3995,7 +3995,7 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
     generation's late callbacks can be made inert in one place."""
 
     FIVE = ("findpdf.py", "findui.py", "matches.py", "pdfpane.py",
-            "printing.py", "selfcheck.py", "viewer.py")
+            "printing.py", "selfcheck.py", "status.py", "viewer.py")
 
     def test_only_host_imports_sublime_in_core(self):
         import run
@@ -4189,12 +4189,14 @@ class TestTheRetiredGeneration(unittest.TestCase):
             "PdfPaneReloadCommand",
             "PdfPaneRemoveHereCommand",
             "PdfPaneReopenWithToolCommand",
+            "PdfPaneReportBugCommand",
             "PdfPaneSaveAskCommand",
             "PdfPaneScrollCommand",
             "PdfPaneSelectAppearanceCommand",
             "PdfPaneSelfcheckCommand",
             "PdfPaneSelfcheckEventCommand",
             "PdfPaneSourceHereCommand",
+            "PdfPaneStatusCommand",
             "PdfPaneStepPageCommand",
             "PdfPaneSynctexStatusCommand",
             "PdfPaneUndoMarkCommand",
@@ -5770,13 +5772,14 @@ class TestTheDotIsOnePredicate(unittest.TestCase):
         """set_scratch(False) on a keyed tab: K0 (keep_marked_dirty, which
         Viewer.show_dot calls) and the put-back's repair (keep_dirty); in
         pdfpane.py only Sublime's own binary view, which is not a PdfPane
-        tab (4.2)."""
+        tab (4.2); and a Report a bug tab at its first edit, which is no
+        keyed tab either (status-report rev 3.1, N1)."""
         self.assertEqual(self.functions_with("viewer.py",
                                              "set_scratch(False)"),
                          {"show_dot", "keep_dirty", "keep_marked_dirty"})
         self.assertEqual(self.functions_with("pdfpane.py",
                                              "set_scratch(False)"),
-                         {"closed"})
+                         {"closed", "_report_typed_in"})
         self.assertIn("keep_marked_dirty(self.view)",
                       _method_source("viewer.py", "Viewer", "show_dot"))
 
@@ -6045,6 +6048,8 @@ class TestTheMarkAndTheDetach(unittest.TestCase):
                    ("pdfpane.py", "PdfPaneFindDiagnosticsCommand.run"),
                    ("pdfpane.py", "PdfPaneSynctexStatusCommand._show"),
                    ("pdfpane.py", "PdfPaneExtractTextCommand._show"),
+                   # Report a bug's new tab (status-report rev 3.1, 2).
+                   ("pdfpane.py", "PdfPaneReportBugCommand.run"),
                    ("selfcheck.py", "_Check.__init__"),
                    ("selfcheck.py", "_Check.finish")}
         found = set()
@@ -6468,8 +6473,11 @@ class TestAdoptInPlace(unittest.TestCase):
         # And Find All's panel, after each write of its own (find-all 0.5,
         # M3): undo cannot reach a read-only panel, and the cleared stack
         # is the insurance for the moment each write lifts read-only. The
-        # take-over's tab is a new buffer, with no undo.
-        self.assertEqual(sites, [("matches.py", "List._write")])
+        # take-over's tab is a new buffer, with no undo. And Status's
+        # panel after its one write (status-report rev 3.1, 1.4), for the
+        # same reason.
+        self.assertEqual(sites, [("matches.py", "List._write"),
+                                 ("pdfpane.py", "PdfPaneStatusCommand.run")])
 
     def test_the_rules_in_their_order(self):
         """claim keeps open_natively's order (2.2)."""
@@ -8317,7 +8325,9 @@ class TestToolTrouble(unittest.TestCase):
                 ("could not be started (", "override_line"),
                 # review F7: each repeated phrase once, a constant and tails
                 ("failed its JavaScript check", "JS_CHECK"),
-                (' -- see "PdfPane: SyncTeX status"', "SEE_SYNCTEX_STATUS"),
+                # _owned_strings reads single constants: the users'
+                # ' -- ' is another constant (status-report rev 3.1, r3a2 #9).
+                ('see "PdfPane: Status"', "SEE_STATUS"),
                 ("PATH answered, and", "_search_entry"),
                 ("backend was requested", "_no_backend_text"),
                 ("printing with Poppler needs pdftocairo",
@@ -8355,8 +8365,7 @@ class TestToolTrouble(unittest.TestCase):
         for module, name in (("viewer.py", "Viewer.announce_backend"),
                              ("pdfpane.py", "outline_sentence"),
                              ("printing.py", "start_print"),
-                             ("pdfpane.py",
-                              "PdfPaneSynctexStatusCommand._why_not")):
+                             ("status.py", "why_not")):
             with self.subTest(name):
                 self.assertIn("backend_clause(",
                               _code(_defs(_tree(module))[name]))
@@ -8385,14 +8394,17 @@ class TestToolTrouble(unittest.TestCase):
                               for t in node.targets))
         renderer = type("R", (), {
             name: _constant("renderer.py", name)
-            for name in ("DID_NOT_ANSWER", "SEE_SYNCTEX_STATUS")})
+            for name in ("DID_NOT_ANSWER", "SEE_STATUS")})
         paused = eval(compile(ast.Expression(paused), "PAUSED", "eval"),
                       {"R": renderer})
+        # "tool" and "probe" name the PDF's place's setting
+        # (viewer.synctex_setting, F-H): this system's, quoted.
+        native = '"synctex_path"'
         for cause, text in (
-                ("tool", paused["tool"]),
+                ("tool", paused["tool"] % native),
                 ("setting", paused["setting"] % "synctex_path does not work"),
                 ("probe_failed", paused["probe_failed"] % "…"),
-                ("probe", paused["probe"] % "…"),
+                ("probe", paused["probe"] % native % "…"),
                 ("setting_probe", paused["setting_probe"]
                  % "synctex_path did not answer" % "…"),
                 # review F5: each cause's second text
@@ -8408,8 +8420,8 @@ class TestToolTrouble(unittest.TestCase):
                 self.assertIn(text, readme)
         for sentence in (
                 "A path that does not run is said in the console, in "
-                "PdfPane: Self-check and SyncTeX status, and wherever the "
-                "missing tool is reported.",
+                "PdfPane: Status, and wherever the missing tool is "
+                "reported.",
                 # The tool map: its maps feed the look too (R-LOOK).
                 'PdfPane looks for mutool and Poppler again when "backend" '
                 'or a tool path it reads changes, and for synctex at its '
@@ -8804,9 +8816,12 @@ class TestTheFindLineHasOneOwner(unittest.TestCase):
                     self.assertIn(owner, self.ERASERS, (name, owner, how))
                 else:
                     # STUCK_ERASED's tuple, at module level, is the only
-                    # other use: stuck_clear erases it by that tuple.
-                    self.assertEqual((name, owner, how),
-                                     ("viewer.py", "", "tuple"))
+                    # other use: stuck_clear erases it by that tuple. And
+                    # Status's BAR_KEYS, which only reads it (status-report
+                    # rev 3.1, 1.2).
+                    self.assertIn((name, owner, how),
+                                  (("viewer.py", "", "tuple"),
+                                   ("status.py", "", "tuple")))
         # And both ways: each owner really does what it is listed for.
         for expected in (("Viewer._set_search_status", "say"),
                          ("Viewer._set_search_status", "unsay"),
@@ -9617,3 +9632,314 @@ class TestRepairedSaveAs(unittest.TestCase):
         callers = {name for name, node in self.PDFPANE.items()
                    if "whole_gate" in _refs(node)}
         self.assertEqual(callers, {"PdfPaneListener._save_as_copy"})
+
+
+# ------------------------------------------- PdfPane: Status, Report a bug
+#
+# Design rev 3.1 (~/.claude-scratch/pdfpane/status-report/design-rev3.md),
+# section 5.1: the wiring of the two commands that replace the self-check,
+# the probes, the click test, the find diagnostics and SyncTeX status.
+
+#: The commands that went, and the captions they had (design rev 2 4.1).
+DROPPED_COMMANDS = (
+    "pdf_pane_selfcheck", "pdf_pane_selfcheck_event", "pdf_pane_probe",
+    "pdf_pane_probe_popup", "pdf_pane_probe_minimap",
+    "pdf_pane_probe_panel_width", "pdf_pane_probe_panel_growth",
+    "pdf_pane_context_probe", "pdf_pane_mouse_probe", "pdf_pane_click_test",
+    "pdf_pane_find_diagnostics", "pdf_pane_synctex_status")
+DROPPED_NAMES = ("Self-check", "SyncTeX status", "Find diagnostics",
+                 "Click test", "Probe…", "Probe...")
+#: Their bare forms in the docs, matched case-insensitively.
+DROPPED_BARE = ("self-check", "selfcheck", "synctex status", "click test",
+                "find diagnostics", "probe…", "probe...")
+
+
+def _palette():
+    with open(src("Default.sublime-commands"), encoding="utf-8") as f:
+        return json.loads(strip_comments(f.read()))
+
+
+def _wiring_files(suffixes):
+    """Every resource of the package root ending in one of `suffixes`."""
+    return sorted(name for name in os.listdir(ROOT)
+                  if name.endswith(suffixes))
+
+
+def _captions():
+    """Every caption of every *.sublime-menu and *.sublime-commands."""
+    found = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            caption = node.get("caption")
+            if isinstance(caption, str):
+                found.append(caption)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+    for name in _wiring_files((".sublime-menu", ".sublime-commands")):
+        walk(json.loads(strip_comments(_read(name))))
+    return found
+
+
+def _doc_text(name):
+    """A doc's text with its Markdown emphasis and code marks taken out and
+    its whitespace collapsed, so a phrase is found whatever wraps it."""
+    return " ".join(re.sub(r"[`*_]", "", _read(name)).split())
+
+
+class TestStatusAndReport(unittest.TestCase):
+
+    def test_w1_the_palette_rows(self):
+        """W1: the two rows run their commands, which exist; the native
+        find panel's row and Clear search highlights stay as they were.
+        Revert: drop the Status row."""
+        rows = [(e.get("caption"), e.get("command"), e.get("args"))
+                for e in _palette()]
+        defined = defined_commands()
+        for caption, command in (("PdfPane: Status", "pdf_pane_status"),
+                                 ("PdfPane: Report a bug",
+                                  "pdf_pane_report_bug")):
+            with self.subTest(caption):
+                self.assertIn((caption, command, None), rows)
+                self.assertIn(command, defined)
+        self.assertIn(("PdfPane: Try the native find panel again",
+                       "pdf_pane_find_native_again", None), rows)
+        self.assertIn(("PdfPane: Clear search highlights",
+                       "pdf_pane_find_clear", None), rows)
+
+    def test_w11_one_synctex_setting(self):
+        """W11: "set synctex_path" (quoted or not) is written only by
+        viewer.synctex_setting; the places that name the setting to set
+        ask it. Revert: `"...install it or set \\"synctex_path\\""` back in
+        _sync_missing_tool."""
+        for module in _core_modules():
+            for owner, text in _code_strings(_tree(module)):
+                if (module, owner) == ("viewer.py", "synctex_setting"):
+                    continue
+                with self.subTest(module=module, owner=owner):
+                    self.assertNotIn('set "synctex_path"', text)
+                    self.assertNotIn("set synctex_path", text)
+        viewer = _defs(_tree("viewer.py"))
+        matches = _defs(_tree("matches.py"))
+        for name, node in (
+                ("Viewer._sync_missing_tool",
+                 viewer["Viewer._sync_missing_tool"]),
+                ("synctex_binary_lines", viewer.get("synctex_binary_lines")),
+                ("List._pause_absent", matches["List._pause_absent"]),
+                ("List._pause_probe", matches["List._pause_probe"]),
+                ("tex_elsewhere_said", viewer["tex_elsewhere_said"])):
+            with self.subTest(name):
+                self.assertIsNotNone(node, name)
+                self.assertIn("synctex_setting(", _code(node))
+
+    #: W5's calls: nothing Status or the Report runs may start a thread, a
+    #: timer, a subprocess, a lookup or a probe, or touch a file.
+    FORBIDDEN = {"Popen", "check_output", "Thread", "set_timeout",
+                 "set_timeout_async", "stat", "listdir", "isfile", "isdir",
+                 "exists", "getsize", "open", "synctex_probe", "run_synctex",
+                 "run_look", "decide", "sidecars", "sync_verdict",
+                 "with_backend", "with_backend_for", "discover_for",
+                 "discover_backend", "reader_state"}
+
+    def test_w5_status_starts_nothing(self):
+        """W5: the two commands' run and every function of status.py but
+        _version -- which runs only at the module's top level -- call
+        nothing that starts work or reads a file. Reverts:
+        V.synctex_probe(path) in synctex_lines; threading.Thread(...) in
+        Status's run."""
+        pane = _defs(_tree("pdfpane.py"))
+        status = _tree("status.py")
+        bodies = [("pdfpane.py", name, pane[name])
+                  for name in ("PdfPaneStatusCommand.run",
+                               "PdfPaneReportBugCommand.run")]
+        bodies += [("status.py", name, node)
+                   for name, node in _defs(status).items()
+                   if name != "_version"]
+        self.assertGreater(len(bodies), 10)
+        for module, name, node in bodies:
+            for call in ast.walk(node):
+                if not isinstance(call, ast.Call):
+                    continue
+                called = _called(call)
+                with self.subTest(where=(module, name, called)):
+                    self.assertNotIn(called, self.FORBIDDEN)
+                    if called == "run":
+                        self.assertNotEqual(
+                            ast.unparse(call.func), "subprocess.run")
+        uses = [(owner, type(parent).__name__)
+                for owner, node, parent in _owned_nodes(status)
+                if isinstance(node, ast.Name) and node.id == "_version"]
+        self.assertEqual(uses, [("", "Call")])
+        self.assertIn("LOADED = _version()",
+                      [ast.unparse(n) for n in status.body])
+
+    def test_w6_escape_closes_status_first(self):
+        """W6: Escape's clear-the-search binding stands aside while Status
+        is shown, in every OS keymap, and the context key is answered.
+        Revert: drop the context from the Linux keymap."""
+        for name in OS_KEYMAPS:
+            found = [b for b in keymap(name)
+                     if b.get("keys") == ["escape"]
+                     and b.get("command") == "pdf_pane_find_clear"]
+            self.assertEqual(len(found), 1, name)
+            self.assertIn({"key": "pdfpane_status_shown", "operand": False},
+                          found[0]["context"], name)
+        query = _defs(_tree("pdfpane.py"))["PdfPaneListener.on_query_context"]
+        self.assertIn("'pdfpane_status_shown'", _code(query))
+        self.assertIn("status.PANEL", _code(query))
+
+    def test_w7_the_find_log_says_what_it_counts(self):
+        """W7: the find log's heading names no dropped command; its counts
+        line says how many events it counts (len(TRACE), of at most
+        TRACE_MAX); the trace's heading says how many it prints -- the
+        last min(60, len(TRACE)) -- and prints TRACE[-60:]. Reverts: drop
+        the kept-events line; len(TRACE) in the trace's heading."""
+        node = _defs(_tree("findui.py"))["diagnostics"]
+        code = _code(node)
+        listed = next(n for n in ast.walk(node) if isinstance(n, ast.Assign)
+                      and ast.unparse(n.targets[0]) == "lines")
+        heading = listed.value.elts[0].value
+        self.assertTrue(heading.startswith("PdfPane: "))
+        self.assertFalse([d for d in DROPPED_NAMES + ("diagnostics",)
+                          if d.lower() in heading.lower()], heading)
+        self.assertIn("'  counts below are over the last %d events kept "
+                      "(at most %d)' % (len(TRACE), TRACE_MAX)", code)
+        self.assertIn("'  Trace, oldest first (the last %d):' % "
+                      "min(60, len(TRACE))", code)
+        self.assertIn("TRACE[-60:]", code)
+
+    def test_w10_one_pointer_to_status(self):
+        """W10: `see "PdfPane: Status"` is written once in core, as
+        renderer.SEE_STATUS, and every pointer reads it; the no-data box
+        points at nothing (Status has no SyncTeX-data part). Reverts: the
+        literal inlined in printing.READER_STATE; `Run "PdfPane: Status" for
+        the details.` back in the no-data box."""
+        written = [(module, owner) for module in _core_modules()
+                   for owner, text in _code_strings(_tree(module))
+                   if 'see "PdfPane: Status"' in text]
+        self.assertEqual(written, [("renderer.py", "")])
+        self.assertEqual(_constant("renderer.py", "SEE_STATUS"),
+                         'see "PdfPane: Status"')
+        viewer = _tree("viewer.py")
+        defs = _defs(viewer)
+        for module, owner, node in (
+                ("viewer.py", "NO_RENDERER_REMEDY",
+                 _module_assign("viewer.py", "NO_RENDERER_REMEDY")),
+                ("viewer.py", "_mutool_why_of", defs["_mutool_why_of"]),
+                ("printing.py", "READER_STATE",
+                 _module_assign("printing.py", "READER_STATE")),
+                ("matches.py", "PAUSED",
+                 _module_assign("matches.py", "PAUSED")),
+                ("viewer.py", "Viewer._sync_missing_tool",
+                 defs["Viewer._sync_missing_tool"])):
+            with self.subTest(owner):
+                self.assertIn("R.SEE_STATUS", ast.unparse(node))
+        paused = ast.unparse(_module_assign("matches.py", "PAUSED"))
+        self.assertEqual(paused.count("R.SEE_STATUS"), 2)
+        no_data = defs["Viewer._sync_no_data"]
+        for sub in ast.walk(no_data):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                self.assertNotIn("PdfPane: Status", sub.value)
+
+    def test_w12_the_guard_comes_first(self):
+        """W12: both commands' run starts with the input-panel guard, an
+        `if _input_panel_up(...)` that returns. Revert: delete Report a
+        bug's guard."""
+        pane = _defs(_tree("pdfpane.py"))
+        for name in ("PdfPaneStatusCommand.run",
+                     "PdfPaneReportBugCommand.run"):
+            with self.subTest(name):
+                body = pane[name].body
+                if isinstance(body[0], ast.Expr) \
+                        and isinstance(body[0].value, ast.Constant):
+                    body = body[1:]
+                first = body[0]
+                self.assertIsInstance(first, ast.If)
+                self.assertIn("_input_panel_up(", ast.unparse(first.test))
+                self.assertIsInstance(first.body[-1], ast.Return)
+        self.assertIn("window.active_panel() == 'input'",
+                      _code(pane["_input_panel_up"]))
+
+    def test_w13_every_bar_key_is_listed(self):
+        """W13: every key core sets on a view's status bar -- the first
+        argument of each set_status( and .say(, a constant or a module
+        constant; a parameter (Viewer.say, Place.set_status) is followed to
+        its callers -- is in status.BAR_KEYS, status.TEX_BAR_KEYS or Find
+        All's results tab's matches.TAB_STATUS, and every listed key is
+        set somewhere. Revert: drop V.TOOL_GONE_STATUS from BAR_KEYS."""
+        trees = {name: _tree(name) for name in _core_modules()}
+        aliases = {}
+        for name, tree in trees.items():
+            aliases[name] = {}
+            for node in tree.body:
+                if isinstance(node, ast.ImportFrom) and node.level == 1 \
+                        and node.module is None:
+                    for alias in node.names:
+                        aliases[name][alias.asname or alias.name] = \
+                            alias.name + ".py"
+
+        def module_value(module, constant):
+            return value(module, _module_assign(module, constant), None)
+
+        def value(module, node, klass):
+            if isinstance(node, ast.Constant):
+                return node.value
+            if isinstance(node, ast.Name):
+                return module_value(module, node.id)
+            if isinstance(node, ast.Attribute) \
+                    and isinstance(node.value, ast.Name):
+                if node.value.id == "self" and klass is not None:
+                    for item in klass.body:
+                        if isinstance(item, ast.Assign) and [
+                                ast.unparse(t) for t in item.targets] \
+                                == [node.attr]:
+                            return value(module, item.value, klass)
+                target = aliases[module].get(node.value.id)
+                if target is not None:
+                    return module_value(target, node.attr)
+            raise AssertionError("cannot read %s in %s"
+                                 % (ast.unparse(node), module))
+
+        passed_on = {("viewer.py", "Viewer.say"),
+                     ("viewer.py", "Place.set_status")}
+        keys = set()
+        for module, tree in trees.items():
+            for owner, node, _parent in _owned_nodes(tree):
+                if not (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr in ("set_status", "say")
+                        and node.args):
+                    continue
+                if (module, owner) in passed_on:
+                    continue        # its callers are scanned instead
+                klass = next((n for n in tree.body
+                              if isinstance(n, ast.ClassDef)
+                              and n.name == owner.split(".")[0]), None)
+                keys.add(value(module, node.args[0], klass))
+        listed = _module_assign("status.py", "BAR_KEYS")
+        listed = {value("status.py", element, None)
+                  for element in listed.args[0].args[0].elts}
+        tex = {value("status.py", element, None) for element in
+               _module_assign("status.py", "TEX_BAR_KEYS").elts}
+        self.assertEqual(len(listed), 9)
+        self.assertEqual(keys, listed | tex
+                         | {module_value("matches.py", "TAB_STATUS")})
+
+    def test_w14_one_synctex_decider(self):
+        """W14: Status's synctex lines and its `because:` read a place's
+        synctex cache through synctex_cache_state alone. Revert: why_not
+        reading synctex_refusal( before the decider."""
+        lines = _defs(_tree("viewer.py"))["synctex_binary_lines"]
+        why = _defs(_tree("status.py"))["why_not"]
+        for node in (lines, why):
+            code = _code(node)
+            with self.subTest(node.name):
+                self.assertIn("synctex_cache_state(", code)
+                for read in ("sync_failed", "sync_refused", "sync_probed",
+                             "sync_probing", "synctex_failure(",
+                             "synctex_refusal(", "synctex_known(",
+                             "sync_absent"):
+                    self.assertNotIn(read, code)

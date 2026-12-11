@@ -98,6 +98,9 @@ def fake_sidecar(path, pages, kind="pdf", ns=None):
 
 
 ROWS = []
+#: The setting Find All's "tool" pause names for this system's PDFs
+#: (viewer.synctex_setting, status-report rev 3.1 F-H).
+NATIVE_SETTING = '"synctex_path"'
 
 
 def row(name):
@@ -2803,7 +2806,7 @@ def _():
         check("S1 a sidecar and no tool: the run reserved, the line says "
               "what helps, nothing looked up", s.lst().reserved
               and M.RESERVED in s.panel().text and s.lst().link_keys == {}
-              and "source links: " + M.PAUSED["tool"] in head
+              and "source links: " + M.PAUSED["tool"] % NATIVE_SETTING in head
               and "Find All again" not in head, head)
         field(s.window, "needle")
     finally:
@@ -6282,7 +6285,7 @@ def _():
         check("Y7 a sidecar, the tool absent: the column and the note",
               not s.v.sync_usable() and s.lst().reserved
               and M.RESERVED in s.panel().text
-              and M.PAUSED["tool"] in head, head)
+              and M.PAUSED["tool"] % NATIVE_SETTING in head, head)
     finally:
         s.close()
 
@@ -6300,7 +6303,7 @@ def _():
         V._synctex_probed, V._synctex_spec = True, None     # absent, cached
         M.tick()
         head = lst._head_text()
-        tool = (lst.pause == ("tool", None) and M.PAUSED["tool"] in head
+        tool = (lst.pause == ("tool", None) and M.PAUSED["tool"] % NATIVE_SETTING in head
                 and "Find All again" not in head)
         asked = len(s.look.asked)
         V.forget_synctex()                       # synctex_path changed
@@ -6715,7 +6718,7 @@ def _():
     short; the probe is not cached; synctex_path is SET here (a native
     fake), and its own reasons are all WSL's diagnostic, so Find All
     pauses with `WSL could not be asked for synctex_path (<reason>) -- see
-    "PdfPane: SyncTeX status", then Find All again` (`setting_probe`, tool
+    "PdfPane: Status", then Find All again` (`setting_probe`, tool
     trouble R3-10a; F6's mixed case); inverse search says `SyncTeX failed
     (<that line>)`; a UTF-16 line on a `-v`'s STDERR alone is no failure
     (F3). Reverts: the failure read as a retry-able lookup; the generic
@@ -6743,10 +6746,10 @@ def _():
         s.look.pending.pop(0)(answer)
         head = lst._head_text()
         check("R11-F2 Find All: `WSL could not be asked for synctex_path "
-              "(<line>) -- see \"PdfPane: SyncTeX status\", then Find All "
+              "(<line>) -- see \"PdfPane: Status\", then Find All "
               "again`",
               "source links: WSL could not be asked for synctex_path (%s) -- "
-              "see \"PdfPane: SyncTeX status\", then Find All again" % line
+              "see \"PdfPane: Status\", then Find All again" % line
               in head and "to retry" not in head and "install it" not in head,
               head)
         s.v._sync_missing_tool()
@@ -6902,7 +6905,7 @@ def _():
         head = lst._head_text()
         check("X5 absent: nothing on the UI thread, the column, the line, "
               "no row answered", on_ui == [] and lst.reserved
-              and M.PAUSED["tool"] in head and lst.sources == {},
+              and M.PAUSED["tool"] % NATIVE_SETTING in head and lst.sources == {},
               repr((on_ui, head)))
         spec = fake_synctex("x5", out=SYNC_BANNER + sync_record())
         V.find_tool = probe(spec)

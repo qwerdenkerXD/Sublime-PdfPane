@@ -57,6 +57,17 @@
                             },
                             {"caption": "-"},
                             {
+                                // What PdfPane knows now, in the bottom
+                                // panel; and the same with what an issue
+                                // needs, in a new tab to paste.
+                                "caption": "Status",
+                                "command": "pdf_pane_status"
+                            },
+                            {
+                                "caption": "Report a bug",
+                                "command": "pdf_pane_report_bug"
+                            },
+                            {
                                 // A minute of measurement: it opens a
                                 // report tab, builds a thousand phantoms
                                 // and asks two questions only a human can

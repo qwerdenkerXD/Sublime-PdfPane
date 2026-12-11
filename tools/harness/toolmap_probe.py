@@ -116,6 +116,8 @@ class Lookups:
 
 
 LOOKUPS = Lookups()
+#: The real one, for a row whose paths are WSL's own (T13u).
+REAL_LOCATION = R.location
 R.location = fake_location
 V.resolve = LOOKUPS
 
@@ -476,6 +478,10 @@ check("T18 (R-MAP) /home/... maps by the tool's -d (a drive PDF run in "
               "C:\\work\\a.tex", "//wsl.localhost/Arch/home/u/a.tex",
               "\\\\wsl.localhost\\Debian\\home\\u\\a.tex"], repr(got))
 tex = "\\\\wsl.localhost\\Ubuntu\\home\\u\\a.tex"
+# The setting the sentence names is the PDF's place's (viewer.
+# synctex_setting, status-report rev 3.1 F-I), read through
+# renderer.location: the real one, as deb_pdf is WSL's by its path.
+R.location = REAL_LOCATION
 with windows():
     try:
         V.to_tool(deb, tex, deb_pdf)
@@ -489,6 +495,7 @@ with windows():
                           "\\\\wsl.localhost\\Ubuntu\\home\\u\\x.pdf")
     except Exception as e:
         other = str(e)
+R.location = fake_location
 check("T13u (R-GUARD) a .tex outside the synctex's distribution: its own "
       "true sentence, PdfPane's (said); one inside passes",
       said == ("a.tex is inside WSL's Ubuntu, and the synctex for b.pdf runs "

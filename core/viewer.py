@@ -225,6 +225,12 @@ def _ui_scale():
     return _UI_SCALE[0]
 
 
+def ui_scale():
+    """Preferences' ui_scale as this plugin load found it (_ui_scale): the
+    Report's display lines (design status-report rev 3.1, C3)."""
+    return _ui_scale()
+
+
 # Precise jumps (design rev 2.1, ~/.claude-scratch/pdfpane/precise-jumps):
 # an outline entry lands its line JUMP_MARGIN_PT below the view's top (his
 # "Outline 8 pt"); a link a third down (his "links a third down"), and a
@@ -2425,7 +2431,7 @@ def _mutool_why_of(mutool, key):
     a carry."""
     short = R.tool_trouble(mutool)
     if short:
-        return short + ' -- see "PdfPane: Self-check"'
+        return short + ' -- ' + R.SEE_STATUS
     if key is not None and key[0] == "poppler":
         return '"backend" was "poppler" when PdfPane looked for a renderer'
     return ""
@@ -2606,6 +2612,91 @@ def synctex_refusal(pdf=None):
         return state.sync_refused
 
 
+def synctex_cache_state(pdf=None, state=None):
+    """(kind, spec, failure, refusal) of `pdf`'s place's synctex probe
+    cache -- or of the location `state` -- read under _synctex_lock, never a
+    probe: the one decider over it (design status-report rev 3.1, 1.2, M1),
+    for Status's Tools lines (synctex_binary_lines) and its SyncTeX part's
+    reason (status.why_not) alike. `kind` is
+
+      * "present": probed, a spec;
+      * "refused": probed, no spec, a set path that is not used;
+      * "absent": probed, no spec, no refusal;
+      * "probing": not probed, a probe running -- a retry after a failure
+        included: `sync_failed` stays until the retry publishes (M2);
+      * "failed": not probed, the last probe failed (its refusal may be set
+        too: _probe_synctex sets both);
+      * "unasked": otherwise."""
+    if state is None:
+        state = _sync_state(pdf)
+    with _synctex_lock:
+        spec, failure = state.sync_spec, state.sync_failed
+        refusal = state.sync_refused
+        if state.sync_probed:
+            if spec is not None:
+                kind = "present"
+            else:
+                kind = "refused" if refusal is not None else "absent"
+        elif state.sync_probing is not None:
+            kind = "probing"
+        elif failure is not None:
+            kind = "failed"
+        else:
+            kind = "unasked"
+    return kind, spec, failure, refusal
+
+
+def synctex_setting(pdf=None, state=None):
+    """The setting that gives `pdf`'s place (or the location `state`) its
+    synctex, as a line names it: '"synctex_path"' for this system's place,
+    tool_entry's "wsl_synctex_paths' Debian entry" for a distribution --
+    unquoted, as it is not a key (design status-report rev 3.1, 1.3)."""
+    if state is not None:
+        key, place = state.key, state.name
+    else:
+        key, place = R.location(pdf or "")
+    if key == R.NATIVE:
+        return '"synctex_path"'
+    return tool_entry(key, place, "synctex")[0]
+
+
+def synctex_binary_lines(state):
+    """The location `state`'s synctex as PdfPane knows it now, each line
+    indented two spaces (the words of SyncTeX status' "The binary", design
+    status-report rev 3.1, F-B, F-C): from synctex_cache_state, never a
+    probe. A failure comes first, its refusal's line after it, as in
+    Viewer._sync_missing_tool."""
+    kind, spec, failure, refusal = synctex_cache_state(state=state)
+    lines = []
+    if kind == "present":
+        lines.append("  %s" % (spec,))
+        lines.append("  runs %s" % ("inside WSL -- paths are translated in "
+                                    "both directions" if spec.mode == "wsl"
+                                    else "natively"))
+    elif kind == "failed":
+        # A probe that failed is not "not found" (find-all v3.15, L3).
+        lines.append("  FAILED: %s -- not kept; it is asked again next time."
+                     % failure)
+    elif kind == "absent":
+        lines.append("  NOT FOUND. Install TeX Live or MiKTeX, or set %s."
+                     % synctex_setting(state=state))
+        if state.key == R.NATIVE:
+            lines.append("  Searched: PATH, the platform's usual directories, "
+                         "and (on Windows) wsl.exe.")
+    elif kind == "probing":
+        lines.append("  being looked up")
+    elif kind == "unasked":
+        lines.append("  not looked up yet")
+    if refusal is not None and kind in ("failed", "refused"):
+        # A set path that is not used: its own line, never "NOT FOUND" or
+        # "Searched" (R3-7); when it is the path to fix, when PdfPane looks
+        # again.
+        lines.append("  " + R.trouble_lines([refusal]))
+        if refusal[R.ENTRY_KIND] in ("refused", "unstartable"):
+            lines.append("  " + R.synctex_look_again())
+    return lines
+
+
 def synctex_generation(pdf=None):
     """The probe cache's generation (forget_synctex bumps it)."""
     state = _sync_state(pdf)
@@ -2653,15 +2744,10 @@ def tex_elsewhere_said(tex, named, pdf, runs_in):
     place, or give the PDF's location a synctex that can -- a Windows one,
     which matches a source by its last path component (MEASURED, the paths
     attack) -- set where the PDF's location reads it."""
-    unc = R._wsl_unc(pdf)
-    if unc is not None:
-        setting = "%s' %s entry" % (MAP_SETTINGS["synctex"], unc.group(1))
-    else:
-        setting = "synctex_path"
     return ("%s is inside WSL's %s, and the synctex for %s runs in %s, which "
             "cannot read it: keep the PDF and its sources in one place, or "
             "set %s to a Windows synctex"
-            % (_leaf(tex), named, _leaf(pdf), runs_in, setting))
+            % (_leaf(tex), named, _leaf(pdf), runs_in, synctex_setting(pdf)))
 
 
 def _leaf(path):
@@ -14188,20 +14274,21 @@ class Viewer:
         if refusal is not None:
             return self._sync_cannot(
                 "tool",
-                "PdfPane: %s%s" % (R.tool_trouble([refusal]),
-                                   R.SEE_SYNCTEX_STATUS),
+                "PdfPane: %s -- %s" % (R.tool_trouble([refusal]),
+                                       R.SEE_STATUS),
                 "PdfPane cannot do LaTeX synchronisation: %s\n\nRun "
-                "\"PdfPane: SyncTeX status\" for the details."
+                "\"PdfPane: Status\" for the details."
                 % R.trouble_lines([refusal]), loud, tell_source)
+        setting = synctex_setting(self.path)
         self._sync_cannot(
             "tool",
-            "PdfPane: synctex was not found -- install it or set "
-            "\"synctex_path\"",
+            "PdfPane: synctex was not found -- install it or set %s"
+            % setting,
             "PdfPane cannot do LaTeX synchronisation: the `synctex` program "
             "was not found.\n\nIt ships with TeX Live and MiKTeX. If it is "
-            "installed somewhere unusual, set \"synctex_path\" in the "
-            "PdfPane settings.\n\nRun \"PdfPane: SyncTeX status\" for the "
-            "details.", loud, tell_source)
+            "installed somewhere unusual, set %s in the PdfPane settings."
+            "\n\nRun \"PdfPane: Status\" for the details." % setting,
+            loud, tell_source)
 
     def _sync_no_data(self, loud=False, tell_source=None):
         base = os.path.splitext(os.path.basename(self.path))[0]
@@ -14212,8 +14299,7 @@ class Viewer:
             "There is no SyncTeX data for %s.\n\nNeither %s.synctex.gz nor "
             "%s.synctex exists beside it, which means the document was built "
             "without -synctex=1. Add that flag to your build (pdflatex "
-            "-synctex=1, or latexmk -synctex=1), rebuild, and try "
-            "again.\n\nRun \"PdfPane: SyncTeX status\" for the details."
+            "-synctex=1, or latexmk -synctex=1), rebuild, and try again."
             % (os.path.basename(self.path), base, base), loud, tell_source)
 
     def _forward_done(self, tex_path, line, records, untagged, error, stale,
@@ -18453,7 +18539,7 @@ def post_unless_shown(key, line):
 #: Their remedies, said by themselves where the marks are not known
 #: (unverified-design 3, rows 13m and 13r).
 MISSING_REMEDY = "PdfPane: Reload when it is back"
-NO_RENDERER_REMEDY = "see \"PdfPane: Self-check\""
+NO_RENDERER_REMEDY = R.SEE_STATUS
 NOT_READY = {
     "loading": declined.LOADING_FACT + " -- try again",
     "missing": "%s -- %s" % (declined.MISSING_FACT, MISSING_REMEDY),
@@ -19328,6 +19414,13 @@ def asleep_of(view):
     key = _buffer_key(view)
     return next((viewer for viewer in asleep if viewer._shared_key == key),
                 None)
+
+
+def waking(viewer):
+    """Is the asleep `viewer` waking -- its wake waiting for its place's
+    lookup (Viewer.wake's `_waking`)? Status's tab line (design
+    status-report rev 3.1, F-D)."""
+    return bool(getattr(viewer, "_waking", False))
 
 
 def wake_buffer(view, why, by_him=False):
