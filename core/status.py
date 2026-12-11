@@ -471,18 +471,31 @@ def _sublime_line():
         sys.version.split()[0])
 
 
+#: Where Windows keeps its build (the registry's own record of it).
+_VERSION_KEY = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+
+
 def _windows_build():
-    """The running Windows' build: platform.version()'s third part, which
-    names it (the dev rig, 2026-12-11: "10.0.26300" on a 26300 machine,
-    where getwindowsversion's platform_version, kernel32's file version on
-    an enablement-package build, says 26100 and its `.build` 9200); those
-    two only where platform.version() gives no number."""
+    """(build, update) of the running Windows: the registry's CurrentBuild
+    and UBR under HKLM's `_VERSION_KEY`, one winreg read -- no COM query,
+    no subprocess (platform.version() makes one of those). The dev rig's
+    machine, 2026-12-11: CurrentBuild 26300 and UBR 10251, as `cmd ver`'s
+    10.0.26300.10251, where getwindowsversion's platform_version (kernel32's
+    file version on an enablement-package build) says 26100 and its `.build`
+    9200. On any error those two, in that order, with no update."""
     try:
-        return int(platform.version().split(".")[2])
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _VERSION_KEY) as key:
+            build = int(winreg.QueryValueEx(key, "CurrentBuild")[0])
+            try:
+                update = int(winreg.QueryValueEx(key, "UBR")[0])
+            except Exception:
+                update = None
+        return build, update
     except Exception:
         info = sys.getwindowsversion()
         version = getattr(info, "platform_version", None)
-        return version[2] if version else info.build
+        return (version[2] if version else info.build), None
 
 
 def _os_line():
@@ -490,9 +503,10 @@ def _os_line():
     22000 on."""
     name = sublime.platform()
     if name == "windows":
-        build = _windows_build()
-        return "Windows %s (build %d)" % ("11" if build >= 22000 else "10",
-                                          build)
+        build, update = _windows_build()
+        return "Windows %s (build %d%s)" % (
+            "11" if build >= 22000 else "10", build,
+            ".%d" % update if update is not None else "")
     if name == "osx":
         return "macOS %s" % platform.mac_ver()[0]
     uname = os.uname()

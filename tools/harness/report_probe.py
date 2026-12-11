@@ -267,6 +267,32 @@ def asleep(view, path, waking=False):
     return viewer
 
 
+class FakeWinreg(types.ModuleType):
+    """winreg, as far as the Report reads it: one key's values."""
+    HKEY_LOCAL_MACHINE = "HKLM"
+
+    def __init__(self, values):
+        types.ModuleType.__init__(self, "winreg")
+        self.values = values
+        self.opened = []
+
+    def OpenKey(self, root, path):
+        self.opened.append((root, path))
+        values = self.values
+
+        class Key:
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+            def get(self, name):
+                if name not in values:
+                    raise FileNotFoundError(name)
+                return values[name]
+        return Key()
+
+    def QueryValueEx(self, key, name):
+        return key.get(name), 1
+
+
 class Reason(str):
     """A probe reason with a kind (renderer.reason_kind)."""
     kind = "wsl_said"
@@ -780,11 +806,20 @@ def the_report():
     real_platform, real_scale = sublime.platform, V.read_scale
     sublime.platform = lambda: "windows"
     # As the dev rig measured on a 26300 machine (P12): platform_version
-    # names kernel32's 26100, .build 9200, platform.version() the OS.
+    # names kernel32's 26100, .build 9200, the registry the OS (CurrentBuild
+    # 26300, UBR 10251, as `cmd ver`'s 10.0.26300.10251). platform.version()
+    # is never to be called: a COM query, or a spawned `cmd /c ver`.
     sys.getwindowsversion = lambda: types.SimpleNamespace(
         build=9200, platform_version=(10, 0, 26100))
+    registry = sys.modules["winreg"] = FakeWinreg({"CurrentBuild": "26300",
+                                                   "UBR": 10251})
     real_version = S.platform.version
-    S.platform.version = lambda: "10.0.26300"
+    called = []
+
+    def version():
+        called.append("platform.version")
+        raise RuntimeError("platform.version() called")
+    S.platform.version = version
     V.read_scale = lambda view: 1.25
     V._UI_SCALE[:] = [1.0]
     had_channel = hasattr(sublime, "channel")
@@ -796,6 +831,7 @@ def the_report():
         sublime.platform, V.read_scale = real_platform, real_scale
         S.platform.version = real_version
         del sys.getwindowsversion
+        del sys.modules["winreg"]
     text = view.text
     lines = text.split("\n")
     check("P-6 the tab: named, scratch until his first edit, the caret on "
@@ -807,6 +843,11 @@ def the_report():
           and text[view.selection[0].b] == "\n"
           and view.settings().get("word_wrap") is False
           and RECORD == [], repr((view.caption, view.scratch, RECORD)))
+    check("P-6 the OS from the registry's CurrentVersion key, once: "
+          "platform.version() never called",
+          called == [] and registry.opened == [
+              ("HKLM", "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")],
+          repr((called, registry.opened)))
     headings = [line for line in lines if line.startswith("#")]
     check("P-6 the sections in order",
           headings == ["## PdfPane bug report", "### Environment",
@@ -819,7 +860,7 @@ def the_report():
                    environment[0]) is not None
           and environment[1] == "Sublime Text   4213 unknown channel, "
           "windows x64, plugin host Python %s" % sys.version.split()[0]
-          and environment[2] == "OS             Windows 11 (build 26300)"
+          and environment[2] == "OS             Windows 11 (build 26300.10251)"
           and environment[3] == "PdfPane        " + S.LOADED
           and environment[4] == "display scale  1.25 for this window "
           "(Preferences' ui_scale 1.0)"

@@ -120,7 +120,9 @@ the find log and a slot to paste the console. The design is rev 3.1, `~/.claude-
   (the old check's memory lines; `usable here` and its reason from the one synctex decider,
   `viewer.synctex_cache_state`). No thread, timer, probe, lookup or stat of a document (W5, report_probe P-7).
 - **PdfPane: Report a bug** (`pdf_pane_report_bug`) opens a new tab: a privacy notice, the slot under *What happened*,
-  the Environment (`Written`, Sublime, the OS by its build, PdfPane's version read at import, the display lines), the
+  the Environment (`Written`, Sublime, the OS by its build -- the registry's CurrentBuild and UBR, one winreg read,
+  since getwindowsversion's platform_version names 26100 on the rig's 26300 machine (P12) -- PdfPane's version read
+  at import, the display lines), the
   Status lines, the find log, and the Console slot. It starts scratch and becomes a normal tab at his first edit, so a
   close after typing asks Sublime's Save Changes box (N1, settled by the coordinator; `_report_typed_in`).
 - Both refuse while an input panel is up; Escape with Status shown closes it first (`pdfpane_status_shown`).
