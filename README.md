@@ -856,7 +856,11 @@ at the PDF in the same way, with no hold of PdfPane's.
 Where the PDF cannot be held — on Linux and macOS, and on Windows when the
 PDF was deleted or moved, another program is writing it and lets others
 write too, or its drive has no file locking — the save is pointed at a path
-that cannot be written instead, and Sublime's box names that path. A save of
+that cannot be written instead. Sublime's *Unable to save* box then names
+the document on a plain save, and on a *Save As* from the dialog the name you
+chose; its error, "path not found" (*Das System kann den angegebenen Pfad
+nicht finden* on a German Windows), is Sublime's wording for a refused write,
+and the status bar line beside it says the real reason. A save of
 a deleted PDF fails the same way, whatever box Sublime shows for it, and the
 marks stay in the tab until the file is back.
 With `save_on_focus_lost` on, a close there can also bring up a *Save As*

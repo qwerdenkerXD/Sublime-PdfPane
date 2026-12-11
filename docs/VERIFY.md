@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 16 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 11 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -641,24 +641,10 @@ next. What is left here is yours, on your own files.
 A tab whose PDF would not open keeps your marks, stays dirty, and opens
 again by *PdfPane: Reload* or when you look at it after its file has
 changed (`docs/PLAN.md`, *"The save net, stage 1"*, the kept tab). The
-headless half is `savenet_probe.py` rows 42–84. These three are the dev
-rig's (`[dev rig]`), not yours: on the built package, 3 runs each, after
-the review.
+headless half is `savenet_probe.py` rows 42–84. B1, B2 and B3's rig half
+are answered on the dev rig (2026-12-11, ec0ae2e, *Answered*; PLAN's kept
+tab, *On the dev rig*); what is left of B3 is your eye.
 
-- [ ] [dev rig] **B1, K0 as built.** A kept heir (rck's plant), *File ▸
-      Save*, then +0, +2, +5 and +10 s; then *Save As* (no first box), and
-      Sublime's box → *Reload*. **Working:** dirty throughout; after the
-      box, still dirty, and the activation the box hands back gives the
-      pages (K7).
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`); it needs the
-      rck/restart scaffolding.
-- [ ] [dev rig] **B2, what is left: `ctrl+s` after the password.** A hot-exit
-      restart with an encrypted marked tab in front, its password typed into
-      the prompt, then `ctrl+s`. **Working:** `ctrl+s` writes the mark (the
-      PDF holds it once). The rest of B2 is answered (RF-A, *Answered*); after
-      *Cancel*, coming back to the tab from another asks again, by design
-      (another tab's activation clears the decline: PLAN, C4's T1).
 - [ ] **B2b, password prompts on tab focus: what only you can see.** The dev
       rig answered the rest (see *Answered*). In your own setup, with your
       packages, a locked tab in front: (a) read the status bar; (b) *PdfPane:
@@ -668,13 +654,21 @@ the review.
       PdfPane: Reload asks for it"; (b) the typed text appears in the prompt;
       (c) the prompt is still there and takes what you type. **Tell me:** what
       you saw in each, and any other package's text beside (a).
-- [ ] [dev rig] **B3, K7 as built**, RC-K9's routes: a cut file, then whole; a
-      real `latexmk`; F-BOX's Reload; and E2: the PDF missing at a restart,
-      then back. **Working:** it reopens only when the file is complete and
-      has changed since the failure; never mid-compile; E2 heals.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`); it needs the
-      rck/restart scaffolding.
+- [ ] **B3, a reopen between pdfTeX's passes, by your eye** (B3's rig half
+      answered 2026-12-11, *Answered*). A kept tab (a marked heir whose first
+      read caught `thesis.pdf` mid-write), activated between `latexmk`'s two
+      pdfTeX passes: pass 1's PDF is complete (`%%EOF`) and changed since the
+      failure, so K7 reopens it (1201 pages, the mark pending) while latexmk
+      still runs -- 2 of 5 b3c runs (4215: the pilot 20261211-060046 and
+      -062859). Pass 2 then rewrites the file, and the tab says *thesis.pdf
+      changed on disk (its date or size) since this tab read it -- PdfPane:
+      Reload reads it again* (no reload of its own: a mark is pending);
+      `ctrl+s` asks PdfPane's *Reload* first, and after *Reload* the next
+      `ctrl+s` writes the mark. The runs:
+      `~/.claude-scratch/pdfpane/vfy1/runs/20261211-062859-b3c-4215` and
+      `20261211-060046-b3c-4215`. **Tell me** whether a reopen between the
+      passes is acceptable, given that after it the tab shows "changed on
+      disk" and `ctrl+s` asks *Reload* first.
 
 ### 10b. The save net v3.14 — new, 2026-10-24
 
@@ -740,14 +734,6 @@ of it is your eye, the box below.
 - [ ] **A dragged tab** (R28). Drag a PDF tab with a Split View clone to
       another group, then save from each view. **Looks like:** no box but
       Sublime's own, and the mark written once.
-- [ ] [dev rig] **`save-net-314`, what is left of its rig acceptance** (the rest
-      answered on the dev rig 2026-10-24/25, *Answered*): R38's restart arm on a
-      restored DIRTY tab -- open, mark, ctrl+s, rename, a second mark left
-      unsaved, hot exit, restart: does `pdf_pane_identity` come back exactly,
-      and does attach's caption and retarget onto the name the restored dirty
-      tab already has raise a box or read the file again (the review's §5 and
-      F8 1)? (The 2026-10-24 runs restored a clean tab: their second mark did
-      not take.)
 - [ ] **W1 at 200 MB, by your eye:** the frames of a 200 MB W1 save
       (`~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, RECHECK 8ac7926
       (d): the rig's runs 20261025-142944-, -143118-, -143250-r30d-200,
@@ -1318,7 +1304,8 @@ folder with `.git`, `main.tex` (`\documentclass{report}`, `\include{chapters/ch1
 ## 28. The better undo: the bubble and the reveal — new, 2026-12-08
 
 PLAN, *The better undo* (design `~/.claude-scratch/pdfpane/undo/design.md` rev 4). The rows carry the file half;
-these are your eye (RQ6') and the rig's ASSUMED answers.
+these are your eye. The rig's ASSUMED answers, RQ1, RQ2, RQ4 and RQ8, are answered on the dev rig (2026-12-11,
+*Answered*; PLAN's *Measured on the dev rig*), and the last two boxes here came from those runs.
 
 - [ ] **RQ6', the bubble**: a saved note, edit its text, ctrl+s, ctrl+z. **Looks like:** the page comes into sight,
       the note flashes, and beside it (right, else left) a box with the scheme's background and a faint border holds
@@ -1336,9 +1323,17 @@ these are your eye (RQ6') and the rig's ASSUMED answers.
       says "X already holds all of this -- nothing to write" and the dot goes; the close box asks "Save changes?".
 - [ ] **RQ7's visual half**: pending marks and a history, then a recompile. **Looks like:** the marks that still fit
       stay drawn; ctrl+z on a mark the recompile took says why and moves nothing.
-- [ ] [dev rig] **RQ1, RQ2, RQ4, RQ8 (ASSUMED in the design)**: Edit > Undo's caption stays "Undo Pdf Pane
-      Replace"; with hot_exit off and open files remembered a clean PdfPane tab comes back read from the file; a new
-      edit after undoing past the save point is dirty until saved; after a restart Edit > Redo may read "Repeat ...".
+- [ ] **The save line after an undo past the save point, by your eye** (RQ4's run): a highlight, ctrl+s, ctrl+z
+      (*took back the highlight -- removed from r.pdf on the next save -- ctrl+y to redo*), a new highlight, ctrl+s.
+      **Looks like:** the bar says *PdfPane: wrote 1 mark, removed 1 into r.pdf*, the tab clean; a save that only
+      removes says *removed 1 mark from r.pdf*. The runs: `~/.claude-scratch/pdfpane/vfy1/runs/*-rq14-*`. **Tell
+      me** whether that wording reads right.
+- [ ] **Edit's caption after a restart's ctrl+y, by your eye** (RQ1's run): `hot_exit` off and open files remembered;
+      a highlight, ctrl+s, ctrl+z, ctrl+s, restart Sublime, ctrl+y (it redoes: *put back the highlight -- put back
+      into r.pdf on the next save -- ctrl+z to undo*), then open *Edit*. **Looks like:** its rows read *Undo Pdf Pane
+      Redo Mark* and *Repeat Pdf Pane Redo Mark*; everywhere else measured (every state in a session, and after a
+      restart before any ctrl+y) *Undo Pdf Pane Replace* and *Repeat Pdf Pane Replace*. The runs:
+      `~/.claude-scratch/pdfpane/vfy1/runs/*-rq28-restart-*`. **Tell me** whether that caption bothers you.
 
 ## 29. Save As of a repaired PDF writes a whole new file — new, 2026-12-08
 
@@ -1624,8 +1619,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | RQ10, the click (clip M8, 4215): the row with the PDF not open -- the PDF opens beside the .tex, scrolls to the right-clicked line, the band flashes, the .tex keeps the keyboard, its bar says "main.tex:N is on page P"? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M8-row-click-fresh-join-4215.mp4`). |
 | RQ10, hidden behind the .tex (clip M9, 4215): the PDF a hidden tab in the .tex's group, the row -- the PDF joins the .tex side by side, no tab moves? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M9-row-click-hidden-join-4215.mp4`). |
 | RQ10, greyed (clip M2, 4215): a PDF with no SyncTeX data (`draft.pdf` in the clip) -- the row greyed, "Show this line in draft.pdf -- it has no SyncTeX data", not clickable? | **Yes** -- his verdict on the clip, 2026-12-08: "cool, looks good" (`~/.claude-scratch/pdfpane/openinpdf/rig2/clips/M2-greyed-4215.mp4`). |
-| [dev rig] B2, a hot-exit restart with an encrypted marked tab in front: ONE prompt at the start, Cancel, activations, Reload asks, the password opens the same tab (RF-A, 288f0a2, re-run 3f7339b, 2026-10-31/11-01, 3 runs each, real restarts; the record names no Sublime build)? | **Yes**: one prompt, for the tab in front, none in the other window; Escape keeps the tab with its line, and coming back to it from x.txt asks again (by design: another tab's activation clears the decline); Reload says "checking e1.pdf" and asks; the right password opens the same tab with its mark drawn. `ctrl+s` writing the mark was not run: the box's leftover. The box's old "Cancel's re-activation asks nothing" was false. Record: `~/.claude-scratch/pdfpane/pwfocus/rig/README.txt`, *RF-A results*. |
-| [dev rig] The rig acceptance of `save-net-314` (R10, R32, R33, R26, R11-R17, R19, R21, R22, R27, R42, R38's restart arm, D-12's alias arm, R28's sweep arm; b2f2dea 2026-10-24, rechecks 8ac7926, 437ae58, 30fe34c and the merged 98572c9 on 2026-10-25, 4213)? | **Yes on every arm, after the rechecks' fixes**: R10 98/98 on C:\ and 6/6 on \\wsl.localhost, the PDF's sha unchanged at every refusal, the hold open in the gap and gone after, the mark written once when cleared (a Windows program's handle on a \\wsl.localhost PDF does not keep WSL's mutool out); R28's sweep 3/3; R32 9/9; R33 3/3; R26 15/15 (its retarget arm's leftover decoy fixed, 3/3 on 8ac7926); R11 12/12; R12 32 runs; R13 15/15; R14 15/15; R15 15/15; R16 (a)'s C box gone on 8ac7926 (R44, 9/9); R17's fresh tab fixed on 437ae58 (18/18; the 98572c9 spot 3/3); R19's 12 Save As dialogs 0 on 8ac7926; R21, R22 recorded; R27 3/3; R42 9/9; D-12's alias arm 15/15; R38's restart arm 6/6 on a CLEAN restored tab (pdf_pane_identity not read, the dirty arm not reached: the box's leftover). Boxes were measured before quiet ctrl+s (2026-12-09). Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *ACCEPTANCE b2f2dea*, *RECHECK 8ac7926*, *RECHECK 437ae58*, *RECHECK 30fe34c*, *SPOT 98572c9*. |
+| [dev rig] B2, a hot-exit restart with an encrypted marked tab in front: ONE prompt at the start, Cancel, activations, Reload asks, the password opens the same tab (RF-A, 288f0a2, re-run 3f7339b, 2026-10-31/11-01, 3 runs each, real restarts; the record names no Sublime build)? | **Yes**: one prompt, for the tab in front, none in the other window; Escape keeps the tab with its line, and coming back to it from x.txt asks again (by design: another tab's activation clears the decline); Reload says "checking e1.pdf" and asks; the right password opens the same tab with its mark drawn. `ctrl+s` writing the mark was not run here: answered on the dev rig 2026-12-11 (its row below). The box's old "Cancel's re-activation asks nothing" was false. Record: `~/.claude-scratch/pdfpane/pwfocus/rig/README.txt`, *RF-A results*. |
+| [dev rig] The rig acceptance of `save-net-314` (R10, R32, R33, R26, R11-R17, R19, R21, R22, R27, R42, R38's restart arm, D-12's alias arm, R28's sweep arm; b2f2dea 2026-10-24, rechecks 8ac7926, 437ae58, 30fe34c and the merged 98572c9 on 2026-10-25, 4213)? | **Yes on every arm, after the rechecks' fixes**: R10 98/98 on C:\ and 6/6 on \\wsl.localhost, the PDF's sha unchanged at every refusal, the hold open in the gap and gone after, the mark written once when cleared (a Windows program's handle on a \\wsl.localhost PDF does not keep WSL's mutool out); R28's sweep 3/3; R32 9/9; R33 3/3; R26 15/15 (its retarget arm's leftover decoy fixed, 3/3 on 8ac7926); R11 12/12; R12 32 runs; R13 15/15; R14 15/15; R15 15/15; R16 (a)'s C box gone on 8ac7926 (R44, 9/9); R17's fresh tab fixed on 437ae58 (18/18; the 98572c9 spot 3/3); R19's 12 Save As dialogs 0 on 8ac7926; R21, R22 recorded; R27 3/3; R42 9/9; D-12's alias arm 15/15; R38's restart arm 6/6 on a CLEAN restored tab (pdf_pane_identity not read, the dirty arm not reached here: answered on the dev rig 2026-12-11, its row below). Boxes were measured before quiet ctrl+s (2026-12-09). Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *ACCEPTANCE b2f2dea*, *RECHECK 8ac7926*, *RECHECK 437ae58*, *RECHECK 30fe34c*, *SPOT 98572c9*. |
 | [dev rig] W1 and 15e on the build: R30 (a)-(h) and row 214's two arms (8ac7926, 2026-10-25, 4213, 3 runs each)? | **Yes**: (a) WSL's copy-in reads the held PDF whole, a Windows writer and WSL's `>>` are refused; (b) fstat = stat = the script's `stat` to the ns; (c) framed tails byte-exact to 1 MB; (d) W1 inside ctrl+s 0.16-0.19 s at 1 MB, 0.27-0.33 s at 10, 0.90-0.97 s at 50, 3.26-3.47 s at 200 MB, no ghost window 12/12; (e) a killed wsl.exe leaves no copy and no process; (f) a killed plugin host leaves a half tail mutool still opens (old marks), the next save appends after it; (g) the print's chain and its Cancel clean up 5/5; (h) a 50 MB Save As by W1, the source unchanged; row 214: a Save As onto the 9p spelling of the PDF's folder is refused by Sublime with PdfPane's "could not read" line, onto `\\wsl$` for a 9p PDF the PDF is put back with D-12's line. 14b not run (the box's leftover); the 200 MB frames are your eye. Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *RECHECK 8ac7926*, block 2. |
 | [dev rig] 15f: R17 and R17-REAL on the build, ctrl+w, the tab's ✕ and the API close 20 ms into a Split View pair's read-back (437ae58, 2026-10-25, 4213; spot 98572c9)? | **Yes, 18/18** (50 MB and small, 3 each): the hand-over keys and attaches the clone inside the original's `on_pre_close`, no fresh tab, one tab at the end (keyed, Viewer, clean); a note on the heir saved once; the merged 98572c9 by the tab's ✕ 3/3. R45 is yours. Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *RECHECK 437ae58*, *SPOT 98572c9*. |
 | [dev rig] 15g: R46, then the CLOSE-SELECTED pilot on the build (437ae58 and 30fe34c 2026-10-25, 4213; the hooks on f364f69 2026-11-24, 4215 + 4213)? | **Yes**: Close Selected Tabs fires no `on_pre_close`/`on_close` for any view (only `on_close_buffer` and the window command's post); its closed views leave `window.views()` at once, `window()` None, `is_valid()` False 11-37 ms later; Close Tab, Close Tabs to the Right, Close Other / Unselected Tabs and ctrl+w fire the hooks; a clone left behind by Close Selected was unkeyed and read-only on 437ae58. The pilot on 30fe34c, 51/51: the PDF never overwritten; Nein -- the clone adopted, its mark back, ctrl+s writes it once; Ja -- adopted, clean; the clone in another group adopted by the poll; a BOM PDF refused, unchanged. Master 7356f85's clone + ctrl+w + ctrl+s overwrote the PDF with 138 B of page lines (3/3) -- the hole 15g closes. "Adoption planted off" was not planted; its stand-in, I1 alone (master-i1 de507ec/b372141, merged at 98572c9), kept the PDF on ctrl+s, Save All and a focus-lost save. Not read: the closed view's settings, `include_transient=True`. Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *CLOSE-SELECTED*, *RECHECK 30fe34c*, *MASTER-I1*; `~/.claude-scratch/pdfpane/closesel/README.txt`, items 2-4. |
@@ -1648,6 +1643,13 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] W1 and 15e, 14b (R3-3's arm): two W1 saves with a render in between, Windows' sha of the head equal to the frame's `h0` each time (f80dbad, 2026-12-11, 4215 x2 + 4213, a 50 MiB PDF, WSL mutool 1.23.10 pinned for the C: PDF)? | **Yes, 6/6 saves**: a render between the saves (2 `mutool draw` spawns); each frame's `h0` equals the probe's Windows sha through the held handle and `_held_head_sha`; a fourth source, a plain `open()` sha after save 1, matches save 2's `h0` prefix; both saves wrote, no box. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 3. |
 | [dev rig] A match after a math letter (U+1D400, outside the BMP) earlier on its line: is the row's outline on the match, or one character late per such letter (f80dbad, 2026-12-11, 4215 x2 + 4213)? | **On the match**: Sublime counts U+1D400 as ONE point (`find('the')` in "𝐀x the" = 3, the Python index; UTF-16 would give 4), and `list_rows`' region arithmetic in a real view lands on "the" with 1, 3 and 0 math letters before it (regions [19,22] [42,45] [65,68], size 73 = the Python count). **Caveat:** the arithmetic was copied into a scratch view, not a drawn Find All outline on a PDF; no outline was seen. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 4. |
 | [dev rig] R1, the repaired save line: a generated pdfunite output as `thesis.pdf`, 1 mark, then 2, ctrl+s; and with STOPPED (f80dbad, 2026-12-11, 4215 x2 + 4213, Windows mutool)? | **Yes, whole on the bar** on both builds: 1 mark 110 characters, on the bar ~0.1 s after ctrl+s, no box, the tab dirty; 2 marks 116; the combination seen -- the page line 65 + STOPPED 108 + the 2-mark line 116 -- fits, ending at ~x 1450 of 1920. The "no eof" and "unread" lines and the worst and common combinations were not run: the box's leftover. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 5; the bar crops `vfy2/shots/`. |
+| [dev rig] B1, K0 as built: a kept heir (rck's plant), *File ▸ Save*, then +0, +2, +5 and +10 s; then *Save As*, and Sublime's box → *Reload*; dirty throughout, and the activation gives the pages (ec0ae2e = b865a04's code, 2026-12-11, 4215 x3 + 4213)? | **Yes, as built since C-4**: dirty at every read (kept, +0/+2/+5/+10 s, after each box, after a tab activation and a window switch). *File ▸ Save* shows Sublime's box "Unable to save …k.pdf -- Der Prozess kann nicht auf die Datei zugreifen" (§10b: *File ▸ Save* keeps it). *Save As* 4/4 as kept design v3.13's C-4 (2026-10-20, its row 135) refuses it: one box "Unable to save … -- Das System kann den angegebenen Pfad nicht finden", the bar's "k.pdf is not open in this tab -- your 1 mark is kept in it; PdfPane: Reload tries again", the tab back on k.pdf and dirty, nothing at `k-as.pdf`; the box names k.pdf on the API route (the name is put back before it) and the chosen target on the dialog's (rcp (a), 2026-10-16). The box's "(no first box)" was v3.7's divert, stale since C-4. *Sublime's box → Reload* is not reachable by design: C-4 refuses instead of diverting, and the buffer's `reload_file_on_change` is false, so no "changed on disk" box comes (none at any read). The activation does not give the pages while the file is unchanged since the failure: `retry_wanted` False, E-3's price, declared in PLAN's kept tab (*Declared, not settled here*); a changed file reopens (B3's row). Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (b1 20261211-062648, -064628, -070827; 4213 -071731). |
+| [dev rig] B2, what was left: `ctrl+s` after the password -- a hot-exit restart with an encrypted marked tab in front, its password typed into the prompt, then `ctrl+s` (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes, 4/4**: no box at the restart; the tab kept and locked, "e.pdf needs a password -- PdfPane: Reload asks for it", the prompt up and focused; the password gives 70 pages, 1 pending; `ctrl+s` says "PdfPane: wrote 1 mark into e.pdf", the tab clean; mutool (with the password) reads `needsPassword` true and 3 highlights: the new one on p. 1 at [115,127,180,138], once, and the fixture's two on p. 16. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (b2 20261211-060936/-061035, -063629/-063728, -065827/-065926; 4213 -072708/-072739). |
+| [dev rig] B3, K7 as built, RC-K9's routes: a cut file, then whole; a real `latexmk`; F-BOX's Reload; and E2, the PDF missing at a restart, then back (ec0ae2e, 2026-12-11, 4215 x3 + 4213 per arm; latexmk as b3c, its pilot too, and b3c2 with the activations inside pass 1)? | **Yes on the file rule; two wordings were false.** The cut file (b3a 4/4): unchanged, then cut twice, no reopen; whole, one reopen (70 pages, the mark pending); again none; `ctrl+s` writes 3 highlights. Never on a file without `%%EOF`: 0 of 18 activations during `latexmk` (b3c 6, b3c2 12) and 0 of 8 on b3a's cut files reopened, with no tool call; after the compile the first activation on the finished file reopened once (7 runs). **"Never mid-compile" is false as worded:** in 2 of 5 b3c runs (the pilot and #1) an activation between pdfTeX's two passes found pass 1's complete PDF and reopened it while latexmk ran; pass 2's rewrite then gave "changed on disk -- PdfPane: Reload reads it again", and `ctrl+s` asked *Reload* first (after it the mark was written) -- your eye, §10a. The rule as built is the file's: complete and changed since the failure. E2 heals (b3d 4/4): at the restart x.pdf (swapped for a 46-byte text) kept, "could not open x.pdf", m.pdf (away) kept, "m.pdf is not there right now"; the text file's activation no reopen; each PDF back, then an activation: one reopen, 70 pages, 1 pending; `ctrl+s` writes 3 highlights each, once. **F-BOX's Reload could not be run:** no box came at any restart (b3d 4/4 and its pilot; PLAN's F-BOX). Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (b3a 20261211-055827, -063114, -065312; b3c -060046 pilot, -062859, -064838, -071038; b3c2 -065058, -071252, -071506; b3d -060602/-060720, -063322/-063438, -065520/-065636; 4213 b3a -071915, b3c -072056, b3c2 -072243, b3d -072429/-072517). |
+| [dev rig] `save-net-314`, what was left of its rig acceptance: R38's restart arm on a restored DIRTY tab -- open, mark, ctrl+s, rename, a second mark left unsaved, hot exit, restart: does `pdf_pane_identity` come back exactly, and does attach raise a box or read the file again (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes, 4/4**: the identity restored equals the one before the exit, exactly, at the restore and 3 s on; the key and the file name `renamed.pdf` before and after; the tab restored dirty, 1 pending, its Viewer loaded; no box; before the `ctrl+s` the restored view saw only `plugin_loaded` and `on_init` -- no `on_load`, `on_reload`, `on_revert` or `on_associate_buffer`, no retarget, no read. `ctrl+s` says "wrote 1 mark into renamed.pdf": 3 → 4 highlights, the second mark once, the identity moving to the written file. A first pair's `ctrl+s` reached no command (a rig artefact: the menu bar left in menu mode), so it is a pilot. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (s314 20261211-061445/-061605, -063835/-063952, -070034/-070151; 4213 -072846/-072935; pilot -061155/-061312). |
+| [dev rig] RQ1 and RQ8 (ASSUMED in the undo design): does Edit > Undo's caption stay "Undo Pdf Pane Replace", and what does Edit > Redo read after a restart (ec0ae2e, 2026-12-11, 4215 x3 + 4213 each, rq14 and rq28)? | **RQ1 in a session only**: in every state measured in a session (opened, marked, saved, undone past the save point, a new edit, saved again; ctrl+z, ctrl+y, ctrl+z) *Edit* reads "Undo Pdf Pane Replace | Repeat Pdf Pane Replace" (a text view in the same run: "Undo / Repeat Insert Characters"); after a hot-exit restart the same (save-net-314's); after a `hot_exit`-off restart the same until ctrl+y, and after it "Undo Pdf Pane Redo Mark | Repeat Pdf Pane Redo Mark" -- your eye, §28. **RQ8 confirmed, and wider**: *Edit ▸ Redo* reads "Repeat Pdf Pane Replace" after both kinds of restart AND in a session, in every state, while ctrl+y redoes. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq14 20261211-062328, -064100, -070259; rq28 -062024/-062151, -064356/-064523, -070555/-070722; 4213 rq14 -073043, rq28 -073312/-073411; pilot rq14 -061731). |
+| [dev rig] RQ2 (ASSUMED in the undo design): with `hot_exit` off and open files remembered, does a clean PdfPane tab come back read from the file (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes**: both settings read back in memory at the run's start and its last step; the session stores r.pdf's buffer with no contents (an undo stack of 1), its sheet keeping `pdf_pane_history`, `pdf_pane_dot` and `pdf_pane_identity`; at the restart the view holds the PDF's bytes read as text at `plugin_loaded` (103,370 characters, clean), then PdfPane shows it (70 pages, nothing pending, clean). The history crossed the restart: ctrl+y redoes the saved removal ("put back the highlight -- put back into r.pdf on the next save -- ctrl+z to undo", 1 pending, dirty). Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq28, as above). |
+| [dev rig] RQ4 (ASSUMED in the undo design): a new edit after undoing past the save point -- dirty until saved (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes**: after ctrl+z past the save point ("took back the highlight -- removed from r.pdf on the next save -- ctrl+y to redo") and a new highlight the tab is dirty at +0 and +2 s, and still after ctrl+y ("nothing to redo"); ctrl+s says "wrote 1 mark, removed 1 into r.pdf" and the tab is clean, 4 highlights in the file; a text view in the same run the same. The line's wording is your eye, §28. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq14, as above). |
 
 ## Standing platform facts
 

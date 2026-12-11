@@ -1122,13 +1122,30 @@ Discard's undo lost the marks, and hot exit and a Split View heir lost the redo 
 
 **Declared, class 3 (one line each).**
 - Relinking a reply whose parent another program removed meanwhile relinks it as it was (5.6).
-- The Edit menu's caption stays "Undo Pdf Pane Replace"; after a restart Edit > Redo may read "Repeat ..." (RQ1, RQ8).
+- The Edit menu's captions are Sublime's, not the step's: "Undo Pdf Pane Replace | Repeat Pdf Pane Replace" in a
+  session, and "... Pdf Pane Redo Mark" after a restart's ctrl+y (RQ1, RQ8; measured, below).
 - A tab dirty with nothing to write, restored at a start without PdfPane, is exposed to Sublime's own save of the
   page lines (D7, with the 2026-11-22 case).
 - A history past 512 KB is not written to the session: the pending list and the dot keep the work, a restart
   rebuilds one step per op (the build's call).
 - A FreeText removed after a pending text edit and saved cannot be undone (relink+note is refused, F2), and D9 holds
   the older steps behind it.
+
+**Measured on the dev rig (2026-12-11, ec0ae2e = master b865a04's code, 4215 x3 + 4213; the design's ASSUMED RQ1,
+RQ2, RQ4 and RQ8;** `~/.claude-scratch/pdfpane/vfy1/answers.md`, rq14 and rq28).
+- RQ1, true in a session only: *Edit* reads "Undo Pdf Pane Replace | Repeat Pdf Pane Replace" in every state measured
+  in a session (opened, marked, saved, undone past the save point, a new edit, saved again; ctrl+z, ctrl+y, ctrl+z)
+  and after a hot-exit restart (save-net-314's runs); after a `hot_exit`-off restart the same until ctrl+y, and after
+  it "Undo Pdf Pane Redo Mark | Repeat Pdf Pane Redo Mark". Whether that caption bothers him is his eye (VERIFY §28).
+- RQ8, confirmed and wider: *Edit ▸ Redo* reads "Repeat Pdf Pane Replace" in a session too, in every state, not only
+  after a restart, while ctrl+y redoes.
+- RQ2: with `hot_exit` off and open files remembered, a clean PdfPane tab comes back read from the file -- the session
+  stores its buffer with no contents and its sheet keeps `pdf_pane_history`, `pdf_pane_dot` and `pdf_pane_identity`;
+  at `plugin_loaded` the view holds the PDF's bytes as text (103,370 characters, clean), then PdfPane shows its pages.
+  The history crosses that restart: ctrl+y redoes a saved removal ("put back ... on the next save", dirty).
+- RQ4: a new mark after ctrl+z past the save point is dirty until saved (and after ctrl+y's "nothing to redo"); the
+  save says "wrote 1 mark, removed 1 into r.pdf" (a save that only removes: "removed 1 mark from r.pdf") -- the
+  wording is his eye (VERIFY §28).
 
 **Rows.** `tests/test_history.py` H1-H7, `tests/test_overlay.py` H8, `tests/test_undo_scripts.py` (the file side on
 1.23.10 and, with PDFPANE_MUTOOL_WIN, 1.28.5); savenet_probe rows 1620-1660 and 1598 (restored: 4.6's lines). Each
@@ -9091,14 +9108,41 @@ there is no tick, the heir attached inside the close); and
 `_locked` matters only for a file that changed since the failure, an unchanged one being held by
 the file test, so row 80's two `_locked` checks also run with the file rewritten in every round —
 where a `_locked` cleared at Cancel fails, and one set after the prompt call still holds (the
-panel comes a thread later). Rig checks B1–B5 are in VERIFY §10a.
+panel comes a thread later). Rig checks B1–B5 were VERIFY §10a's: all answered (*Answered*), B3's
+reopen between pdfTeX's passes left to his eye.
+
+**On the dev rig (2026-12-11, ec0ae2e = master b865a04's code, 4215 x3 + 4213; VERIFY §10a's B1-B3, *Answered*;**
+`~/.claude-scratch/pdfpane/vfy1/answers.md`).
+- **B1:** a kept heir reads dirty at every read (+0 to +10 s, after each box, a tab activation, a window switch).
+  *File ▸ Save* shows Sublime's "Unable to save … -- Der Prozess kann nicht auf die Datei zugreifen". *Save As* is
+  refused as kept design v3.13's C-4 (2026-10-20, its row 135) says, 4/4: one box "Unable to save … -- Das System kann
+  den angegebenen Pfad nicht finden", the "k.pdf is not open in this tab -- your 1 mark is kept in it; PdfPane: Reload
+  tries again" line, the tab back on the document, dirty, nothing at the target. The box names the document on the API
+  route (the name is put back before it) and the chosen target on the dialog's (rcp (a), 2026-10-16); its error reads
+  "path not found" while the bar gives the true reason. **Declared** (his decision 2026-12-11, "Acceptable, declare it
+  (Recommended)"): whenever PdfPane points a refused write at the unwritable path, Sublime's "Unable to save …" box
+  says "Das System kann den angegebenen Pfad nicht finden" (path not found) -- Sublime's wording for the refused
+  write; the status bar line beside it says the real reason (README, the save section). No "changed on disk" box
+  comes: C-4 refuses instead of diverting, and the buffer's `reload_file_on_change` is false, so VERIFY's old
+  "Sublime's box → Reload" (from v3.7's divert) cannot happen. An activation on the unchanged file does not reopen (E-3's price, declared below).
+- **B2:** after a hot-exit restart and the password, `ctrl+s` writes the mark once (mutool: 3 highlights, the new one
+  once), 4/4.
+- **B3:** K7 never reopened a file without `%%EOF` (0 of 18 activations during `latexmk`, 0 of 8 on cut files), and a
+  missing or replaced PDF at a restart heals at the activation after it comes back (E2, 4/4). But "never
+  mid-compile" was false as worded: an activation between pdfTeX's two passes (2 of 5 b3c runs) finds pass 1's
+  complete, changed PDF and reopens it while latexmk runs; pass 2's rewrite then gives "changed on disk -- PdfPane:
+  Reload reads it again" (no reload: a mark is pending), and `ctrl+s` asks *Reload* first. The rule as built is the
+  file's, not the compile's; whether that reopen is acceptable is his eye (VERIFY §10a).
 
 **Declared, not settled here** (design §14.14): ✕ or a middle click then *Save* closes even a tab
 K0 left dirty (RC-K7(b), B16); a renamed kept tab closes with its mark on `ctrl+w` *Save* (B3);
 twins, the runs' `A-guard-later-save` and `L1`/`L3` flushing into `REFUSAL` among them (B6);
 **Sublime's own "changed on disk" box at a hot-exit restart for every restored dirty PdfPane tab**
 (F-BOX: RC-K8 found it Sublime's, at 71f10e4 too; accepted, B20 looks for a native way to spare a
-PdfPane tab the question); when two locked tabs are restored, the later panel cancels the earlier,
+PdfPane tab the question. *Measured 2026-12-11 at ec0ae2e:* the box never came -- 0 in 14 hot-exit restarts with
+restored dirty marked PdfPane tabs, 4215 and 4213 (VERIFY Batch 1's b3d, b2 and save-net-314 pairs, 12 counted and 2
+pilots; `~/.claude-scratch/pdfpane/vfy1/answers.md`), as the F1 build's R-1 (a), a hot-exit restart of a marked
+tab, had found at a250c99; the buffer's `reload_file_on_change` is false); when two locked tabs are restored, the later panel cancels the earlier,
 and a no-mark tab whose panel was the earlier closes unasked; a transient failure on an unchanged
 file waits for Reload (E-3's price). RC-K10 (whether a project's workspace keeps
 `pdf_pane_pending` after its window was closed with Don't Save, so that rule 2a and
@@ -9143,7 +9187,8 @@ window-close heir order (B12); the last timer (B13); the minors under B1, B2, B4
 click, `close_file`, `close_all`, the tab menu — and the alternative scope** (B16); the clean
 interval after an out-of-scope failed flush (B17); a stopped close's scope met by a hookless save
 (B18); a load between the buffers of a multi-buffer close ending the scope early (B19); a native way
-to spare a restored PdfPane tab Sublime's "changed on disk" box (B20). Stage 1 is equal to today or
+to spare a restored PdfPane tab Sublime's "changed on disk" box (B20; at ec0ae2e the box did not come at all, 0 of
+14 restarts: F-BOX above). Stage 1 is equal to today or
 better in every one of them.
 
 ## Where 2026-09-23 left it — READ THIS FIRST
@@ -9353,7 +9398,9 @@ What a save of a PDF tab does now:
   his decision; `same_identity`, R34).
 - **The own name without `normcase`** (`savenet.names_the_pdf`): a fold gate the same on every OS, then the filesystem
   by exact names, so a case-only rename on POSIX folders is a save and a different `Thesis.pdf` in a case-sensitive
-  one is a Save As; a rename restored without a save is followed at attach (R38's finding, `pdf_pane_identity`).
+  one is a Save As; a rename restored without a save is followed at attach (R38's finding, `pdf_pane_identity`). On
+  a restored DIRTY tab (the dev rig 2026-12-11, ec0ae2e, 4/4) the identity comes back exactly, with no box, no re-read and no
+  retarget before the save, and `ctrl+s` writes the unsaved second mark once.
 - **One mutool run per flush, a mark named by its object number** (H1, H2 CONFIRMED 3/3): the script validates the
   whole record and the base, orphans what no longer fits instead of applying it elsewhere, and books what the saved
   file says; Python hides an op the file no longer fits at a re-read and only the flush orphans it. A note's commit
