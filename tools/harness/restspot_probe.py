@@ -500,6 +500,30 @@ def _():
           "gated %d, lifted %r" % (gated, lifted))
 
 
+@row("RS-3b torn then still")
+def _():
+    # Amendment 4: a dropped reading (torn rows) is not a _last_reading: the
+    # tick after it, the view unmoved, is no rest yet (one more tick is).
+    v, view, other = settled(clone=True, page=5, clone_page=12)
+    wheel(other, 150.0)
+    real = other.viewport_position
+
+    def position():
+        if sys._getframe(1).f_code.co_name == "reader_position":
+            del other.viewport_position
+            v._window = (v._window[0] + 1,) + v._window[1:]
+        return real()
+    other.viewport_position = position
+    mark = len(SETS)
+    tick(v)                     # the torn tick: its reading dropped
+    tick(v)                     # first stored reading after the wheel
+    first = len(sets(other, mark))
+    tick(v)
+    second = len(sets(other, mark))
+    check("RS-3b a torn tick's reading is no rest's first half (amendment 4)",
+          first == 0 and second == 1, "%d, %d" % (first, second))
+
+
 # ===================================================================== RS-4
 @row("RS-4")
 def _():
