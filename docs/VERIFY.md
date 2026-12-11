@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**148 boxes are open. The 75 marked [dev rig] are the dev rig's, not yours.** The
+**152 boxes are open. The 79 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1184,6 +1184,30 @@ your display (PLAN): pp. 1-2 exact at 125 % and 150 % at full width, and a live 
       find hit's highlight sitting on its word at the foot of a page as at its top; after the scale change the pages
       are soft for a moment and then crisp again, once, at the same place. **Tell me** if any page stays soft at
       either width, or if the pages never re-render after the change.
+
+## 32. The restart spot — new, 2026-12-11
+
+PLAN, *The restart spot*. The headless half is tools/harness/restspot_probe.py (RS-1..RS-13), status_probe and
+landing_probe L14. Use `tests/fixtures/verify.pdf` (copied) and the rig's big20k, never one of yours. The boxes are the
+dev rig's.
+
+- [ ] [dev rig] **Box 502 with the build** (design R2). The vhB e1 pair: verify.pdf p.19 at zoom 0.6 with F3's band a
+      third down, its clone at p.35, two more tabs asleep at p.2; hot exit; restart. **Working:** tab y 11766 ±1,
+      clone 21892 ±1, the asleep tabs at their y at first activation; `pdf_pane_anchor` / `pdf_pane_page` in the
+      session agree. Arms: (a) exit by the last window's ✕; (b) File ▸ Exit; (c) restart again without touching
+      anything; (d) the tab at a wheel-reached mid-page point; (e) the clone mid-page too; (f) the clone hidden behind
+      another tab at the restart, zoomed past fit, h ≠ 0.5 -- its x (X-HIDDEN-CLONE-X if it is off); (g) hot_exit off,
+      a lone clean tab (the keyed take); (h) a project window closed and reopened (the .sublime-workspace route). Read
+      y (and x for f) from the view dump and the session / workspace file's keys.
+- [ ] [dev rig] **A narrower window at the restart** (design R5). Fit width, mid-page and near a page's top, exit,
+      restart with the window 30 % narrower. **Working:** the content line at the view's top is the same line (a shot
+      and the read y in PDF points), within X-WIDTH-SKEW's `(1-f)·c·|1/h' - 1/h|`.
+- [ ] [dev rig] **The clone's pair at rest** (design R6). Tab and clone each parked with the view's top inside a page's
+      title line, on a boundary, and mid-page. **Working:** `pdf_pane_anchor[0] + 1 == pdf_pane_page` on every one,
+      the tab's and the clone's (a systematic disagreement in the clone is a finding: the start would drop its
+      anchor).
+- [ ] [dev rig] **The write is invisible** (design R7). 30 rests on big20k with the screen recorded. **Looks like:** no
+      flicker, no redraw of the pages, no scrollbar jump at the moment of a set (`frames` over the clip).
 
 ## 7. Before release (M5), and only then
 

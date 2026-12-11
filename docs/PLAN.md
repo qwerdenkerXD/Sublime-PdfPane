@@ -106,6 +106,100 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The restart spot: each view's exact reading point kept while he reads (`pdf_pane_anchor` on rest)  *(built 2026-12-11, branch `restart-spot`)*
+
+His decision 2026-12-11, verbatim: **"ok, then write on rest"**. The evidence: vhB box 502 (3/3 pairs on 4215: the tab
+came back at its page's top, y 11766 -> 11298 at zoom 0.6). The design is rev 2.1,
+`~/.claude-scratch/pdfpane/restart-spot/design.md` (its spec check `speccheck.md` and the attacks beside it), with the
+main session's eight amendments of 2026-12-11.
+
+**The rule (C-6 extended: "the place at rest").** Each view -- the tab and each clone, each on its own view -- keeps
+its resume point `pdf_pane_anchor` = `[page (0-based), fraction of the page's span, h (across, 0..1, or None)]`
+current while he reads, beside its `pdf_pane_page`; whatever Sublime's session or workspace holds then is what a
+restart lands on: hot exit, a restart with hot exit off (the keyed take, `loaded_keyed` -> `carry_of(view, None)`,
+which now copies the view's own anchor), a project window's reopen, a plugin reload, a hand-over, an adoption, a
+wake, a re-attach.
+- **When it is written.** At a **rest**: a stored reading by the poll equal to the place's previous stored reading
+  (`Place._last_reading`, written only where the notes loop stores a reading -- never by a move of ours, and not by a
+  reading dropped for a landing that waits, a move of ours during the read or torn rows). The write comes at the end
+  of `_poll_laid`, after `update_status()` (the page key of the same tick), on the poll's thread, only when the tick
+  did not end in the font tick's window and no move of ours came since the notes (`destinations`), and only when the
+  rounded point (fraction to 5 decimals, h to 4: `resume_point_of`) differs from what the place last wrote or took
+  (`_resume_saved`). No timer, no counter, no clock: a still reader costs one comparison per tick. A held key
+  writes nothing while held and once after; a single key is written at the second tick after it. And on the **slow
+  beat** (0.7 s, `last_stat`), for each listed laid place whose stored place (`last_anchor`, `last_position`)
+  changed since its last write: a move of ours on a hidden view (a settle, a background band, Escape's `put_back`)
+  and the last full poll's reading of a view that left sight before it rested (rig R4: the API does not animate, a
+  hidden view never moves after). An unchanged place asks no view (amendment 2).
+- **The invariant.** After each write `pdf_pane_anchor[0] + 1 == pdf_pane_page`; a disagreement means the view moved
+  to another page since its last rest, and then the page key, the newer truth, wins.
+- **How a start reads it** (`Place.restore_resume_point`, the tab's and each clone's): (1) the resume point when
+  `parse_resume_point` takes it -- a list or tuple of 2 or 3, the page an int of the document, the fraction finite in
+  0..1 (any finite one from 0 on the last page: a clone keeps Split View's `scroll_past_end`), h None or finite --
+  and it agrees with the view's page key (`saved_page`, the one reader of the key, so a hand-edited `"3"` is page 3 to
+  both rules; amendment 3); the parser is total, no value raises. Applied through `set_viewport_y(y, h)` (x by
+  `x_for_h`, then `fit_x`), noted with the Layout y (a clone's rows are not laid at a load), and **counted** as a
+  destination (an adoption captured before it must not undo it). The key is **not erased**: a restart right after a
+  restart lands at the same point. (2) else the page key's top, (3) else -- the tab only, no page key at all -- the
+  document's remembered page (places.json), (4) else `place_x`.
+- **The hand-offs write the pair** through one rule (`handoff_pair` / `write_handoff`; its `_require_plain` check
+  kept, amendment 5): `carry_out` for every live place of each loaded Viewer (a clone too: a plugin reload no longer
+  drops it to its page's top), `taken_place` (the heir's own; on the hand-over's order `_give_keys` runs first, so
+  the pair makes the heir's own point win over a page copied from the original), `carry_of` with a loaded Viewer.
+  None for a Viewer with no pages, and for a clone over unlaid rows that never had a place of its own (its reading is
+  its rows' garbage, FINDING 2): then nothing is written and the heir keeps the keys it has. The anchor is not in
+  `_HANDED`: an heir keeps its own.
+- **The cost.** Rig R1 (vhD answers, 2026-12-11): one set ~1.2 ms on big20k (376 phantoms up), ~0.4 ms on verify.pdf,
+  no UI hold from either thread. Rig R3: the wheel itself caused no session write (a scheduled ~35 s auto-save can
+  fall during a wheel); no session write follows our sets.
+- **Renamed** (his lemma on names; "left" mixed "left behind" with the side): `Place.point_left` ->
+  `Place.resume_point`; `Viewer._place_left` removed for `Place.restore_resume_point`. New: `resume_point_of`,
+  `save_resume_point`, `handoff_pair`, `write_handoff`, `x_for_h`, the module's `parse_resume_point`, `saved_page`.
+- **Rows.** `tools/harness/restspot_probe.py` RS-1..RS-13 (RS-9 is status_probe's: the settings writes counted per
+  key -- the page key keeps its bound, the resume point at most one write per two ticks; amendment 1); landing_probe
+  L14 (a clone in the wait with no place of its own leaves none; the heir's pair beats `_give_keys`' page; the heir
+  wheeled since its last tick) and its adopt family (an orphan's survivor, a closed keyed view's survivor with and
+  without a pair); status_probe's PIN of the preview exposure. The clone inventory follows (`carry_out` T -> P).
+  The landing_probe L14 row of master passed on a garbage point: the clone's `point_left` read
+  `[0, 0.98, 0.55]` off its unlaid rows.
+
+**His answers to the design's questions (2026-12-11), no behaviour change:**
+- **Q-A** (a fresh open -- the tab closed, the PDF opened again -- keeps only the page, places.json): "that's how
+  Sublime behaves. If you reopen a file, you are at the top again" -- so no exact point on a reopen.
+- **Q-B** (a PDF that lost pages between sessions restarts on p. 1, while an in-process reload clamps to the last
+  page): "Keep page 1".
+
+**Calls made on his behalf (the design's §7, for him to overrule):** no erase at the take; the page key wins a
+disagreement; the hand-offs write the pair; clones get the exact point at a plugin reload too; rest = two equal
+consecutive stored readings; the format stays `[page, fraction, h]` rounded 5/4, not PDF points; a hidden view's
+moves of ours are written on the slow beat; the start's placement counts as a destination; the keyed take copies the
+view's own anchor outside `_HANDED`; the parser takes `fraction <= 1` and a last-page overscroll; one skip rule for
+the three hand-offs; the leaving tick dropped (the main session's: a view that leaves sight before it rests is
+written by the slow beat within ~0.7 s).
+
+**Declared (class 3, one line each):**
+- X-RESTART-MIDSCROLL: a session written during a gesture or within two ticks after a move in sight (or ≤ 0.7 s after
+  a move of ours on a hidden view, or in a tick whose anchor and page key came from two reads with a wheel step
+  between, or while a clone's find restore is pending or a landing waits) restores the earlier rest point on the same
+  page, or the page's top when the page changed.
+- X-LEAVE-MIDSCROLL: a session written within ~0.7 s of switching away from a view whose last scroll had not rested in
+  sight restores the previous rest point (same page) or the page's top; Sublime writes no session on a tab switch
+  alone (R3), so it takes an exit, a save's write (+0.5 s) or the ~35 s auto-save landing in that window.
+- X-PREVIEW-SESSION (pre-existing): a session written while the outline's or Find All's preview has scrolled the PDF
+  restores the preview's place (`pdf_pane_page`, places.json for the tab, and now the anchor); status_probe pins it.
+- X-SCHEME-RACE (pre-existing): an async anchor set between `sync_scheme`'s two statements gives one extra scheme
+  reading, never a wrong scheme; the page key has the same exposure.
+- X-HIDDEN-OWED: a hidden laid place with a landing owed keeps its older pair until it is seen.
+- X-HIDDEN-CLONE-X (if the rig's R2 (f) shows it): a clone hidden at the restart and zoomed past fit comes back up to
+  half a viewport sideways if a hidden view's extent is not its real one; its y is exact.
+- X-WIDTH-SKEW: a restart at another window width under fit width lands `(1-f)·c·|1/h' - 1/h|` of the image off
+  (~9 px at a page's top for chrome 30, image 1000 -> 700 px); the rig's R5 measures it.
+- X-START-LAID-UNCOUNTED (pre-existing): the page-top and `place_x` start roads stay uncounted, so at a plugin reload a
+  place laid at `_loaded` with no resume point to take can be undone by an adoption captured before it.
+- A crash: a Sublime crash restores the last auto-save's pair (written ~31 s after launch, ~35 s after tabs opened
+  or closed, 0.5 s after a save, at view closes -- R3), a plugin-host crash the last rest (`carry_out` does not run).
+- Not in this build: the 502 focus half (the clone active after the restart) -- unmeasured with PdfPane off.
+
 ## PdfPane: Status and PdfPane: Report a bug, in place of the self-check and the diagnostics  *(built 2026-12-11, branch `status-report`)*
 
 His decision 2026-12-11, verbatim: **"Simplify all (Recommended)"** -- *Status* is a snapshot of what is known now in
@@ -2393,7 +2487,7 @@ the tool. I'd need to downgrade first, just for saving" (the reopen carries mark
   `on_post_save` (`reopen_after_save`, posted after `erase_save_mark`, N4). The confirmation (`ok_cancel_dialog`
   through `pdfpane_modal`, only when views close) names each view with its window and an open Find All panel (V7).
   The steps, synchronous: hold the carry (`carry_of`: `_give_keys`' keys and the marks minus SAVE_OPEN, the place
-  computed by `point_left`, the save reason unless the tool's), the password, group and index, each touched
+  computed by `point_left` (today `handoff_pair`, the restart spot), the save reason unless the tool's), the password, group and index, each touched
   window's front view and every group's selection; the buffer scratch first (K8); the other views closed by
   `view.close` (a refusal: its line, `keep_marked_dirty`, N2); `findui.forget_view`, the Viewer let go with
   `listing.REOPENED`; the tab closed (a refusal: `_kept`, its line); inside the callback `_open_pdf(keep=)`; the
