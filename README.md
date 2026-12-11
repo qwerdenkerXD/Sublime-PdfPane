@@ -779,7 +779,7 @@ Everything else lives in the command palette under `PdfPane:` — outline,
 reload, the page appearance, the other two fits, extract text, export PNG, print, open
 externally, Status, Report a bug. Nothing
 is bound outside a PdfPane tab, and no bare letters are taken. If you want
-`n`/`p`/`o`/`r`, they are in `Example.sublime-keymap`, commented out, ready to
+`n`/`N`/`o`/`r`, they are in `Example.sublime-keymap`, commented out, ready to
 paste into your own key bindings.
 
 Scrolling needs its own command because the buffer holds one line per page:

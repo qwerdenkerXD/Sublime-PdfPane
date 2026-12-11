@@ -12199,9 +12199,10 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        PdfPane's part: the re-show above hands the keyboard back to the view (`_reshow`'s
        keep_focus) after a press beside the paper, so a toggle pressed after a click into
        the other clone (or another PDF tab) meets exactly that -- which touches his
-       2026-09-13 reason for keeping the re-show (*so the toggles read right*). **Whether
-       PdfPane should search again on a toggle it sees, or not hand the keyboard back at the
-       re-show: his question, 2026-12-11.** Measured (the dev rig, aca3844, 2026-12-11, 4215 ×3 + 4213; record
+       2026-09-13 reason for keeping the re-show (*so the toggles read right*). **His decision
+       (2026-12-11): leave it, Sublime's** -- a toggle re-searches only from the find field,
+       as over any text view; PdfPane neither searches again on a toggle it sees nor keeps
+       the field's focus at the re-show (X-TOGGLE-FROM-VIEW, class 3). Measured (the dev rig, aca3844, 2026-12-11, 4215 ×3 + 4213; record
        `~/.claude-scratch/pdfpane/vhD/answers.md`, 507): PdfPane off, a .txt in Split View,
        the keyboard in either view -- the one searched in included -- moves nothing; in the
        field the toggle searches the last view; PdfPane on, the same, and from the field it
@@ -13926,8 +13927,9 @@ Four of the five, put to him with what each would cost. Each was marked in the c
    `command_passing` -> `_panel_replaced` -> `_rest(panel_open=False)` collapses the park
    (the current set, non-empty) to an empty caret first, so the text empties,
    `findui.typed('')` runs and the search drops. Left non-empty, the park would have filled
-   the field with the decoy set's text, which is not the query either. His decision is
-   pending.
+   the field with the decoy set's text, which is not the query either. **His decision
+   (2026-12-11): keep it, declared** -- ctrl+i in the find field stays Sublime's, and over a
+   PDF it empties the search (X-CTRL-I-EMPTIES, class 3).
 5. **The `fold` rule behind `na¨ıve` and `ǣ` is a FOLLOW-UP** (his: *"follow up"*), and it
    goes on the list after item 5 as one design pass over both, not two patches: the
    ligature table is consulted BEFORE normalisation, so a copied `ǣ` no longer finds its
