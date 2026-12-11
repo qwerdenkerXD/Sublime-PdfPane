@@ -589,6 +589,7 @@ def _():
         ("length 1", [2], 3),
         ("length 4", [2, 0.4, 0.5, 1], 3),
         ("a dict", {"0": 2, "1": 0.4}, 3),
+        ("a dict of length 2", {0: 2, 1: 0.4}, 3),
         ("a str of length 2", "ab", 3),
         ("a nested list", [[2], [0.4]], 3),
         ("None", None, 3),
@@ -634,7 +635,8 @@ def _():
     v, y = tab_y(page="7", anchor=[2, 0.4, 0.5])
     check("RS-6 _loaded: a hand-edited \"7\" disagrees -> p. 7's top",
           abs(y - v.layout.page_top(6)) < 0.1, "%.1f" % y)
-    for label, value in (("a dict", {"a": 1}), ("a str of length 2", "ab"),
+    for label, value in (("a dict", {"a": 1, "b": 2}),
+                         ("a str of length 2", "ab"),
                          ("a nested list", [[2], [0.4]]),
                          ("fraction NaN", [2, float("nan"), 0.5])):
         try:
@@ -748,6 +750,19 @@ def _():
     check("RS-11 a hidden jump of ours: the slow beat writes it, once",
           len(jump) == 1 and jump[0] == resume_point(p)
           and len(jump_after) == 1, "%r, then %d" % (jump, len(jump_after)))
+    # An unchanged hidden place costs one comparison: no view is asked
+    # (amendment 2: no extent read while its stored place is the one its
+    # last write came from).
+    asked = []
+    real_extent = view.viewport_extent
+    view.viewport_extent = lambda: asked.append(1) or real_extent()
+    try:
+        for _ in range(3):
+            slow_beat(v, views)
+    finally:
+        del view.viewport_extent
+    check("RS-11 an unchanged hidden place: 3 slow beats ask no extent",
+          not asked, "%d extent reads" % len(asked))
     # Escape's put_back after a preview, the panel closed by another tab.
     before = p.reader_position()
     p.goto(30, remember=False, keep_place=False)
