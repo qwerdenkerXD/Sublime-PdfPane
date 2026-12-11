@@ -956,7 +956,8 @@ exactly its bytes -- is refused instead, with the same line. With no marks, a
 Save As is a plain copy. For a tab whose mutool runs in WSL with no Windows
 mutool, the whole file is written in WSL's own temp folder and checked as it
 comes back; where that folder cannot be used, it is written across WSL's link
-to Windows, which is slow (about 40 s at 200 MB), and the console says so.
+to Windows, which is slow (16 to 19 s at 200 MB, with Sublime held all that
+time), and the console says so.
 
 **A large PDF on a drive letter, with MuPDF in WSL**, is saved through a
 working copy on WSL's own disk, where mutool is fast, and only the new marks

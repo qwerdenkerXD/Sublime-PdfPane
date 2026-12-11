@@ -919,6 +919,7 @@ dead end under B1, `~/.claude-scratch/pdfpane/save-net/stage2-triage.md`). The d
 untrue for such a file -- a lying line, class 1 under his rule, so always fixed. Built instead: the slow write's run
 gets `savenet.slow_whole_timeout(size)` = FLUSH_TIMEOUT + 0.5 s per MiB of the copy (`SLOW_WHOLE_S_PER_MIB`), 2.5 x
 the measured ~0.2 s per MiB (2.95 s at 20 MiB, 40.5 s at 200 MiB), so a healthy run never times out and L2 stays true.
+(The dev rig, 2026-12-11, 4215: the slow write itself took 14.3-16.4 s at 200 MiB, so its margin there is wider.)
 No other run's timeout changes. Not declared; a row pins it (99218).
 
 **What is built** (the design's rules; file by file in the commit):
@@ -966,7 +967,11 @@ No other run's timeout changes. Not declared; a row pins it (99218).
   this tab showed]. A repair can miss parts of a file's later updates; x.pdf keeps whatever it has.[ It was written
   across WSL's file share (WSL's temp folder was not available), which is slow.]`
 - **L1s**: `PdfPane: writing y.pdf whole across WSL's file share -- this can take a while`, on the console and the
-  status message before the slow write. Written, not promised to paint (a save's pre cannot return to the UI): VERIFY.
+  status message before the slow write. Written, not promised to paint (a save's pre cannot return to the UI).
+  **It does not paint** (the dev rig, 2026-12-11, b865a04 = master f14d141's code, 4215, 3/3; a repaired 200 MiB file,
+  the slow write planted): it is printed and set 0.53-0.59 s into the pre, but the screen gets no new picture during
+  the 16.3-18.7 s hold -- the bar keeps the page line until L1 paints; only the console has L1s. Shipped as is (VERIFY's
+  box: either is); whether the still screen bothers him is his optional eye (VERIFY §29).
 - **L2** (his Q2), ctrl+s on the repaired PDF and every refused Save As of it (L3, L4):
   `PdfPane: your 1 mark is not in x.pdf yet -- mutool refused to write it; Save As writes it into a new file`; mutool's
   sentence on the console as before.
@@ -1007,7 +1012,21 @@ No other run's timeout changes. Not declared; a row pins it (99218).
 - **X-ROUTE-SUFFIX (B10):** a refused PdfPane save stops a window close or Exit there, and no line says the other
   unsaved tabs were not asked -- Sublime's own behaviour for a read-only text file (V311-1's native control).
 
-**The hold** is X-BIG-SAVE-HOLD's (its sentence, below in *A closed tab lets go*).
+**The hold** is X-BIG-SAVE-HOLD's (its sentence and the dev rig's numbers of 2026-12-11, below in *A closed tab lets
+go*).
+
+**Measured on the dev rig (2026-12-11, b865a04 = master f14d141's code, 4215; VERIFY §29's *The hold, measured* and
+*L1s paints?*, *Answered*;** `~/.claude-scratch/pdfpane/vfy3/answers.md`). 15 Save As runs of a repaired PDF with one
+mark (384 MiB, 10,010 pages, 200 MiB with the slow write), the API's Save As without the dialog:
+- Every y.pdf opens unrepaired in 1.23.10 with the mark on p. 1, every x.pdf is unchanged (still repaired, 0
+  highlights), no `pdfpane-saveas-*` left in TEMP.
+- The writer: on a C: tab the tab's own Windows mutool.exe 1.28.5; on a `\\wsl.localhost` tab (its tool WSL mutool
+  1.23.10) the Windows mutool.exe 1.28.5 every time, in place in TEMP (R-SAVEAS-SWITCH), the post then copying the
+  whole file onto the 9p target.
+- L1 ends *and x.pdf is unchanged* on the C: tabs (6/6) and *and x.pdf was not written* on the WSL tabs (9/9, the
+  slow write's included): a `\\wsl.localhost` target's identity was never "different" (S5's case). Whether that
+  sentence suits a plain Save As to a new name is his eye (VERIFY §29).
+- L1s does not paint (above).
 
 **Rows** (`savenet_probe.py`, real mutool 1.23.10, and 1.28.5 where PDFPANE_MUTOOL_WIN is set):
 - **S1** = rows 9901 (verify-nines, Q1's clause) and 9902 (unite, none), in place and W1-forced (the slow write: this
@@ -1949,11 +1968,22 @@ import is checked by running its head (843a078: `No module named 'renderer'`).
   INFERRED from linear scaling: about 265-330 MiB with WSL mutool 1.23.10, about 420-500 MiB with Windows
   mutool.exe 1.28.5. A background save is on the 2.0 list. Evidence: `~/.claude-scratch/pdfpane/bigsave/findings.md`,
   `perf2fix/rigcheck.md`; the README's *A save that takes too long* says it in one sentence. A Save As of a repaired
-  file writes it whole (2026-12-08, *Save As of a repaired PDF writes a whole new file*): on the Windows mutool the
-  pre passes 2 s near 384 MiB (images), ~10,000 pages (object-heavy merges) or ~100 MiB encrypted; a WSL tool with no
+  file writes it whole (2026-12-08, *Save As of a repaired PDF writes a whole new file*): the design expected the
+  pre on the Windows mutool to pass 2 s near 384 MiB (images), ~10,000 pages (object-heavy merges) or ~100 MiB
+  encrypted (measured below: 384 MiB passes, 10,010 pages does not; encrypted unmeasured); a WSL tool with no
   Windows mutool takes about W1's time through WSL's temp folder, and where that folder is unavailable it writes
-  across 9p: 3 s at 20 MiB, 40 s at 200 MiB (his "do the slow write", 2026-12-08) -- under a timeout of 120 s + 0.5 s
-  per MiB, so it is never stopped on a healthy run.
+  across 9p (his "do the slow write", 2026-12-08): 3 s at 20 MiB, and a 16-19 s hold at 200 MiB (measured below; the
+  "40 s" this line said before was not met) -- under a timeout of 120 s + 0.5 s per MiB, so it is never stopped on a
+  healthy run.
+  **Measured 2026-12-11** (the dev rig, 4215, b865a04 = master f14d141's code; a Save As of a repaired file with one
+  mark, 3 runs each; VERIFY §29, *Answered*; `~/.claude-scratch/pdfpane/vfy3/answers.md`): the pre, Sublime's write
+  and the post are ONE UI hold. 384 MiB on a C: tab (the Windows mutool.exe 1.28.5) holds 2.7-2.8 s (2.66-2.80; pre
+  1.67-2.04 s, post 0.65-1.03 s); on a `\\wsl.localhost` tab (the copy written by the Windows mutool.exe in TEMP, the
+  tool map's Save As switch) 4.9-5.3 s (4.91-5.29), of which ~2.5 s (2.41-2.59) is the post copying the whole file
+  onto the 9p target. 10,010 pages holds 1.3-1.9 s (C: 1.28-1.45, WSL 1.61-1.85: under 2 s, the closest by 0.15 s). The
+  slow write (no Windows mutool, no WSL scratch; planted) holds 16-19 s at 200 MiB (16.29-18.65; the WSL mutool's
+  write across 9p 14.3-16.4 s of it), and its L1s line does not paint during the hold (*Save As of a repaired PDF*,
+  L1s).
 - The rest of the host's private bytes after a close (~+34-40 MB over its baseline with 0.6-7 MB traced, perf2) is
   the allocator keeping freed memory, not a leak; nothing of PdfPane's to fix there.
 
