@@ -8847,14 +8847,14 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     (a)): ctrl+f, ctrl+i and ctrl+shift+i (super+ on macOS) pass `from_key`, as F3's do, and
     `PdfPaneFindCommand.is_enabled(from_key=True)` is True on a PdfPane tab or a clone of one (`tab_of`'s
     `pdf_pane_path`), so `run` -> `loaded()` -> `say_not_ready` says why; with a loaded document nothing changes; the
-    palette (no `from_key`) keeps its greying, and an ordinary file's ctrl+f stays Sublime's (the binding's context
+    palette (no `from_key`) keeps its disabled state -- which the palette shows by HIDING the row, never greying it (dev rig, 4215 + 4213, 2026-12-11, palette-vis) -- and an ordinary file's ctrl+f stays Sublime's (the binding's context
     `setting.pdf_pane_view`, and `is_enabled` answers False there even with the key's args). Why: RIG-2 (a), the
     designer's dev-rig run of 2026-11-17, found that on a locked tab PdfPane's binding's context matches, its command is
     disabled, and the key does NOTHING (swallowed) -- not Sublime's find panel, as this design had inferred -- so it
     was built unconditionally. A clone of a tab still loading was disabled the same way (`viewer_of` answers no Viewer
     for a clone before the layout). Rows: matches_probe L7 (b)-(e) ((e): the three loads after a failure line, the real
     `attach`, tab and clone); findui_probe's L-1 rows (the shipped Linux and macOS find keys' bindings and args, tab and
-    clone, a locked tab and one loading again; the palette's greying; an ordinary file) and F1 rows; test_wiring's
+    clone, a locked tab and one loading again; the palette's disabled row (hidden, not greyed); an ordinary file) and F1 rows; test_wiring's
     `TestTheFindKeyOnATabWithNoDocument` (every OS keymap passes `from_key`; run, is_enabled and is_visible take it).
   - **Batch 1 measured on the dev rig after it landed (2026-11-18; the find-all rig README, *Batch 1 build (7821baf)*,
     *Batch 1 build2b (0278fbb)*, *RIG-5 on master (f953f67)*):** RIG-2 (b) and RIG-5 hold as VERIFY's Answered rows say;
@@ -11512,7 +11512,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
    `is_enabled` answers True for a key. Its old answer — False while nothing is searched
    — is a gate Sublime consults, and it handed f3 to Sublime's own `find_next` over the
    page numbers; `run()`'s "nothing searched yet, open find" branch was unreachable from
-   the key. The palette rows pass no `from_key` and keep their greying. Three more wiring
+   the key. The palette rows pass no `from_key` and keep their disabled state (the palette hides a disabled row rather than greying it: dev rig, 2026-12-11). Three more wiring
    tests, all revert-checked: the pair on every OS, `run` and `is_enabled` accepting
    every argument the keys pass, and a key enabled with nothing searched.
 
