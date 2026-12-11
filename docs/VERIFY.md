@@ -20,25 +20,28 @@ The §8 sitting made it five rounds: four notes of yours, and the round they
 started found six more in the find wiring — with 361 green checks standing
 over them.
 
-Nothing here can be answered headlessly. **900 tests and 23 probes cannot
-open a window.** A rig that opens one exists since 2026-09-23
-(`../PdfPane-Rig`): it drives a portable build 4213 and answered ten of §8d's fourteen
-measurements, two of them in half. What it can *never* answer — a panel button or toggle, In
-Selection in any form, anything whose evidence is a transient status line,
-anything needing your eye, anything about your keymap or your packages — is
-written down in `docs/PLAN.md`, and what is left in this file is in one of
-those classes or waiting for a sitting.
+Nothing here can be answered headlessly: **the suite and the probes cannot
+open a window.** The dev rig (`../PdfPane-DevRig`) can: it drives its own
+Sublime copies (4213 and 4215) on this machine, presses real keys, clicks
+and panel buttons, reads the status bar from its frames, and records the
+screen. What it can *not* answer is yours: a judgement by your eye (it
+records the frames, you look at them), your own keyboard, hardware, settings,
+packages and files, a decision, and what the rig must never do — open a
+browser (print opens one), a file or print dialog, change your Windows
+settings, put another program in front, or run on another platform.
 
-**Boxes marked [rig] are the rig's, not yours** (classed 2026-09-29): 27 are
-left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
-2026-10-14) on its clean profile once its next build step (stage 1b) is in.
-Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
-tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 11 are
-open, and Copy ▸ Image's jobs ran on it.
-Skip them in a sitting; a run that settles one moves it to
-*Answered* like any tick. Section 2 is gone from this list: it was a design
-decision, not a check, and is in `docs/PLAN.md`, item 3.
+**182 boxes are open. The 113 marked [dev rig] are the dev rig's, not yours.** The
+old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
+its boxes, and every box of yours whose measurable half a run can answer,
+went to the dev rig on 2026-12-11. Where a box has a
+visual half, the rig's part is a `[dev rig]` box and your part is a short
+eye box beside it naming the frames to look at once the rig has run. Skip
+the `[dev rig]` boxes in a sitting; a run that settles one moves it to
+*Answered* like any tick. **Yours: 69 boxes** — 28 for your eye (or feel),
+10 for your hands or your own setup, 8 decisions, 4 on another platform
+(marked *(macOS)* or *(Linux)*) and 19 the rig cannot do (each says why).
+Section 2 is gone from this list: it was a design decision, not a check,
+and is in `docs/PLAN.md`, item 3.
 
 **Where the project is.** M0–M4b, M7 and M8 are done, and so is every one
 of the five items in §08 of the UX review of 2026-08-28 — its whole ordered
@@ -69,23 +72,27 @@ name. That was the shipped default's one untested configuration, and it had
 been disabling the annotation write, the mark undo and the listener-level
 save refusal. Two consequences reach ordinary reading:
 
-- [ ] **A buffer repair lands on page one.** `restore_anchor`'s anchor is
-      single-use (`viewer.py:3631`) and is consumed before the repair runs,
-      so a tab that repairs itself jumps to the top of the document. Always
-      true, nearly unreachable while tabs were unnamed, universal now.
-      Does it bite in ordinary reading, and how often?
-- [ ] [rig] **`${file}` is the PDF.** Run a build system with a PdfPane tab
+- [ ] [dev rig] **A buffer repair keeps its page.** This box once said a tab
+      that repairs itself jumps to page one, because `restore_anchor`'s anchor
+      was consumed before the repair. That is no longer the code:
+      `Viewer._rewrite_buffer` holds every place's last anchor before it
+      rebuilds (`core/viewer.py`, its comment names that bug). Far down a
+      long document, make the tab repair itself (Edit ▸ Undo from the menu
+      with a search up; the same from a Split View clone) and read the page
+      before and after. **Working:** the same page and position, no jump to
+      the top. **Log:** one *"… is not one line per page any more --
+      rebuilding it"* line.
+- [ ] [dev rig] **`${file}` is the PDF.** Run a build system with a PdfPane tab
       focused. Nothing guards this and nothing in the docs had discussed it.
 
 ## 3. Reading, navigation and the odd cases
 
-- [ ] [rig] Delete `places.json` from the cache directory while a tab is open.
-- [ ] [rig] A document over the save-rescue limit says so instead of pretending.
-- [ ] [rig] Copy the single-key bindings out of `Example.sublime-keymap` (it
+- [ ] [dev rig] Delete `places.json` from the cache directory while a tab is open.
+- [ ] [dev rig] Copy the single-key bindings out of `Example.sublime-keymap` (it
       follows `less`: `/`, `n`, `shift+n`, `j`, `k`, `g`, `o`, `r`, `i`, `+`,
       `-`) and check they stay confined to
       PDF tabs.
-- [ ] [rig] **Escape clears the highlights again** (restored 2026-09-12; lost in
+- [ ] [dev rig] **Escape clears the highlights again** (restored 2026-09-12; lost in
       0182fa3). Search, then click into the page's margin so the focus is in
       the PDF tab, and press escape: the highlights go. With nothing
       highlighted, escape in a PdfPane tab does whatever it did before —
@@ -101,14 +108,13 @@ save refusal. Two consequences reach ordinary reading:
       press ctrl+g and type 150. **Working:** the number shows selected when
       the panel opens, the field reads 150, and enter lands on page 150.
       **Log:** none.
-- [ ] **Find's prompt, where you meet it.** The prompt is the fallback when
-      Sublime's own find panel is not usable, so the rig forced it. If you
-      ever see it: **Working:** ctrl+f shows the old query selected and typing
-      replaces it; alt+r keeps what stands there. **Log:** none.
-- [ ] **Does right-click-to-focus become reflex?** Live with it a few days.
-      A left click reaches us only through an anchor, so the alternatives
-      are the margin strip (one block to put back) or a wider page gap —
-      and the gap was rejected: *"we want a pdf view, not a gap view"*.
+- [ ] **How do you give a PDF tab the focus, after a few days?** A left press
+      beside the paper focuses the tab (the shipped mousemap's
+      `pdf_pane_press`: no caret, no scroll); a press on a page is the
+      page's own (a link, a note), so on the page the focus comes with a
+      right click. Live with it a few days and tell me whether that has
+      become reflex or still trips you. A wider page gap to click into was
+      rejected: *"we want a pdf view, not a gap view"*.
 
 ## 6. Copy, after the accent fix — new, 2026-09-23
 
@@ -116,22 +122,21 @@ Copy ▸ Sentence over a real list, and the prose beside it, are answered. The f
 `¨a` note started has never run in an editor: the harness drives it through `_copy_done`
 and the fixture has a page for it, and that is all.
 
-- [ ] [rig] **Copy an accented word off a page with no composed glyphs.**
+- [ ] [dev rig] **Copy an accented word off a page with no composed glyphs.**
       `tests/fixtures/verify.pdf` page 9, *Standalone accents: a page set
       without fontenc* (`ctrl+r` jumps to it), which is set in OT1 on
       purpose. Copy with Word, Sentence, Paragraph and *All text on this
-      page*, and paste each. **Working:** *"Größe"*, *"Füßen"*, *"Gänse"*,
-      *"Über"*, *"naïve"*, *"café"*, *"François"*, *"Señor"*, *"île"* —
+      page*, and read the clipboard after each. **Working:** *"Größe"*,
+      *"Füßen"*, *"Gänse"*, *"Über"*, *"naïve"*, *"café"*, *"François"* —
       never *"Gr¨oße"* — and the status echo says what the clipboard
-      holds. Then **Extract text** over the
-      document: the same page reads composed there too. Two things it must
-      NOT do, both pinned by tests and worth your eye all the same: an accent
-      that composes with nothing stays exactly as it was, and `½`, `²` and
-      `…` are untouched. *"Señor"* and *"île"* rest on an open decision —
-      the two accents OT1 also uses for a literal `^` and `~`
-      (`PLAN.md`, *"Waiting on him"*, 4); if that one flips, those two stop
-      composing and nothing else on the page changes. **Log:** none; the
-      paste is the answer.
+      holds. *"Se˜nor"* and *"ˆıle"* keep their accent standing: the two
+      accents OT1 also uses for a literal `~` and `^` are not composed, your
+      decision of 2026-09-23 (*"drop it and add the follow-up"*; `PLAN.md`,
+      *"Decided too, 2026-09-23: the fifth"*, 4), so `˜user/notes` survives.
+      Then **Extract text** over the document: the same page reads the same
+      there. Two things it must NOT do, both pinned by tests: an accent that
+      composes with nothing stays exactly as it was, and `½`, `²` and `…`
+      are untouched. **Log:** none; the clipboard is the answer.
 
 ## 8. Sublime's find panel over a PDF, and what came with it — new, 2026-09-13
 
@@ -149,8 +154,8 @@ first time it runs inside PdfPane.
 **Your sitting, and what is left of it.** §8b and §8c are worked through but
 for the boxes still open in them; every tick and every note of yours is in
 `docs/PLAN.md`, *"§8 in the editor, and the round it started"*. Four of your
-notes were defects, all four are fixed, and three of them need one press each
-from you — those are the §8c boxes. **A condition your sitting carries:** the
+notes were defects, all four are fixed, and three of them needed one press
+each — the §8c boxes, the dev rig's now (ctrl+h's is answered). **A condition your sitting carries:** the
 fallback line you pasted reads *build 4200*, and PdfPane builds that string
 from `sublime.version()` as it prints it (`findui.fall_back`), so those notes
 are 4200's behaviour, while every number the rig took is 4213's. Where the two
@@ -188,36 +193,33 @@ answers it; *none* means your eye is the answer.
 has none — your correction of the sitting: `slides.pdf` HAS one (four
 entries, *"Folie 1: Techniques"* and its three siblings).
 
+- [ ] [dev rig] **`"auto"`, the settings half** (`"color_scheme": "auto"` in
+      the rig's Preferences, no OS switch). **Working:** the tab's own
+      settings read `"auto"`, with `light_color_scheme` and
+      `dark_color_scheme` naming two files in `Packages/User/PdfPane/`, and
+      the tab wears the one Auto shows for the OS's appearance now.
 - [ ] **`"auto"` with an OS switch** (`"color_scheme": "auto"` in your
-      Preferences). **Working:** the tab follows the OS like any other tab;
-      in the scheme appearance the paper follows once the tab is next
-      activated. **Log:** the tab's own settings read `"auto"`, with
-      `light_color_scheme` and `dark_color_scheme` naming two files in
-      `Packages/User/PdfPane/`.
-- [ ] [rig] **The panel switcher** lists no `pdfpane_scheme` panel: the scheme is
+      Preferences; the rig cannot: it would switch your Windows' appearance).
+      Switch Windows between light and dark. **Working:** the tab follows the
+      OS like any other tab; in the scheme appearance the paper follows once
+      the tab is next activated. **Log:** none.
+- [ ] [dev rig] **The panel switcher** lists no `pdfpane_scheme` panel: the scheme is
       read through output panels created unlisted and never shown. **Log:**
       none.
 
 ### 8c. The find panel over one PDF tab
 
 Worked through in the §8 sitting. What is left is what the three panel fixes of
-2026-09-23 need from you — the fourth, the accents, is section 6 — plus the
-doors that round opened. A long document at fit-width, the panel opened with
-ctrl+f.
+2026-09-23 needed — the fourth, the accents, is section 6 — plus the doors that
+round opened; most of it is the dev rig's now. A long document at fit-width, the
+panel opened with ctrl+f.
 
-- [ ] [rig] **ctrl+h** in a PDF tab — your note was *"nothing in status bar"*.
-      Sublime's own *"N characters selected"* took the line as soon as the
-      decoys were parked, so it is on the tab's own keyed status now.
-      **Working:** the find panel opens, not the replace panel, and the bar
-      says *"PdfPane: this is a reader; nothing to replace"* — still there to
-      read after the park, for some six seconds. **Log:** the status bar, and
-      `window.active_view().get_status("pdfpane_find")` in the console.
-- [ ] [rig] **ctrl+h while a held line is up** (new, 2026-09-23). With *"reading
+- [ ] [dev rig] **ctrl+h while a held line is up** (new, 2026-09-23). With *"reading
       the text…"*, *"looking up the source…"* or a warning still on the bar,
       press ctrl+h. **Working:** both lines are readable and the held one is
       not wiped — they are two keys, `pdfpane_sync` and `pdfpane_find`.
       **Log:** the bar, and both `get_status` values.
-- [ ] [rig] **left and right scroll the page** (new, 2026-09-23, and the reason
+- [ ] [dev rig] **left and right scroll the page** (new, 2026-09-23, and the reason
       your *"jumps"* cannot happen from a bare key any more). In a PDF tab
       press `left` and `right`: the page moves sideways, 0.15 of a window
       per press. Zoom past fit-width first so there is something to scroll;
@@ -225,14 +227,13 @@ ctrl+f.
       nothing more, which is what it should do. **Working:** the view moves
       across and never down, the last press stops at the edge instead of
       running past it, and nothing is printed or said. **Log:** none.
-- [ ] [rig] **`ctrl+home` and `ctrl+end` straight after a wheel** — the half of
-      *"a caret key after a stray click"* the rig has not run (the rest is answered,
+- [ ] [dev rig] **`ctrl+home` and `ctrl+end` straight after a wheel** — the half of
+      *"a caret key after a stray click"* no rig has run (the rest is answered,
       2026-10-10). Scroll with the wheel and press one of them at once, inside a tenth of
       a second. **Working:** the view stays exactly where you wheeled; this is the same
-      question as `shift+right`'s for `move_to`. The rig needs both chords on its list
-      first. **Log:** the same `pre …: … the reader is at (x, y)` line as
+      question as `shift+right`'s for `move_to`. **Log:** the same `pre …: … the reader is at (x, y)` line as
       `shift+right`'s, then a `stray` landing, and no `act`.
-- [ ] [rig] **alt+f3 from incremental find's inputs and from Find in Files'**
+- [ ] [dev rig] **alt+f3 from incremental find's inputs and from Find in Files'**
       (new, 2026-09-23). Incremental find: ctrl+i with the focus already in
       the find field. **Find in Files is easier now:**
       open it over a code tab and click back into the PDF tab — it stays up
@@ -245,7 +246,7 @@ ctrl+f.
       panel's own two inputs: on 4213 no route reaches those inputs over a PDF tab
       with a Viewer that is its window's target, save the exceptions PLAN names
       (X-REPLACE-INPUTS, rewritten 2026-11-30).
-- [ ] [rig] **Find in Files is never taken away** (new, 2026-09-23, your rule:
+- [ ] [dev rig] **Find in Files is never taken away** (new, 2026-09-23, your rule:
       *"find in files is not tab-only, so it should not be replaced"*). Open
       Find in Files from a PDF tab, type something into *Where*, click a code
       tab, then click the PDF tab back. **Working:** the panel is still up
@@ -253,12 +254,13 @@ ctrl+f.
       incremental find do the opposite on purpose: they are swapped for the
       find panel, with a line saying so. **Log:** nothing at all — no
       `was up when this tab became the target: swapped for find`.
-- [ ] **ctrl+i in the find field: what came back?** Your note was *"inside
+- [ ] [dev rig] **ctrl+i in the find field: what came back?** Your note was *"inside
       the find panel it opens the original again"*, and which "the original"
       was decides whether anything has to change: Sublime's find panel with
       your query, or PdfPane's own prompt? **Log:** `window.active_panel()`
       right after it, and the diagnostics.
-- [ ] **One landing per keystroke, in YOUR editor** (new, 2026-09-23). One
+- [ ] **One landing per keystroke, in YOUR editor** (new, 2026-09-23; your
+      packages and find history, which the rig's clean copies do not have). One
       letter typed into the find field is written into FOUR of Sublime's
       widgets, and PdfPane heard two of them until `is_find_widget` was
       narrowed — `findui.typed` ran twice per letter, 1.8 ms apart, and on
@@ -278,54 +280,48 @@ ctrl+f.
 
 None of these has a right look; each is a question about Sublime that
 decides whether a fallback signal can fire, or fires when it should not.
-**Ten of the fourteen were answered on 2026-09-23** — two of them in half — by a rig
-that drives a real build 4213 (`../PdfPane-Rig`, `ANSWERS.md`); those rows are in
-*Answered*, and
-`docs/PLAN.md` records what that rig can never answer. What is left here is
-what only a sitting can reach.
+**Ten of the fourteen were answered on 2026-09-23** — two of them in half — by the
+old rig on a real build 4213 (`../PdfPane-Rig`, `ANSWERS.md`, retired since); those
+rows are in *Answered*, and so is In Selection with Find Prev (the dev rig,
+2026-11-14). What is left here is the dev rig's where a run can reach it, and yours
+where only your own setup can.
 
-- [ ] [panel] **In Selection and Find Prev.** Turn In Selection on and press Find
-      Prev. **Log:** the `landing …` line should end in `anomaly=True`; `:
-      prev --` with `anomaly=False` means the closed-panel reading took it.
-      **Only you can do this:** In Selection's state is readable by nobody,
-      not by PdfPane (its button dispatches nothing) and not by the rig, so a
-      run cannot even show that the option went on rather than off. The rig's
-      attempt produced no landing at all, which is equally consistent with
-      "nothing to search inside" and with "a find applied without reporting".
-- [ ] [panel] **When a set of ours is lost, what does Sublime show?** Only if you
-      ever see the view jump back to the page holding the `…` after a Find:
+- [ ] [panel] **When a set of ours is lost, what does Sublime show?** A watch item
+      for your reading, not a run: only if you ever see the view jump back to the page holding the `…` after a Find:
       is it Sublime's own landing again, or the selection where PdfPane
       parked it since (which moves to the page of the match)? PdfPane counts
       both as Sublime undoing it. **Log:** the diagnostics, right after.
-- [ ] [panel] [rig] **Does `on_modified` fire once per change — for the changes that are
+- [ ] [dev rig] [panel] **Does `on_modified` fire once per change — for the changes that are
       not a typed letter?** A typed letter is answered (four widgets, one
       `findui.typed` since 2026-09-23). Left: a select-all then one typed
       letter, a paste, ctrl+z in the field, an IME commit if you use one, and
       the history arrows ↑/↓. **Log:** for each, how many `buffer modified
       in` lines it made, and whether a history recall shows a `landing …`
       line.
-- [ ] [panel] [rig] **A keystroke between the field activating and the next tick.** Open
+- [ ] [dev rig] [panel] **A keystroke between the field activating and the next tick.** Open
       Find ▸ Find… from the menu and type at once, as fast as you can.
       **Working:** the query comes out as typed. PdfPane shows the panel
       again a tick after the field activates, which selects the field's
       text; a keystroke landing before that would be overwritten. **Log:**
       none.
-- [ ] [panel] [rig] **Find and a sideways scroll at once.** The platform half and the
+- [ ] [dev rig] [panel] **Find and a sideways scroll at once** (needs a new rig verb). The platform half and the
       zoomed half are answered: the furthest x is `layout_extent − viewport_extent + 17`,
       and PdfPane puts x back after Sublime's find (2026-10-10). Left: press Find and
       scroll sideways at once. The tab must stay on Sublime's panel, since a view left at
       the x Sublime's find scrolled to counts as its undoing, and your own sideways scroll
       as nothing. PdfPane's restore runs 2 to 19 ms after the menu's commit, and no rig
-      verb can put a wheel inside that window yet. **Log:** no `fallback to the prompt`
+      verb can put a sideways wheel inside that window yet: the rig needs one first.
+      **Log:** no `fallback to the prompt`
       line.
-- [ ] [panel] **Does typing in a reversed find panel search backward?** Only if you
-      have a binding with `"reverse": true` for the find panel: type a word
-      into it over a PDF. PdfPane arms no typed signal for such a panel.
+- [ ] [dev rig] [panel] **Does typing in a reversed find panel search backward?** With
+      a binding `"reverse": true` for the find panel in the job's keymap, open it
+      over a PDF and type a word. PdfPane arms no typed signal for such a panel.
       **Log:** the `landing …` lines.
 
 ### 8e. Two PDF tabs
 
-- [ ] [panel] **Two PDF tabs, the panel open.** Search in one, then click into the
+- [ ] [dev rig] [panel] **Two PDF tabs, the panel open** (the rig needs the case
+      toggle's point first). Search in one, then click into the
       other and press a toggle (case, say). **Working:** the second tab is
       searched again with it, not stepped; the focus stays in the tab, so
       space scrolls and the query in the field stays; back in the first, F3
@@ -334,10 +330,10 @@ what only a sitting can reach.
       that is unmeasured: a step instead of a new search means it does not.
       **Log:** `activated: … -> target is this tab`, then `landing …:
       research` for the toggle, not `next`.
-- [ ] [panel] [rig] **Two PDFs side by side**, the panel open. **Working:** every click
+- [ ] [dev rig] [panel] **Two PDFs side by side**, the panel open. **Working:** every click
       between them leaves the focus in the tab clicked, never in the find
       field. **Log:** none.
-- [ ] [panel] [rig] **Does the tab switch's own show_panel reach the command hooks?**
+- [ ] [dev rig] [panel] **Does the tab switch's own show_panel reach the command hooks?**
       With the panel open, click into the other PDF tab, then send the
       diagnostics. PdfPane's own `show_panel` does reach them — every ctrl+f
       over a PDF tab logs `on_post_window_command saw show_panel` (the rig,
@@ -345,7 +341,7 @@ what only a sitting can reach.
       seen. **Log:** is there an `on_window_command saw show_panel` line right
       after the tab switch? PdfPane no longer depends on it, but a "no"
       means the diagnostics miss those.
-- [ ] [panel] **A tab closed in front of others.** With the panel open and three
+- [ ] [dev rig] [panel] **A tab closed in front of others.** With the panel open and three
       PDF tabs, close the one in front so Sublime moves to another.
       **Working:** the panel ends on the tab in front, once, the focus in
       it, with no flicker of the find field. (Its restart half is in 8i.)
@@ -354,14 +350,20 @@ what only a sitting can reach.
 
 ### 8f. A second window
 
-The `[rig]` box that opened this section is answered (box 25, landed 2026-10-15): see
-*Answered*. The lines below are for your eye.
+The box that opened this section is answered (box 25, landed 2026-10-15): see
+*Answered*. The dev rig ran the lines below on box 25's build too (afcf5b6, 4213,
+2026-10-15, `~/.claude-scratch/pdfpane/box25/devrig-check/`), but its reads predate
+the page appearance, so each line is the dev rig's again, on HEAD, recorded: it
+reads each view's `color_scheme`, the files in `Packages/User/PdfPane/` and every
+`PdfPane:` line. What reads cannot see — the pages' paper and the redraws — is your
+eye on its clips, the last box of this section. (One line, the project file edited
+outside Sublime, was a record and is in *Answered*.)
 
 "Redraw" in the lines below means the pages visibly repaint; it shows only with
 the page appearance "scheme", "readable" or "invert" (a global setting since hue rev3; the dev rig
 needs `page_appearance` in its job settings to set it), so every line starts there.
 
-- [ ] **The picker over a project window.** *Do:* a window whose project names a
+- [ ] [dev rig] **The picker over a project window.** *Do:* a window whose project names a
       colour scheme; the page appearance **scheme, readable or invert** and a code tab visible in two
       groups. *UI: Select Color Scheme*, Down five entries about half a second apart,
       then Esc. Again, ending with Enter. **Working:** the code tab previews each
@@ -372,7 +374,7 @@ needs `page_appearance` in its job settings to set it), so every line starts the
       `PdfPane:` line, and no new file in `Packages/User/PdfPane/`. A line "a colour
       scheme above this tab's own wins" means PdfPane stopped putting the project's
       back: report it.
-- [ ] **Esc after a rest, no project.** *Do:* a window without a project, Preferences
+- [ ] [dev rig] **Esc after a rest, no project.** *Do:* a window without a project, Preferences
       on Mariana, the page appearance scheme, readable or invert, and a code tab visible in a second
       group; a second window with a PDF tab visible. *UI: Select Color Scheme*, Down to
       Breakers, **rest at least two seconds on it**, then Esc. **Working:** about a
@@ -386,7 +388,7 @@ needs `page_appearance` in its job settings to set it), so every line starts the
       tab stays on that entry (Sublime's picker, not PdfPane); the PDF tab is back for
       a moment, then takes the entry a second later. **Log:** none. Report any colour
       that is neither Mariana nor the entry.
-- [ ] **Enter, in both layouts.** *Do:* no project, Preferences on Mariana (dark), the
+- [ ] [dev rig] **Enter, in both layouts.** *Do:* no project, Preferences on Mariana (dark), the
       page appearance scheme, readable or invert. Layout (i): the PDF tab on the left, a code tab
       focused on the right. Layout (ii): the PDF tab alone in its group, focused. In
       each layout:
@@ -406,17 +408,14 @@ needs `page_appearance` in its job settings to set it), so every line starts the
       appearance while the pages keep Breakers' paper; then Breakers. In layout (ii)
       closing the palette re-activates the PDF tab (measured on 4213 by the dev rig,
       2026-10-15): the colours blink back to the old ones for about a tenth of a second
-      (100–147 ms), then Breakers, with no redraw. **Report** whether you see that blink. If
+      (100–147 ms), then Breakers, with no redraw (whether you see that blink is the eye box
+      below). If
       you press Esc inside Auto's Light or Dark list, Sublime may leave Preferences on a
       scheme you never confirmed, and the PDF tab follows it: that is Sublime's picker,
       not PdfPane.
       **Log:** none. Report a second redraw, or in (b) the dark paper at any point after
       Enter.
-- [ ] **A project file edited outside Sublime** (a record, not a pass). *Do:* change the
-      `.sublime-project`'s `color_scheme` in another editor while a PDF tab is visible.
-      **Record:** does the code tab follow; does the PDF tab follow at once, after you
-      click it, or not at all? **Log:** none expected; copy any `PdfPane:` line.
-- [ ] **The first rest on a scheme never used here.** *Do:* a fresh profile (or one
+- [ ] [dev rig] **The first rest on a scheme never used here.** *Do:* a fresh profile (or one
       whose `Packages/User/PdfPane/` you emptied), no project, the page appearance scheme or
       invert. *UI: Select Color Scheme*, Down to an entry you have never picked, rest
       three seconds, then Esc. **Working:** about a quarter of a second after you reach it
@@ -427,7 +426,7 @@ needs `page_appearance` in its job settings to set it), so every line starts the
       and it can be longer. If you move on before it, the
       pages keep their paper. **Log:** none. Report a paper that is neither the
       original's nor the entry's.
-- [ ] **Esc after a rest, `"auto"` reader, the PDF tab focused.** *Do:* Preferences on
+- [ ] [dev rig] **Esc after a rest, `"auto"` reader, the PDF tab focused.** *Do:* Preferences on
       Auto, your OS appearance DARK (Breakers is Auto's light scheme, so on a light
       appearance nothing changes), no project, the PDF tab alone in its group and
       focused, in the scheme, readable or invert appearance.
@@ -436,20 +435,31 @@ needs `page_appearance` in its job settings to set it), so every line starts the
       about a second, then take the paper of the scheme Auto shows for your OS
       appearance, with one redraw (a named cost: v3.5 put it back at once). **Log:**
       none. Report a second redraw, or Breakers' paper lasting well over a second.
-- [ ] **A PDF tab dragged to another window, and out into a new one.** *Do:* a window
-      whose project names a colour scheme, and a second window without one; drag the
-      PDF tab from the second window into the first, then drag it out of its window onto
-      the desktop. **Working:** each time the tab arrives in its old window's colours
-      and changes to its new window's (the project's, then Preferences') a moment
-      later, without a click; nothing has measured how long that moment is (M8), so
-      record it. **Log:** none expected; copy any `PdfPane:` line.
+- [ ] [dev rig] **A PDF tab dragged to another window, and out into a new one** (the
+      rig needs a drag between windows first, with RQ-W's second-window allowance).
+      *Do:* a window whose project names a colour scheme, and a second window without
+      one; drag the PDF tab from the second window into the first, then drag it out of
+      its window onto the desktop. **Working:** each time the tab arrives in its old
+      window's colours and changes to its new window's (the project's, then
+      Preferences') a moment later, without a click; nothing has measured how long that
+      moment is (M8), so record it. **Log:** none expected; copy any `PdfPane:` line.
+- [ ] **Your eye, on 8f's clips** (once the dev rig has run the lines above on HEAD):
+      in each line's `record.mkv`, from the first Down to two seconds after the last
+      key — the picker over a project window (no flash of a hovered scheme on the PDF
+      tab, no caret, no redraw), Esc after a rest (one redraw to Breakers' paper, one
+      back), Enter in both layouts ((a) no drop back and no redraw at Enter; (b) one
+      redraw to Monokai, never the dark paper again; (c) in layout (ii) the ~0.1 s blink
+      back to the old colours, and whether you see it), the first rest on a new scheme
+      (one redraw, ~0.25 s later than for a known one) and Esc with an `"auto"` reader
+      (one redraw, Breakers' paper not much over a second). **Tell me** any second
+      redraw, or a paper that is neither the original's nor the entry's.
 
 ### 8g. The fallback to the prompt, forced
 
 A tab sent to PdfPane's find prompt stays there until it is reopened,
 Sublime restarts, or *PdfPane: Try the native find panel again* is run.
 
-- [ ] [panel] [rig] **The fallback.** No real one has ever been seen, so start it
+- [ ] [dev rig] [panel] **The fallback.** No real one has ever been seen, so start it
       by hand. The console would close the panel, so the call waits five
       seconds: with a search up in the PDF tab, run
       `import PdfPane.findui as F; v = window.active_view(); sublime.set_timeout(lambda: F.fall_back(v, "a test"), 5000)`
@@ -463,13 +473,13 @@ Sublime restarts, or *PdfPane: Try the native find panel again* is run.
       F3 walks the search that was up, and alt+f3 walks the prompt's search
       from the first page. **Log:** the console prints the
       same sentence, *"The evidence: a test"*, and the trace before it.
-- [ ] [rig] **The self-check names it.** Run *PdfPane: Self-check* now.
+- [ ] [dev rig] **The self-check names it.** Run *PdfPane: Self-check* now.
       **Working:** its first section has a line starting `find UI` and
       ending `Sublime's find panel`, then one with `uses PdfPane's find
       prompt:` and the reason, then `its evidence: a test` under it. The
       pasteable line at the top carries `find=panel,1-on-prompt`.
       **Log:** the self-check tab.
-- [ ] [rig] **And back.** *PdfPane: Try the native find panel again*. **Working:**
+- [ ] [dev rig] **And back.** *PdfPane: Try the native find panel again*. **Working:**
       the panel comes back on the next ctrl+f; in a tab that never fell back
       the entry is greyed; a new self-check's `find UI` line ends
       `Sublime's find panel`, with nothing under it. **Log:** the status bar says *"PdfPane:
@@ -477,11 +487,12 @@ Sublime restarts, or *PdfPane: Try the native find panel again* is run.
 
 ### 8h. A vim mode
 
-- [ ] [rig] **Vintage** (your check): take `"Vintage"` out of `ignored_packages`.
-      **Working:** ctrl+f in a PDF tab opens the prompt and says *"PdfPane:
-      Vintage is on, whose n, N and / search the buffer themselves; this
-      tab uses PdfPane's find prompt"*, and *PdfPane: Self-check* reads
-      a `find UI` line with `PdfPane's find prompt, in every PDF tab: Vintage
+- [ ] [dev rig] **Vintage, what is left** (your check; its first half — ctrl+f opens
+      the prompt with the standing reason *"Vintage is on, …"* — is answered on the dev
+      rig, *Answered*): with `"Vintage"` out of `ignored_packages`, the status bar's
+      whole line is *"PdfPane: Vintage is on, whose n, N and / search the buffer
+      themselves; this tab uses PdfPane's find prompt"*, and *PdfPane: Self-check*
+      reads a `find UI` line with `PdfPane's find prompt, in every PDF tab: Vintage
       is on`.
       With Vintage ignored again, ctrl+f in a tab opened after that opens
       Sublime's panel. PdfPane tells them apart by `ignored_packages` and by
@@ -490,7 +501,7 @@ Sublime restarts, or *PdfPane: Try the native find panel again* is run.
       answer. **Log:** the status bar and the self-check.
 - [ ] **Can the vim check be felt?** Switching into a PDF tab asks Sublime
       for every plugin file (`find_resources("*.py")`), once per switch.
-      **Working:** with many packages installed, a switch into a PDF tab
+      **Working:** with your many packages installed, a switch into a PDF tab
       never hesitates. **Log:** none.
 
 ### 8i. A restart, and clones
@@ -499,40 +510,41 @@ Before restarting: search in a PDF tab, keep two other PDF tabs open (8e's
 restart half), and make a clone of the searched one with File ▸ Split View (4213's name;
 build 4200 called it New View into File).
 
-- [ ] **The restart.** **Working:** every tab comes back with its pages, its
+- [ ] [dev rig] **The restart.** **Working:** every tab comes back with its pages, its
       titles and its scheme, no `…` left from the last session, and the
       panel, if open, ends on the tab in front once, the focus in it, with
       no flicker of the find field. **Log:** no *"Unable to find"*, and no
       console line but PdfPane's usual ones.
-- [ ] [panel] **Two views of one PDF**, now that both are PdfPane tabs. Search in
+- [ ] [dev rig] [panel] **Two views of one PDF**, now that both are PdfPane tabs. Search in
       one. **Working:** the other does not rewrite the buffer; with the
       panel open, click into the other and press a toggle: it searches
       there; close one, and the other keeps working. **Log:** no console
       line *"is not one line per page any more"*.
-- [ ] [rig] **Are folds per view or per buffer?** — a measurement. Clones side by
+- [ ] [dev rig] **Are folds per view or per buffer?** — a measurement. Clones side by
       side, a search up in one. **Working:** the other's page line shows
       nothing: no horizontal scrollbar, no caret that can wander right.
       PdfPane folds the hidden line in every view of the buffer, which
-      covers both answers; tell me which it is all the same. **Log:**
+      covers both answers; which it is is the answer all the same. **Log:**
       click into each clone in turn and run, in the console (one per
       window),
       `v = window.active_view(); print(v.id(), v.folded_regions(), v.buffer().views())`;
       the list of views should hold both clones.
-- [ ] [panel] [rig] **Clicking into the other clone: which event comes first?** — a
+- [ ] [dev rig] [panel] **Clicking into the other clone: which event comes first?** — a
       measurement. With the panel open, click into the other clone, then
       send the diagnostics. **Log:** is the `activated:` line before or
       after the `selection moved in` line for that click?
-- [ ] [rig] **Undo in the other clone.** With a search up in one, Edit ▸ Undo from
+- [ ] [dev rig] **Undo in the other clone.** With a search up in one, Edit ▸ Undo from
       the menu in the other. **Working:** both tabs repair once, with no
       flicker loop. **Log:** the *"… is not one line per page any more --
       rebuilding it"* line, not repeated.
-- [ ] **Clones in two windows** (drag one to a second window), each with
-      its own find panel and query. **Working:** the window that searched
-      last owns the hidden line; in the other, F3, enter or a keystroke in
-      its field takes it back, and only its buttons do nothing until then.
-      Tell me whether that ever matters to you. **Log:** none.
-- [ ] **A clone in a second window: find and Back.** The rig cannot drive this
-      one. Drag a clone to a second window and scroll it far from the tab.
+- [ ] **Clones in two windows: does it matter to you?** (a decision; PLAN, *"Only the
+      owner reads landings"*, records it as unconfirmed). Clones in two windows, each
+      with its own find panel and query: the window that searched last owns the hidden
+      line; in the other, F3, enter or a keystroke in its field takes it back, and only
+      its buttons do nothing until then. Tell me whether that ever matters to you.
+- [ ] [dev rig] **A clone in a second window: find and Back** (with RQ-W's
+      second-window allowance). Move a clone to a second window and scroll it far
+      from the tab.
       There, search with ctrl+f, press enter and F3, then follow a link and
       press alt+left. **Working:** each step moves the view in the second
       window, its status bar names its own page, the tab stays where it was,
@@ -543,98 +555,81 @@ build 4200 called it New View into File).
 PdfPane never deletes a file in `Packages/User/PdfPane/`, and writes each
 one it needs when a session first needs it.
 
-- [ ] [rig] **Deleted with Sublime closed.** Delete the folder, then start Sublime
+- [ ] [dev rig] **Deleted with Sublime closed.** Delete the folder, then start Sublime
       with a PDF tab restored. **Working:** the tab comes back in the
       scheme and the folder is written again. The restored tab points at a
       file PdfPane writes only once the plugin has loaded: tell me whether
       *"Unable to find"* appears first. If it does, or the tab comes back
       without its scheme, README's *"harmless while Sublime is closed"*
       changes. **Log:** the console.
-- [ ] **Deleted while Sublime runs** — a question. Delete the folder, then
+- [ ] [dev rig] **Deleted while Sublime runs** — a question. Delete the folder, then
       open a PDF. PdfPane checks each file once a session, so it does not
-      write it again until the next one. What does the tab look like, and
-      does the console say *"Unable to find"*? **Log:** that console line,
-      if any; the look answers the rest.
-
-### 8k. Only on a Mac
-
-- [ ] **Is Find All Under ctrl+cmd+g?** PdfPane binds that key in a PDF
-      tab, from memory of Sublime's default keymap; if yours says
-      otherwise, that key needs moving. **Log:** none; Preferences ▸ Key
-      Bindings shows Sublime's default keymap, which answers.
+      write it again until the next one. What does the tab draw (a shot: its
+      background against the scheme's), and does the console say *"Unable to
+      find"*? **Log:** that console line, if any; the shot answers the rest.
 
 ## 9. Printing — new, 2026-10-15
 
 *File ▸ Print* in a PDF tab opens the pages in the browser (`docs/PLAN.md`,
 *"Print: the pages, the way Sublime prints"*). The headless half is the
 suite, `print_probe.py` and `tools/print/`'s Chromium checks; the dev rig's
-jobs J1–J8 come next. What is left here needs your eye, your printer or
-your machine.
+jobs J1–J8 passed 3 of 3 (2026-10-16, PLAN). The rig never opens a browser:
+its print boxes run with the browser's launch caught by its recorder, and
+read the prepared pages and the status lines. What the browser, its dialog
+and a real printer show is yours.
 
-- [ ] **File ▸ Print… on `verify.pdf`.** **Looks like:** the range prompt
-      first (70 pages, more than MuPDF's 30) -- Enter; the browser opens at
-      once with *verify (printout)*; the sheets fill in under *Preparing page k of
-      70…*; then the dialog: 70 pages, no margins, 17 and 18 landscape, 19
+- [ ] [dev rig] **File ▸ Print… on `verify.pdf`** (the recorder in the browser's
+      place). **Working:** the range prompt first (70 pages, more than MuPDF's 30) --
+      Enter; the launch caught at once with *verify (printout)*; the sheets fill in
+      under *Preparing page k of 70…*; the prepared pages: 70, 17 and 18 landscape, 19
       A5, and page 69 reading *page 69 could not be drawn*. **Log:**
       `PdfPane: prepared 70 pages for printing in … s`.
-- [ ] **During the 338-page job, click into the `.tex` and type.** **Looks
-      like:** the status keeps counting, and Sublime keeps the keyboard.
-      **Report:** did the browser take the keyboard when the last page
-      landed?
-- [ ] **The range prompt's caption**, on the 338-page document, and *File ▸
+- [ ] [dev rig] **During the 338-page job, click into the `.tex` and type** (the
+      recorder in the browser's place). **Working:** the status keeps counting, and
+      Sublime keeps the keyboard and the typed text.
+- [ ] **During the 338-page job, the real browser** (the rig cannot: a browser).
+      Click into the `.tex` and type while it prepares. **Report:** did the browser
+      take the keyboard when the last page landed?
+- [ ] [dev rig] **The range prompt's caption**, on the 338-page document, and *File ▸
       Cancel Printing* present only during the job.
-- [ ] **The scheme, readable or invert appearance: white paper in the preview.** A search up plus an
-      unsaved highlight: no search colour on the paper, and the highlight
-      prints YELLOW.
-- [ ] **A PDF that does not allow printing** (`tests/fixtures/print/noprint.pdf`).
-      **Looks like:** the browser opens, then *PdfPane could not prepare these
-      pages: this PDF does not allow printing*, no dialog, and the status line
-      says to open it in the external viewer.
-- [ ] **The dialog's defaults:** no date, title or `file:///` header or
-      footer on the sheets.
+- [ ] [dev rig] **The scheme, readable or invert appearance: white paper in the
+      prepared pages.** A search up plus an unsaved highlight: no search colour on
+      the paper, and the highlight on it YELLOW (the chunks' pixels).
+- [ ] [dev rig] **A PDF that does not allow printing**
+      (`tests/fixtures/print/noprint.pdf`). **Working:** the launch caught, then the
+      page says *PdfPane could not prepare these pages: this PDF does not allow
+      printing*, no print call, and the status line says to open it in the external
+      viewer.
+- [ ] **The dialog's defaults** (the rig cannot: the browser's print dialog): no
+      date, title or `file:///` header or footer on the sheets.
 - [ ] **A real printer, A4:** what happens to page 19 (A5) and page 17
       (landscape)? Is anything cut at `slides.pdf`'s edges? Hairlines and
       text against the same page printed from Edge's PDF viewer?
-- [ ] **Scroll the PDF during the 338-page job:** does it still feel like
-      reading?
-- [ ] [rig] **Two Sublimes, one %TEMP%** (the Windows half of G1: `msvcrt.locking`).
-      His Sublime and the rig's portable one each print; then the rig's is killed
-      from the task manager. **Working:** neither print's folder goes while both
-      run; the survivor's next print removes the killed one's folders and its
-      `pdfpane-instance-….lock`; a held lock file cannot be deleted from Explorer.
-- [ ] **Two prints in a row** (his rule, 2026-10-16: no timer). Print A and
-      leave its dialog open; print B. **Looks like:** A's dialog still has
-      its pages. Print C, then reload A's tab: *These pages were cleared.*
+- [ ] [dev rig] **The wheel during the 338-page job** (the recorder in the
+      browser's place): the steps the pages move and the longest UI stall while the
+      job prepares, against the same wheel with no job.
+- [ ] **Scroll the PDF during the 338-page job, by feel:** does it still feel like
+      reading? (The rig's figures, the box above, are the measurable half.)
+- [ ] [dev rig] **Two Sublimes, one %TEMP%** (the Windows half of G1:
+      `msvcrt.locking`; needs a rig change: two of its Sublime copies running at once).
+      Each prints (the recorder); then one is killed by its pid. **Working:** neither
+      print's folder goes while both run; the survivor's next print removes the killed
+      one's folders and its `pdfpane-instance-….lock`; while held, the lock file cannot
+      be deleted (`os.remove` refused).
+- [ ] [dev rig] **Two prints in a row** (your rule, 2026-10-16: no timer). Print A,
+      then B (the recorder). **Working:** A's prepared folder still has its pages.
+      Print C, then reload A's page: *These pages were cleared.*
 
 ## 10. The save net, stage 1 — new, 2026-10-17
 
 A save never writes the page lines over the PDF any more, a rename is
 followed, and a close that would take unwritten marks with it is refused
 (`docs/PLAN.md`, *"The save net, stage 1"*). The headless half is
-`savenet_probe.py` and `tests/test_savenet.py`; the dev rig's A1–A8 come
-next. What is left here is yours, on your own files.
-
-- [ ] **Rename, then save.** A PDF open, *File: Rename File* from the
-      palette, then *File ▸ Save*; again with a highlight pending and
-      `ctrl+s`. **Looks like:** the tab's caption takes the new name, the
-      renamed file still opens in your external viewer, and the highlight is
-      in it. **Log:** `PdfPane: thesis.pdf was renamed to thesis final.pdf --
-      this tab follows it`.
-- [ ] **A locked PDF, then ctrl+w.** A highlight pending, the PDF open in
-      Acrobat (or made read-only in its Properties), `ctrl+w`, *Save*.
-      **Looks like:** Sublime's own *Unable to save* box, one only (made
-      read-only: its *write-protected* box first, then that one); after its
-      OK the tab is still there, still modified, and the status bar says
-      *your 1 mark is not in … yet -- the last save attempt found it open in
-      another program; close it there, then save again* (or *… found it
-      read-only; clear that, then save again*). Close Acrobat, `ctrl+s`:
-      the mark is written and the line goes.
-- [ ] **Don't Save on the original, then the clone.** A highlight pending,
-      *File ▸ New View into File*, close the original with *Don't Save*,
-      then `ctrl+w` the other view and *Save*. **Looks like:** the other view
-      still shows the pages and the green mark after the first close; the
-      second close writes the mark once, and the PDF opens in your external
-      viewer with it.
+`savenet_probe.py` and `tests/test_savenet.py`. Stage 1's refusal path was
+replaced by v3.14 (2026-10-24), whose rig acceptance ran on the dev rig
+(2026-10-24/25, *Answered*); its three boxes here — a rename then a save, a
+locked PDF then ctrl+w, *Don't Save* then the clone — are answered from those
+runs (*Answered*).
 
 ### 10a. The kept tab — new, 2026-10-18
 
@@ -695,27 +690,27 @@ of it is your eye, the box below.
       `*-r40u-*`, the frames `29-after-enter1.png` / `28-after-enter1.png`).
       **Tell me** whether that brief close and return reads as a blink -- and
       whether it bothers you.
-- [ ] **Undo on a tab PdfPane could not open** (PLAN, *Marks not known*, his
-      list 3). A PDF tab with a saved highlight and a second view of it
+- [ ] [dev rig] **Undo on a tab PdfPane could not open** (PLAN, *Marks not known*,
+      your list 3). A PDF tab with a saved highlight and a second view of it
       (*File ▸ New View into File*); replace the PDF with a text file, then
       close the first tab: the second stays, "could not open ..."; in it
       ctrl+z, and *Edit ▸ Undo*. **Looks like:** both say on
       the status bar *<name> is not open in this tab -- not undone; PdfPane:
       Reload tries again* (before this build: nothing at all, the key
-      swallowed). Tell me whether the Edit menu's *Undo* row is enabled there.
-- [ ] **Quiet ctrl+s** (his decision 2026-12-09; PLAN's *EOF* section,
+      swallowed). Read whether the Edit menu's *Undo* row is enabled there.
+- [ ] [dev rig] **Quiet ctrl+s** (your decision 2026-12-09; PLAN's *EOF* section,
       *Quiet ctrl+s*). A pdfunite output (mutool repairs it) with a highlight:
-      ctrl+s, then *File ▸ Save*. **Looks like:** ctrl+s shows NO "Unable to
+      ctrl+s, then *File ▸ Save*. **Working:** ctrl+s shows NO "Unable to
       save" box; the status bar keeps *your 1 mark is not in x.pdf yet --
-      mutool refused to write it; Save As writes it into a new file* after
-      several seconds, the tab still dirty. *File ▸ Save* still shows
+      mutool refused to write it; Save As writes it into a new file* (read
+      when it comes), the tab still dirty. *File ▸ Save* still shows
       Sublime's box (declared). A healthy PDF's ctrl+s saves as before.
       A read-only PDF WITH a highlight is refused before any save starts
       (the status bar says why; no box can come). The dot-only case is
       answered on the dev rig (*Answered*: no box -- a read-only PDF, a
       highlight, *Discard*, ctrl+z twice, then ctrl+s; *Discard* alone leaves
       the tab clean).
-- [ ] **A PDF that turned into a password PDF** (item P, his list 11). An
+- [ ] [dev rig] **A PDF that turned into a password PDF** (item P, your list 11). An
       open PDF tab with no unsaved mark; replace the file by a
       password-protected copy of it (`mutool clean -E aes-256 -U pw in.pdf
       out.pdf`, then copy out.pdf over it); *PdfPane: Reload*. **Looks
@@ -726,24 +721,28 @@ of it is your eye, the box below.
       <name> yet -- <name> needs a password now*, no dialog; ctrl+z of the
       highlight puts the remedy back on the bar.
 
-- [ ] **The typed Save As dialog** (R24, R25). *File ▸ Save As…*, a name
+- [ ] **The typed Save As dialog** (R24, R25; the rig cannot: a file dialog).
+      *File ▸ Save As…*, a name
       typed, with a highlight pending; then onto a folder you cannot write.
       **Looks like:** the copy with the mark at the name; for the folder,
       Sublime's box, and the status bar's *the Save As did not create … --
       nothing was written there*, the tab still on the PDF, modified.
-- [ ] **A dragged tab** (R28). Drag a PDF tab with a Split View clone to
+- [ ] [dev rig] **A dragged tab** (R28). Drag a PDF tab with a Split View clone to
       another group, then save from each view. **Looks like:** no box but
       Sublime's own, and the mark written once.
-- [ ] **W1 at 200 MB, by your eye:** the frames of a 200 MB W1 save
-      (`~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, RECHECK 8ac7926
-      (d): the rig's runs 20261025-142944-, -143118-, -143250-r30d-200,
-      `record.mkv` and `26-save-1s` … `32-save-10s.png`). **Looks like:** the
-      normal window throughout, no "Keine Rückmeldung" ghost (the rig's window
-      watch saw none in 12 of 12 runs); at 3 s the status bar says
-      "Reloading …\big.pdf".
-- [ ] **R45, your hands** (with R28's dragged tab): drag a keyed tab that has a
-      clone to another window -- does PdfPane's `on_pre_close` fire, and does
-      the tab live on? (15f's rig half is answered, *Answered*.)
+- [ ] [dev rig] **W1 at 200 MB, recorded on HEAD.** The frames the old box named
+      (`~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, RECHECK 8ac7926 (d),
+      2026-10-25) are of a save that no longer looks like that: a 200 MB W1 save is
+      now one UI hold of ~4.0 s (3.88-4.03 s on 71d631e, *Answered*: 'W1 timed inside
+      a save'). A 200 MB W1 save, ctrl+s, recorded; the rig's window watch for a
+      "Keine Rückmeldung" ghost, and a shot each second to 6 s.
+- [ ] **W1 at 200 MB, by your eye** (once the box above ran): its `record.mkv` from
+      ctrl+s to the "wrote" line, and its shots. **Looks like:** the normal window
+      throughout the ~4 s hold, no "Keine Rückmeldung" ghost.
+- [ ] [dev rig] **R45** (with R28's dragged tab; needs a drag between windows and
+      RQ-W's second-window allowance): drag a keyed tab that has a clone to another
+      window -- does PdfPane's `on_pre_close` fire, and does the tab live on? (15f's
+      rig half is answered, *Answered*.)
 - [ ] **ST-1's clone, by your eye** (Batch 5's rig arms answered, *Answered*):
       in ST2 the Save As pointer "... from an earlier Save As is still kept in
       %TEMP%\..." is on the TAB's bar only, not on its Split View clone's (the
@@ -787,44 +786,46 @@ of it is your eye, the box below.
 - [ ] **Inline pages, by your eye** (built 2026-11-20). The default look
       (an 8 px space over the 11 px title, as the fold's), the titles in the
       shield's face (Consolas) whatever your editor's face, and
-      the fit page ~100 px narrower than the fold's and centred (your
-      "centred": the find panel's mark has its room on both sides). A cut
-      title's tooltip (the rig cannot show one). RB-I15 needs you too: the
-      rig's display at 125 % and then 150 %, one session each -- the
-      chrome, the extent, the paper's x (4), the hairlines. **Looks like:**
-      today's title and gap.
-- [ ] **The rebuild start, by your eye** (built 2026-11-20). big20k's
-      rebuild, and a small recompile of your own LaTeX. **Looks like:** the
-      big one says "loading big.pdf..." about 2 s in, then counts, then
-      "laying them out...", then its page line (only when its read takes over
-      2 s: on the dev rig big20k's rebuild now reads in ~1.5 s and shows the
-      page line, the final line ~135 ms, then the page line -- *Answered*,
-      RS-1); the small one keeps its page line throughout -- the bar does not
-      blink.
+      the fit page ~64 px narrower than the fold's (since the scrollbar slack
+      went, 2026-11-22) and centred (your "centred": the find panel's mark has
+      its room on both sides). A cut title's tooltip (the rig cannot show one).
+      (RB-I15, the display at 125 % and 150 %, is section 31's.) **Looks
+      like:** today's title and gap.
+- [ ] **The rebuild start, by your eye** (built 2026-11-20): a small recompile of
+      your own LaTeX. **Looks like:** it keeps its page line throughout -- the bar
+      does not blink. (big20k's half is answered on the dev rig: its rebuild reads
+      in ~1.5 s, so no loading line, the final line ~135 ms, then the page line --
+      *Answered*, RS-1.)
 ## 11. Native opening — new, 2026-11-07
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
 beside a `.tex`, *Open as Text* and back, an encrypted PDF by a click with
-Escape, and Split View with marks.
+Escape, and Split View with marks. The routes below are the dev rig's, recorded;
+your eye on their clips is the box after them.
 
-- [ ] **A preview stays a tab.** Click a PDF in the side bar, then a `.txt`.
-      **Working:** the PDF stays as a tab, as the README says.
-- [ ] **A file that is not a PDF.** Click `not-a-pdf.pdf`. **Working:** Sublime's
-      own view at that place, with a blank moment first and no error box. With
-      a shift+click beside a `.tex`, both stay side by side.
-- [ ] **A right click on an encrypted PDF.** **Working:** the prompt comes under
-      the menu; Escape closes the menu, Escape again the prompt.
-- [ ] **Two groups.** With the `.tex` in one group and the PDF in the other, right
-      click the PDF in the side bar. **Working:** *Open as Text* is there and
+- [ ] [dev rig] **A side-bar click stays a tab.** Click a PDF in the side bar, then a
+      `.txt`. **Working:** the PDF stays as a tab, as the README says (since the
+      take-over, 2026-12-06, a side-bar single click gives a full PdfPane tab).
+- [ ] [dev rig] **A file that is not a PDF.** Click `not-a-pdf.pdf`. **Working:**
+      Sublime's own view at that place and no error box (read whether a blank moment
+      comes first: the old box's "a blank moment" predates the take-over). With a
+      shift+click beside a `.tex`, both stay side by side.
+- [ ] [dev rig] **A right click on an encrypted PDF.** **Working:** the prompt comes
+      under the menu; Escape closes the menu, Escape again the prompt.
+- [ ] [dev rig] **Two groups.** With the `.tex` in one group and the PDF in the other,
+      right click the PDF in the side bar. **Working:** *Open as Text* is there and
       opens in the PDF's group.
-- [ ] **Auto-open off.** A 5 MB PDF by a click. **Working:** it stays Sublime's
-      view, with no pages and no refused save.
-- [ ] **An encrypted PDF open as bytes.** *Open in PdfPane* asks first. **Working:**
-      Escape leaves the text as it was.
-- [ ] **Forward search while a build writes the PDF.** **Working:** no second tab
-      left behind, and your cursor stays in the `.tex`.
-- [ ] **Report:** any frame of text before pages, on any route.
-- [ ] **Explorer's Open With with Sublime closed** (new, 2026-12-09, the cold start, PLAN "Cold start"). Close
+- [ ] [dev rig] **Auto-open off.** A 5 MB PDF by a click. **Working:** it stays
+      Sublime's view, with no pages and no refused save.
+- [ ] [dev rig] **An encrypted PDF open as bytes.** *Open in PdfPane* asks first.
+      **Working:** Escape leaves the text as it was.
+- [ ] [dev rig] **Forward search while a build writes the PDF.** **Working:** no
+      second tab left behind, and the cursor stays in the `.tex`.
+- [ ] **Your eye, on the clips of the routes above** (once the rig ran them): each
+      run's `record.mkv` from the click to the first page. **Report:** any frame of
+      text before pages, on any route.
+- [ ] **Explorer's Open With with Sublime closed** (the rig cannot: Explorer and
+      your own file association) (new, 2026-12-09, the cold start, PLAN "Cold start"). Close
       Sublime. In Explorer, right click a PDF, *Open with* ▸ Sublime Text (or double-click one if PDFs open in
       Sublime). **Working:** Sublime starts and shows the PDF as a PdfPane tab with its pages, the keyboard on it --
       not as text, with no text frame you can read. Then the same with a session to restore (Sublime closed with a
@@ -838,12 +839,12 @@ yours, at ship time; when one is ticked, the README's word for that platform
 goes from "untested so far" to "tested" in the same turn. The dev rig ran J2
 and J4 to J9b of the design on 2026-11-12, and J2b on 2026-11-13 (*Answered*).
 
-- [ ] **On a Mac (M9).** A cloud Mac with Sublime 4213 or later. Right-click a
+- [ ] **(macOS) On a Mac (M9).** A cloud Mac with Sublime 4213 or later. Right-click a
       picture, *Copy ▸ Image*, paste into Preview and into a browser.
       **Working:** the picture pastes, with its transparency in the browser,
       and the status bar said copied. If not, send the PdfPane line from the
       console.
-- [ ] **On Linux, X11 and Wayland (M10).** Native Linux, never WSLg, which hands
+- [ ] **(Linux) On Linux, X11 and Wayland (M10).** Native Linux, never WSLg, which hands
       the clipboard to Windows. One paste test under X11 and one under Wayland
       (GNOME and Plasma). **Working:** the picture pastes. And: an image copied
       through XWayland (xclip) pastes as a picture into a native Wayland app;
@@ -882,46 +883,25 @@ that appears on a few dozen pages, then Find All.
       that phrase, and it says what it means to you (the build the links'
       line numbers come from), apart from the time in brackets after the
       cause, which is when it froze; the links themselves read
-      `chap.tex:12`, as before the rebuild.
-- [ ] **The status bar after Find All.** **Working:** it reads `PdfPane: Find
-      All "…" -- the list is in the panel below` (or `in its tab`), never
-      Sublime's `Found N matches`, and it goes when you close the list
-      within a few seconds. Find All with only spaces in the field says
-      `search first, then Find All lists them`.
-- [ ] **A covered PDF, the panel form.** Another tab in front of the PDF,
-      the keyboard in the list, `down`. **Working:** the bar says `… is not
-      in front -- Enter brings it`, and so does the list's header; a click
-      on the PDF's tab takes both away at once.
-- [ ] **Results tabs beside the PDF.** With `"find_all_results": "tab"`,
-      Find All three words; then set it back to `"panel"`, Find All a fourth
-      word, and press `keep in a tab` in the panel's header. **Working:**
-      the group shows the PDF and the newest list, the keyboard in the list;
-      the older lists are tabs behind it, and one you put beside the PDF
-      yourself (ctrl+click) stays there.
+      `chap.tex:12`, as before the rebuild. (The dev rig makes the crop of
+      a frozen tab's header in its run of this section's boxes.)
+- [ ] [dev rig] **A covered PDF, the panel form: the header** (the bar half is
+      answered, *Answered*). Another tab in front of the PDF, the keyboard in the
+      list, `down`. **Working:** the list's header says `… is not in front --
+      Enter brings it` too, and a click on the PDF's tab takes it away at once.
 - [ ] **How a frozen tab reads.** **Working:** its name, its rows and its
       header make it plain that it is the old version, and its header says
       when and how far it had read.
-- [ ] **A closed PDF's frozen tab opens it again at the match** (find-all
-      v3.18, RZ). `"find_all_results": "tab"`, Find All, close the PDF; then
-      `enter` on a row, keypad `enter` on another, a double-click on a third
-      row's text. **Working:** each time the PDF opens beside the results tab
-      (with a `.tex | results` pair selected, as three panes), the keyboard
-      in the PDF, the yellow band on the match's word, the bar saying
-      `"…" (the list) -- page N` with no `opening …` left beside it; zoom in
-      twice and out once and follow two more rows: the band on the word each
-      time; alt+left goes back to where the PDF opened; the tab stays
-      `(old)`. With the PDF rewritten while closed, `enter` says it changed
-      and opens nothing; after a restart it says the matches were not kept
-      across the restart.
-- [ ] **The page label's underline** (find-all v3.18, RU; his decision
-      2026-11-16: always underlined). **Working:** `p. 126` is underlined
+- [ ] [dev rig] **The page label's underline** (find-all v3.18, RU; your decision
+      2026-11-16: always underlined; the rig's RU ran on f7ea55d's variant (a), no
+      underline in a frozen tab, so the decided variant is unmeasured). **Working:** `p. 126` is underlined
       like a source link in the panel and in every tab, on a light and a
       dark scheme: live, in a hidden panel whose PDF was rebuilt, in a tab
       frozen for any cause (on `p. 126` only, not ` (old)`), after a
       restart, after `keep in a tab`, in a Split View clone (a saved tab is
       an ordinary file: no underline, as no link);
       `enter` on a row that cannot go to the PDF says why.
-- [ ] **A source link in a panel whose PDF changed** (his decision
+- [ ] [dev rig] **A source link in a panel whose PDF changed** (your decision
       2026-11-17: the source links behave as the page labels). Panel form,
       Find All a word with source links, search another word, rebuild the
       PDF, then show the list from the panel switcher: its header says the
@@ -931,7 +911,7 @@ that appears on a few dozen pages, then Find All.
       underlined as before;
       a double-click on it opens the `.tex` at that line, once; a
       double-click on the row's text says why it cannot go to the PDF.
-- [ ] **Is the stale-sidecar note seen?** Build the document with
+- [ ] [dev rig] **Is the stale-sidecar note seen?** Build the document with
       `-synctex=1`, then copy over its PDF one built elsewhere with another
       page count (`pdflatex -output-directory=build`, after adding a page;
       `cp build/doc.pdf doc.pdf`), then Find All. (A build without SyncTeX
@@ -1124,25 +1104,29 @@ Built (spec `~/.claude-scratch/pdfpane/hue/design.md` rev5.1; `docs/PLAN.md`'s *
 `page_appearance`: original, scheme, readable, invert or auto, for every PDF tab; *PdfPane: Select Page Appearance*
 previews at the highlight. The headless half is test_renderer's appearance classes, test_tint_polarity and
 `appearance_probe.py`; the dev rig answered L1-L5, L7, L9, L10, R1 and R2 on the prototype (2026-11-28); L11, the held key, passed on
-master 115adf5 (2026-12-01: one mutool at a time; PLAN). What is left for you is your eye -- including whether holding
-`i` feels acceptable: the screen keeps the first press's look until the queue drains, 2-3 s at ~32 keys/s.
+master 115adf5 (2026-12-01: one mutool at a time; PLAN). The swap and the broken User file are the dev rig's now; what
+is left for you is your eye.
 
-- [ ] **The swap, no blink.** *Do:* a PDF tab in sight on Mariana, the setting original. *PdfPane: Select Page
+- [ ] [dev rig] **The swap, no blink** (recorded; a flat sheet is read from the frames). *Do:* a PDF tab in sight on Mariana, the setting original. *PdfPane: Select Page
       Appearance*, Down to Scheme, rest a second, then Escape. **Working:** the page goes from white to the tinted
       page directly, about half a second after the key, with no flat sheet of the editor's colour in between; Escape
       goes back the same way. **Compare:** *UI: Select Color Scheme*, Down one entry with the tab in Scheme: there a
-      flat sheet shows for about half a second before the page (the rig measured 489 ms). **Tell me** if you see a
-      flat sheet on the selector's Down or Escape.
-- [ ] **The bar over a broken User file (L12).** *Do:* add a syntax error to `Packages/User/PdfPane.sublime-settings`
-      (a `"x": }` line; keep a copy), dismiss Sublime's parse box, then pick Scheme in the selector. **Working:** the
-      pages take Scheme; the bar's line is `PdfPane: page appearance: Scheme -- not saved:
-      User/PdfPane.sublime-settings has an error (...); this holds until Sublime restarts`, and the file is byte for
-      byte yours. **Tell me** how much of the line shows on your bar. Then put your file back.
+      flat sheet shows for about half a second before the page (the rig measured 489 ms). **Answers:** any frame of a
+      flat sheet between the two pages on the selector's Down or Escape.
+- [ ] [dev rig] **The bar over a broken User file (L12)** (the rig's own User file, never yours; the job
+      must dismiss Sublime's parse box). *Do:* add a syntax error to the rig's `Packages/User/PdfPane.sublime-settings`
+      (a `"x": }` line), dismiss the parse box, then pick Scheme in the selector. **Working:** the pages take Scheme;
+      the bar's line is `PdfPane: page appearance: Scheme -- not saved: User/PdfPane.sublime-settings has an error
+      (...); this holds until Sublime restarts`, and the file is byte for byte as written. **Answers:** how much of
+      the line the 1920 px bar shows (your screen's width).
 - [ ] **The five looks, and readable's picks.** *Look at* `~/.claude-scratch/pdfpane/hue/compare6/five-Mariana.png`,
       `five-Monokai.png` and `five-Breakers.png` (the coloured pages, verify p16 and the dark slide, one column per
       value), and `whites-Mariana.png`, `whites-Monokai.png`, `whites-Breakers.png` (the white pages without text, and
       pictures p15 and p16). **Working:** readable is never harder to read than scheme, and a page it moves reads
       better where it went.
+- [ ] **Holding `i`, by feel** (L11, the held key, passed on master 115adf5, 2026-12-01). Hold `i` in a PDF tab for
+      two seconds. **Looks like:** the screen keeps the first press's look until the queue drains, 2-3 s at ~32
+      keys/s. **Tell me** whether that is acceptable.
 
 ## 22. Keep the old pages across a recompile — new, 2026-12-01
 
@@ -1157,64 +1141,70 @@ PLAN, *Keep the old pages across a recompile*. The dev rig answered KP-LIVE (202
 
 ## 23. The tool map's information boxes — new, 2026-12-05
 
-PLAN, *The tool map's texts* (step 5). Headless only: the box is the harness's stand-in, the foreground
-test a stub.
+PLAN, *The tool map's texts* (step 5). The headless half is the harness's stand-in box and a stubbed foreground
+test; box a1's behaviour ran on the dev rig (RG5, 2026-12-08, *Answered*).
 
-- [ ] **Your eye, box a1** (H12): a PDF inside a WSL distribution with no mutool there and the Windows mutool
-      installed. **Looks like:** the PDF opens, then one small box with the a1 text and a single OK; a second PDF
-      of that distribution shows none; the status bar reads `a.pdf: Windows mutool (no mutool in <name>; slower
-      saves of large PDFs)`. Its title, the OK's label and the text's width are B4's open question.
-- [ ] **Your eye, box b**: a Windows PDF with only a Poppler for Windows found (mutool renamed away). **Looks
+- [ ] **Your eye, box a1's look** (H12; its behaviour answered on the dev rig, *Answered*): a PDF inside NixOS
+      (no mutool there) with the Windows mutool set opens, then one box, title "Sublime Text", a single OK, the a1
+      text. **Tell me** how its title, the OK's label and the text's width read (B4's open question). The rig's
+      run: 20261208-035637-rg5 (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RG5).
+- [ ] **Your eye, box b** (the rig cannot: it needs a Poppler for Windows, which this machine does not have;
+      installing one is yours): a Windows PDF with only a Poppler for Windows found (mutool renamed away). **Looks
       like:** view only, one box with the b text, after a restart none.
-- [ ] **The startup case** (OPEN-B2r): with a restored tab that gets a box, start Sublime and switch to another
+- [ ] **The startup case** (OPEN-B2r; the rig cannot: another program in front, which its foreground guard
+      forbids): with a restored tab that gets a box, start Sublime and switch to another
       program before it is up. **Looks like:** no box while the other program is in front; the box once you
       come back to Sublime.
-- [ ] **The README's commands** (OPEN-RD): each row of *Installing mutool* against that system's own docs (the
+- [ ] **(macOS) (Linux) The README's commands** (OPEN-RD): each row of *Installing mutool* against that system's own docs (the
       winget id `ArtifexSoftware.mutool` is confirmed: `winget list`, 2026-12-04).
 
 ## 24. The tool map's palette and reopen — new, 2026-12-06
 
 PLAN, *The tool map's palette and reopen* (step 6). Headless only: no file dialog was ever opened by an agent (rows
 stub `open_dialog`), and the reopen's windows are the harness's. The rig arms RP1-RP5 ran on the dev rig
-(2026-12-08, *Answered*).
+(2026-12-08, *Answered*). H1 to H11 go through Sublime's file dialog, which the rig never opens, so they are yours;
+what comes after a pick (the setting written, the box, a non-mutool refused) is also reachable through the typed-path
+route, *Enter the path of mutool…*, which RP1 drove as its input panel's `done()` would.
 
-- [ ] **H1, Browse… for a Windows PDF**: rename the Windows mutool away (or set `mutool_path` to a missing file),
+- [ ] **H1, Browse… for a Windows PDF** (a file dialog): rename the Windows mutool away (or set `mutool_path` to a missing file),
       open a `C:\` PDF, run **PdfPane: Choose the tools…**, pick *Browse for mutool for Windows PDFs…*. **Looks
       like:** Sublime's file dialog in `C:\Program Files` (or the set path's own folder), listing folders and
       `.exe` files only.
-- [ ] **H2**: pick a working `mutool.exe`. **Looks like:** the bar says "checking …", then "mutool for Windows PDFs
+- [ ] **H2** (a file dialog): pick a working `mutool.exe`. **Looks like:** the bar says "checking …", then "mutool for Windows PDFs
       is set to …"; your User `PdfPane.sublime-settings` has `"mutool_path": "<that path>"` with your comments
       intact; a box asks "Reopen a.pdf with it now?" for each open tab it changes.
-- [ ] **H3, Browse… for a PDF inside WSL**: a PDF in a distribution without mutool on its PATH. **Looks like:** the
+- [ ] **H3, Browse… for a PDF inside WSL** (a file dialog): a PDF in a distribution without mutool on its PATH. **Looks like:** the
       dialog opens at `\\wsl.localhost\<name>\usr\bin`, Linux files shown without an extension.
-- [ ] **H4**: pick a real mutool there (`/usr/local/bin`). **Looks like:** `"wsl_mutool_paths": {"<name>":
+- [ ] **H4** (a file dialog): pick a real mutool there (`/usr/local/bin`). **Looks like:** `"wsl_mutool_paths": {"<name>":
       "/usr/local/bin/mutool"}` (a `/` path, not the UNC); the box after the lookup.
-- [ ] **H5, a symlinked mutool** (NixOS `\\wsl.localhost\NixOS\run\current-system\sw\bin\mutool`): either the pick
-      works and writes `/run/current-system/sw/bin/mutool`, or the dialog will not show or pick the link. Say
-      which: it decides whether NixOS users need the typed path.
-- [ ] **H6**: in the dialog's name box, type or paste `\\wsl.localhost\<name>\usr\bin\mutool`, Enter. **Looks
+- [ ] **H5, a symlinked mutool** (a file dialog; NixOS has no mutool today -- RG1, 2026-12-05 -- so install one
+      there first), NixOS's `\\wsl.localhost\NixOS\run\current-system\sw\bin\mutool`: either the pick works and
+      writes `/run/current-system/sw/bin/mutool`, or the dialog will not show or pick the link. Say which: it decides
+      whether NixOS users need the typed path.
+- [ ] **H6** (a file dialog): in the dialog's name box, type or paste `\\wsl.localhost\<name>\usr\bin\mutool`, Enter. **Looks
       like:** the same as a pick.
-- [ ] **H9**: while the dialog is up, try to type in another tab or switch tabs. Say what Sublime allows (whether
+- [ ] **H9** (a file dialog): while the dialog is up, try to type in another tab or switch tabs. Say what Sublime allows (whether
       the dialog needs the Call 21 hold too).
-- [ ] **H10**: pick a file that is not mutool (`notepad.exe`). **Looks like:** the bar says "… is not a working
+- [ ] **H10** (a file dialog): pick a file that is not mutool (`notepad.exe`). **Looks like:** the bar says "… is not a working
       mutool: …", the dialog comes again, nothing is written.
-- [ ] **H11**: a stopped NixOS distribution, Browse… into it. Say how long the dialog takes to list it and whether
+- [ ] **H11** (a file dialog): a stopped NixOS distribution, Browse… into it. Say how long the dialog takes to list it and whether
       Sublime stays responsive.
-- [ ] **The pick box's look**: its title, the OK button's words ("Reopen 2 tabs", "Reopen a.pdf (closes the second
-      view of a.pdf)") and the Cancel label on your German Windows.
-- [ ] **UP1, his check**: does `winget upgrade ArtifexSoftware.mutool` remove the versioned folder; does your PATH
-      hold `WinGet\Links` or the versioned folder; and does a restarted Sublime find the new mutool (started from
-      the Start menu, not from a shell opened before the upgrade)?
+- [ ] **The pick box's look** (its buttons' words answered on the dev rig, *Answered*): its title, and how
+      "Reopen 4 tabs | Abbrechen" and "Reopen n.pdf (closes the second view of n.pdf) | Abbrechen" read to you.
+- [ ] **UP1, your check** (the rig cannot: your own install; the PATH half is answered, *Answered*): does
+      `winget upgrade ArtifexSoftware.mutool` remove the versioned folder, and does a restarted Sublime find the new
+      mutool (started from the Start menu, not from a shell opened before the upgrade)?
 
 ## 25. Undo's keys and Discard's line — new, 2026-12-07, its lines the better undo's (2026-12-08)
 
-PLAN, *Undo, the quick three*, and *The better undo*. Headless only: no harness models Sublime's key dispatch.
+PLAN, *Undo, the quick three*, and *The better undo*. No harness models Sublime's key dispatch; the dev rig presses
+real keys in its Sublime with the shipped keymaps, so both boxes are its.
 
-- [ ] **The redo keys in your Sublime**: in a PDF tab, highlight a word, ctrl+z, then ctrl+shift+z. **Looks
+- [ ] [dev rig] **The redo keys**: in a PDF tab, highlight a word, ctrl+z, then ctrl+shift+z. **Looks
       like:** the highlight comes back, the bar says "PdfPane: put back the highlight -- not saved yet -- ctrl+z to
       undo"; ctrl+shift+z again says "PdfPane: nothing to redo". Then the same with ctrl+u / ctrl+shift+u. In a
       plain text file the keys are Sublime's own as before.
-- [ ] **Discard's dialog**: two highlights, right-click > *Discard 2 unsaved changes*. **Looks like:** the box says
+- [ ] [dev rig] **Discard's dialog**: two highlights, right-click > *Discard 2 unsaved changes*. **Looks like:** the box says
       "Discard 2 unsaved change(s)? ... ctrl+z brings back what still fits it."; after Discard the bar says
       "discarded 2 unsaved change(s) -- ctrl+z brings back what still fits X", the tab is clean, one ctrl+z brings
       both back, ctrl+y discards them again.
@@ -1223,21 +1213,21 @@ PLAN, *Undo, the quick three*, and *The better undo*. Headless only: no harness 
 
 PLAN, *Show this line in main.pdf* (design `~/.claude-scratch/pdfpane/openinpdf/design.md`, rev 3). The dev rig ran
 the build (`~/.claude-scratch/pdfpane/openinpdf/rig2.md`); its answers are in *Answered*, and so is your eye on its
-four RQ10 clips (2026-12-08). What is left is your eye on the rest. A .tex with `main.pdf` and `main.synctex.gz`
+four RQ10 clips (2026-12-08). What is left is measurable and the dev rig's, but RQ16, on other platforms. A .tex with `main.pdf` and `main.synctex.gz`
 beside it (pdflatex -synctex=1).
 
-- [ ] **RQ10, the palette's route** (the one part of RQ10 its clips did not show): the PDF open as a tab in the
+- [ ] [dev rig] **RQ10, the palette's route** (the one part of RQ10 its clips did not show): the PDF open as a tab in the
       .tex's group but not in sight, the palette's "PdfPane: Forward search (LaTeX) — show this line in the PDF".
       **Looks like:** as the row does (clip M9): the PDF joins the .tex side by side on its own side of the tab bar;
       no tab moves.
-- [ ] **The name**: a `pdf_pane_pdf` of `build/main.pdf`, then of a PDF on another drive. **Looks like:**
+- [ ] [dev rig] **The name**: a `pdf_pane_pdf` of `build/main.pdf`, then of a PDF on another drive. **Looks like:**
       "Show this line in build/main.pdf", then the whole path (cut with "…" past 60 characters, the file name whole).
-- [ ] **Sideways to the band** (PLAN, *Forward search scrolls sideways to the band*): the PDF zoomed in (ctrl+=)
+- [ ] [dev rig] **Sideways to the band** (PLAN, *Forward search scrolls sideways to the band*): the PDF zoomed in (ctrl+=)
       until the page is wider than its pane, the page scrolled fully right, then the row on a line in the LEFT
       column. **Looks like:** the PDF scrolls left until the line's band is in sight, its start at the pane's left
       edge, a third down, flashing. Then scroll fully left and search a RIGHT-column line: the band's end at the
       pane's right edge. At fit width (ctrl+0) nothing moves sideways.
-- [ ] **Sideways to the band, through the join**: the PDF at about twice the fit width (ctrl+= three times) as a tab
+- [ ] [dev rig] **Sideways to the band, through the join**: the PDF at about twice the fit width (ctrl+= three times) as a tab
       HIDDEN behind the .tex in the .tex's group, scrolled fully right; right-click a LEFT-column line of the .tex,
       choose the row. **Looks like:** the PDF joins beside the .tex (its pane now half as wide), and the line's band
       is in sight with its start at the pane's left edge, a third down, flashing -- not cut off at either side. Then
@@ -1249,7 +1239,7 @@ beside it (pdflatex -synctex=1).
       the old width, SW9's road, or already the new one, SW10's), the band's x against the viewport's (the rig's
       `band x` as in RQ6b), and whether `Place.band` is still kept after the refit. **Answers:** the band whole in
       sight after the join in both arms, or which arm cuts it and by how many px.
-- [ ] **RQ16, the other-platform phase (before 1.0)**: on Linux (GTK) and macOS, a PDF named `a&b_c.pdf`: does the
+- [ ] **(Linux) (macOS) RQ16, the other-platform phase (before 1.0)**: on Linux (GTK) and macOS, a PDF named `a&b_c.pdf`: does the
       row show `&` and `_` literally (they do on Windows, 4215 + 4213)?
 
 ## 27. Finding the PDF of a .tex — new, 2026-12-08
@@ -1258,45 +1248,49 @@ PLAN, *Finding the PDF of a .tex* (design `~/.claude-scratch/pdfpane/findpdf/des
 folder with `.git`, `main.tex` (`\documentclass{report}`, `\include{chapters/ch1}`), `chapters/ch1.tex`, built with
 `latexmk -pdf -synctex=1 -outdir=build main.tex` -- so there is no PDF beside `ch1.tex` and nothing names one.
 
-- [ ] **RQ-F7, the one build that lists it**: open `chapters/ch1.tex`, right-click a line. **Looks like:** "Show
+- [ ] [dev rig] **RQ-F7, the one build that lists it**: open `chapters/ch1.tex`, right-click a line. **Looks like:** "Show
       this line in ../build/main.pdf" at the top of the menu, enabled; its click opens the PDF at that line, as
       section 26's row does. Before PdfPane has looked (the first right-click after a start, at once) it may read
       "Show this line in a PDF…"; that click gives the same jump, through the list with `../build/main.pdf` first.
-- [ ] **RQ-F7, CHOOSE and the list**: build a second PDF that includes the chapter too (`latexmk -pdf -synctex=1
+- [ ] [dev rig] **RQ-F7, CHOOSE and the list**: build a second PDF that includes the chapter too (`latexmk -pdf -synctex=1
       -outdir=out -jobname=draft main.tex`), right-click in `ch1.tex`. **Looks like:** "Show this line in a PDF…";
       its click: a list "Show ch1.tex:N in which PDF?" with `../build/main.pdf` and `../out/draft.pdf` first (each
       with its whole path under it), the other PDFs nearby below them with why ("no SyncTeX data", "its SyncTeX
       data does not name this file's path"), "Browse for the PDF of ch1.tex…" last, the first build preselected.
       Pick one: the PDF jumps there; the next right-click names it.
-- [ ] **RQ-F7, his rename example**: rename `main.tex` to `thesis.tex`, rebuild, right-click in `ch1.tex`.
+- [ ] [dev rig] **RQ-F7, your rename example**: rename `main.tex` to `thesis.tex`, rebuild, right-click in `ch1.tex`.
       **Looks like:** the row names `../build/thesis.pdf` (the old `main.pdf` is "built from main.tex, which is
       gone" in the list), or, with a pick remembered before, "Show this line in a PDF…" whose list says "../build/
       main.pdf was built from main.tex, which is gone -- Show ch1.tex:N in which PDF?".
-- [ ] **RQ-F7, the greyed rows**: delete `build/`, right-click in `main.tex`. **Looks like:** greyed "Show this line
+- [ ] [dev rig] **RQ-F7, the greyed rows**: delete `build/`, right-click in `main.tex`. **Looks like:** greyed "Show this line
       in main.pdf -- not built yet". Then `"pdf_pane_pdf": "nope.pdf"` in the project's settings: greyed "Show this
       line in ../nope.pdf -- pdf_pane_pdf points there, and it does not exist" (from `ch1.tex`), and the key says
       "PdfPane: pdf_pane_pdf points to ../nope.pdf, which does not exist". A `% !TEX root = ../mian.tex` line:
       greyed "Show this line in the PDF -- %!TEX root names ../mian.tex, which does not exist".
-- [ ] **The palette entry**: "PdfPane: Choose the PDF for this file…" in `ch1.tex`. **Looks like:** the same list,
+- [ ] [dev rig] **The palette entry**: "PdfPane: Choose the PDF for this file…" in `ch1.tex`. **Looks like:** the same list,
       "Choose the PDF for ch1.tex", with "Forget the PDF chosen for ch1.tex (…)" when one was picked; a pick says
       "PdfPane: ch1.tex's PDF is … now" and does not jump. With `pdf_pane_pdf` in the project: one line, "pdf_pane_pdf
       in <project>.sublime-project decides the PDF of ch1.tex -- change it there".
-- [ ] **The wait**: on a project inside WSL opened through `\\wsl.localhost`, right after Sublime starts, press
+- [ ] [dev rig] **The wait**: on a project inside WSL opened through `\\wsl.localhost`, right after Sublime starts, press
       forward search in a chapter. **Looks like:** the .tex's bar says "PdfPane: looking for the PDF of ch1.tex…"
       for a moment, then the jump; never more than 5 s, then "gave up waiting for the PDF of ch1.tex -- still …".
-- [ ] **RQ-F1 (rig, 4215 + 4213)**: the list's rows -- the details line (whole path, "chosen before"), the
+- [ ] [dev rig] **RQ-F1 (4215 + 4213)**: the list's rows -- the details line (whole path, "chosen before"), the
       annotation at the right, the placeholder, the "…" in "Show this line in a PDF…" and "Browse…". The default
       built: QuickPanelItem(trigger, details, annotation).
-- [ ] **RQ-F2 (rig)**: after Enter in the list, and after the file dialog, is the .tex the active view at
-      `set_timeout(0)`, so the PDF joins beside it? Default built: `_join_wanted` decides at the jump.
-- [ ] **RQ-F3 (rig)**: `open_dialog`'s "All files" choice and its return type (str or list). Default built: both
+- [ ] [dev rig] **RQ-F2, the list's arm**: after Enter in the list, is the .tex the active view at `set_timeout(0)`,
+      so the PDF joins beside it? Default built: `_join_wanted` decides at the jump. (After the file dialog: RQ-F3's
+      box.)
+- [ ] **RQ-F3** (the rig cannot: a file dialog): `open_dialog`'s "All files" choice and its return type (str or
+      list), and RQ-F2 after the dialog: is the .tex the active view at `set_timeout(0)`? Default built: both
       handled; a non-.pdf is refused with "PdfPane: x is not a PDF -- choose a .pdf" and the dialog opens again.
-- [ ] **RQ-F4 (rig)**: does `on_activated` fire for a restored .tex at a start, and on coming back from a terminal?
-      Default built: the plugin_loaded sweep looks at each window's .tex in front, and the opening's main-file stat
-      (F6) catches a rename made in a terminal.
-- [ ] **RQ-F5 (rig)**: the look's listings of 20 and 200 entries and an 840-page sidecar's read, over
+- [ ] [dev rig] **RQ-F4, the restart's arm**: does `on_activated` fire for a restored .tex at a start? Default built:
+      the plugin_loaded sweep looks at each window's .tex in front.
+- [ ] **RQ-F4, coming back from a terminal** (the rig cannot: another program in front): does `on_activated` fire
+      for the .tex when you come back to Sublime from a terminal? Default built: the opening's main-file stat (F6)
+      catches a rename made in a terminal.
+- [ ] [dev rig] **RQ-F5**: the look's listings of 20 and 200 entries and an 840-page sidecar's read, over
       `\\wsl.localhost` from the plugin host (none of it on the UI thread).
-- [ ] **RQ-F9 (rig)**: which wins for `pdf_pane_pdf`, a project's settings or a syntax-specific settings file? The
+- [ ] [dev rig] **RQ-F9**: which wins for `pdf_pane_pdf`, a project's settings or a syntax-specific settings file? The
       anchor rule holds under either order (the project file's folder only when the value IS the project's).
 - RQ-F6 (a Windows synctex's Input spelling and matching) and RQ-F8 (a look's read during a Windows TeX's sidecar
   replace) go with the Windows-TeX question, N2 (section 26).
@@ -1304,10 +1298,11 @@ folder with `.git`, `main.tex` (`\documentclass{report}`, `\include{chapters/ch1
 ## 28. The better undo: the bubble and the reveal — new, 2026-12-08
 
 PLAN, *The better undo* (design `~/.claude-scratch/pdfpane/undo/design.md` rev 4). The rows carry the file half;
-these are your eye. The rig's ASSUMED answers, RQ1, RQ2, RQ4 and RQ8, are answered on the dev rig (2026-12-11,
-*Answered*; PLAN's *Measured on the dev rig*), and the last two boxes here came from those runs.
+these are the dev rig's, recorded, with your eye on their clips. The rig's ASSUMED answers, RQ1, RQ2, RQ4 and RQ8,
+are answered on the dev rig (2026-12-11, *Answered*; PLAN's *Measured on the dev rig*), and the last two boxes here
+came from those runs.
 
-- [ ] **RQ6', the bubble**: a saved note, edit its text, ctrl+s, ctrl+z. **Looks like:** the page comes into sight,
+- [ ] [dev rig] **RQ6', the bubble** (recorded): a saved note, edit its text, ctrl+s, ctrl+z. **Looks like:** the page comes into sight,
       the note flashes, and beside it (right, else left) a box with the scheme's background and a faint border holds
       the note's earlier text in at most four lines. It stays while you do nothing (wait 20 s: still there) and goes
       at your next action: a key, a click in the tab, a scroll (the wheel), the next ctrl+z; the keyboard stays in
@@ -1316,13 +1311,23 @@ these are your eye. The rig's ASSUMED answers, RQ1, RQ2, RQ4 and RQ8, are answer
       Once more with the note out of sight first: scroll it off the screen, ctrl+z. **Looks like:** the view goes to
       its page and the box is there when it arrives, and stays while you do nothing (that move was PdfPane's, not
       yours; savenet_probe 1654's "its reveal" arm is the headless half).
-- [ ] **D6, every step**: a highlight far down the document, scroll to the top, ctrl+z. **Looks like:** the view
-      goes to it as a forward search does and it flashes; a refused ctrl+z (its note changed by another program)
-      flashes the refusing note.
-- [ ] **The dot with nothing to write**: highlight a word, Remove it. **Looks like:** the tab keeps its dot; ctrl+s
-      says "X already holds all of this -- nothing to write" and the dot goes; the close box asks "Save changes?".
-- [ ] **RQ7's visual half**: pending marks and a history, then a recompile. **Looks like:** the marks that still fit
-      stay drawn; ctrl+z on a mark the recompile took says why and moves nothing.
+- [ ] **Your eye, the bubble** (once the box above ran): its `record.mkv` at each ctrl+z -- the box with the
+      scheme's background and a faint border, beside the note, on the dark and the light scheme, inverted, and in
+      both views of the clone. **Tell me** whether it reads as the note's earlier text.
+- [ ] [dev rig] **D6, every step** (recorded): a highlight far down the document, scroll to the top, ctrl+z.
+      **Working:** the view goes to it as a forward search does and it flashes; a refused ctrl+z (its note changed
+      by another program) flashes the refusing note.
+- [ ] **Your eye, D6's flashes** (once the box above ran): its `record.mkv` from each ctrl+z to the flash. **Tell
+      me** whether the landing and the flash read as one step.
+- [ ] [dev rig] **The dot with nothing to write**: highlight a word, Remove it. **Working:** the tab keeps its dot;
+      ctrl+s says "X already holds all of this -- nothing to write" and the dot goes; the close box asks "Save
+      changes?". The recipe is unmeasured: read first whether a highlight and *Remove* leave the dot at all (a
+      highlight and *Discard* leave the tab clean, the dev rig 2026-12-11, *Answered*: the dot-only case).
+- [ ] [dev rig] **RQ7, the marks across a recompile** (recorded): pending marks and a history, then a recompile.
+      **Working:** the marks that still fit stay drawn (their phantoms); ctrl+z on a mark the recompile took says why
+      and moves nothing.
+- [ ] **Your eye, RQ7** (once the box above ran): its `record.mkv` across the recompile. **Tell me** whether the
+      marks that stay read as yours, unchanged.
 - [ ] **The save line after an undo past the save point, by your eye** (RQ4's run): a highlight, ctrl+s, ctrl+z
       (*took back the highlight -- removed from r.pdf on the next save -- ctrl+y to redo*), a new highlight, ctrl+s.
       **Looks like:** the bar says *PdfPane: wrote 1 mark, removed 1 into r.pdf*, the tab clean; a save that only
@@ -1342,14 +1347,17 @@ rev 2.1). The headless half is savenet_probe 9901/9902, 90029 and 99202-99251, t
 generated repaired PDF (the committed `tests/fixtures/eof/pdfunite-verify+note.pdf` or `verify+note-nines.pdf`,
 copied), never one of yours.
 
-- [ ] **The whole Save As in the editor**: a copy of `pdfunite-verify+note.pdf`, a highlight, ctrl+s, then File ▸
+- [ ] [dev rig] **The whole Save As in the editor** (the rig's Save As without the dialog, as in vfy3): a copy of
+      `pdfunite-verify+note.pdf`, a highlight, ctrl+s, then File ▸
       Save As… to a new name. **Looks like:** ctrl+s says *your 1 mark is not in x.pdf yet -- mutool refused to write
       it; Save As writes it into a new file*; the Save As then moves the tab onto the new file, which shows the
       highlight and every mark it showed before, the page line no longer says *mutool had to repair it*, and the bar
       says *wrote y.pdf with 1 mark(s), whole from mutool's repaired reading of x.pdf -- this tab now shows it, and
       x.pdf is unchanged*. With `verify+note-nines.pdf` the line goes on *; x.pdf has objects after its first %%EOF
-      (later updates a repair can miss) -- check y.pdf*. **Tell me** whether Sublime shows any box, and how much of
-      each line the bar shows.
+      (later updates a repair can miss) -- check y.pdf*. **Answers:** whether Sublime shows any box, and how much of
+      each line the 1920 px bar shows. Unsettled from 2026-12-08 (b7c44c3, *Answered*: 'R2, W1 on Windows'): the
+      dialog-free Save As left TWO "Unable to save" boxes, and whether that is Sublime's own retry or the dialog-free
+      construction is not known; a real Save As dialog is §10b's typed Save As box, yours.
 - [ ] [dev rig] **L1s paints?** A WSL tab with no Windows mutool and WSL's /tmp unavailable (the slow write), a
       Save As of a repaired 200 MiB file with a mark. **The line that answers:** whether *writing y.pdf whole across
       WSL's file share -- this can take a while* is on the bar during the ~40 s hold, or only in the console. Either
@@ -1357,46 +1365,56 @@ copied), never one of yours.
 - [ ] [dev rig] **The hold, measured** (the design's §4 rig plan): 4215, a repaired 384 MiB file and a 10,000-page
       pdfunite, one mark each, Save As once from a native tab and once from a WSL tab; console stamps at pre start,
       pre end, post start and post end; 3 runs each. **The line that answers:** the four stamps.
-- [ ] **B4, a rename follows at once**: a PDF tab, File: Rename File (the palette), a new name. **Looks like:** the
+- [ ] [dev rig] **B4, a rename follows at once**: a PDF tab, File: Rename File (the palette), a new name. **Looks like:** the
       tab's caption is the new name within a second, the pages stay, no *is no longer on disk* line, and the console
       says *x.pdf was renamed to y.pdf -- this tab follows it*.
 
 ## 30. Precise jumps — new, 2026-12-09
 
 PLAN, *Precise jumps*. The headless half is tests/test_jumps.py and tools/harness/jumps_probe.py. Use
-`tests/fixtures/outline.pdf` (copied) and the files `tests/fixtures/dest_cases.py` writes, never one of yours.
+`tests/fixtures/outline.pdf` (copied) and the files `tests/fixtures/dest_cases.py` writes, never one of yours. The
+boxes are the dev rig's, but one eye box, yours. Three fixtures the rig needs are not in `tests/fixtures/` yet: a
+hyperref document with a table of contents, a `\ref` to a figure and to an equation, and a book with parts.
 
-- [ ] **The landings, as chosen** (his "Outline 8 pt, links a third down"): outline.pdf, ctrl+r, arrow to *Alpha One*,
-      Enter; then a hyperref document's TOC link and a `\ref` to a figure and to an equation. **Looks like:** the
-      heading sits just under the top with a little white above it; a link's target sits a third down; the line above
-      is not cut. **Tell me** whether each feels as chosen.
-- [ ] **ctrl+r opens still**: mid-section, ctrl+r. **Looks like:** the view does not move; the highlighted row is
+- [ ] [dev rig] **The landings, as chosen** (your "Outline 8 pt, links a third down"): outline.pdf, ctrl+r, arrow to
+      *Alpha One*, Enter; then a hyperref document's TOC link and a `\ref` to a figure and to an equation.
+      **Working:** an outline entry's line 8 pt under the view's top; a link's target a third down; the line above
+      not cut (the target's y against the viewport's, per landing; a shot each).
+- [ ] **The landings, by your eye** (once the box above ran): its shots of each landing. **Tell me** whether each
+      feels as chosen.
+- [ ] [dev rig] **ctrl+r opens still**: mid-section, ctrl+r. **Looks like:** the view does not move; the highlighted row is
       the section the bar names; Escape writes nothing; arrowing previews, Enter stays, Escape after a preview
       puts you back.
-- [ ] **Back and Forward**: a TOC link, then Back, then Forward. **Looks like:** Back returns exactly to the TOC,
+- [ ] [dev rig] **Back and Forward**: a TOC link, then Back, then Forward. **Looks like:** Back returns exactly to the TOC,
       Forward to the landing.
-- [ ] **The bar while reading**: scroll slowly down outline.pdf page 3. **Looks like:** the § switches as each
+- [ ] [dev rig] **The bar while reading**: scroll slowly down outline.pdf page 3. **Looks like:** the § switches as each
       heading passes the line a third down; right after an outline jump it names the entry picked until you scroll; at
       the document's top it names the first entry on that entry's own page and nothing on a title page before it
-      (his F2 answer).
-- [ ] **The last entry**: ctrl+r to the last entry of a real document. **Looks like:** the view ends at the
+      (your F2 answer).
+- [ ] [dev rig] **The last entry**: ctrl+r to the last entry of a real document. **Looks like:** the view ends at the
       document's end; the bar names the entry picked; a little scroll and it names what is at the reading line.
-- [ ] **Sideways**: zoom ~250 %, the page's right half, a jump. **Looks like:** the view scrolls sideways only when
+- [ ] [dev rig] **Sideways**: zoom ~250 %, the page's right half, a jump. **Looks like:** the view scrolls sideways only when
       the target is out of sight.
-- [ ] **Split View**: a link pressed in the clone. **Looks like:** only the clone moves; each view's bar its own §.
-- [ ] **Page titles**: a book (a part page, a chapter page, a page with three sections). **Looks like:** the part
+- [ ] [dev rig] **Split View**: a link pressed in the clone. **Looks like:** only the clone moves; each view's bar its own §.
+- [ ] [dev rig] **Page titles**: a book (a part page, a chapter page, a page with three sections). **Looks like:** the part
       page says its part, the chapter page its chapter with *(+N)*, a page with no heading the section continuing;
       no title changes after the page appears.
-- [ ] **The fixtures' crosses**: dests.pdf's outline rows. **Looks like:** each lands its blue cross on the cropped,
+- [ ] [dev rig] **The fixtures' crosses**: dests.pdf's outline rows. **Looks like:** each lands its blue cross on the cropped,
       rotated and offset pages; FitR and Fit rows at the page top.
-- [ ] **Another file**: dests.pdf's GoToR link. **Looks like:** the hover shows `file:other.pdf#…`; a press says
+- [ ] [dev rig] **Another file**: dests.pdf's GoToR link. **Looks like:** the hover shows `file:other.pdf#…`; a press says
       *that link goes to another file -- other.pdf* and the view stays.
 
 ## 31. Pages at 125 and 150 % — new, 2026-12-10
 
 PLAN, *Pages drawn at the display's pixels*. The headless half is tools/harness/dpi_probe.py, test_layout and
-test_renderer; the dev rig's real-scale rows are the agents'. Use `tests/fixtures/verify.pdf` (copied).
+test_renderer; the dev rig's real-scale rows are the agents'. Use `tests/fixtures/verify.pdf` (copied). Measured on
+your display (PLAN): pp. 1-2 exact at 125 % and 150 % at full width, and a live switch from 125 % to 100 % (X-DPI-LIVE).
 
+- [ ] [dev rig] **A narrower window and a live switch to 150 %, measured** (only while you have set Windows to 125 %:
+      the rig never changes the display; unmeasured so far). verify.pdf at fit width, page_gap 22, pages 1 to 7;
+      then the window a few centimetres narrower; then you switch Windows to 150 % with the tab open. **Working:**
+      at each width and after the switch every page in sight is pixel for pixel its PNG (the rows125 reads: the paper
+      box's px against the raster's, the high-frequency ratio 1.000), and the switch refits once, at the same place.
 - [ ] **Your eye, at two widths, and a scale change while Sublime runs**: Windows at 125 %, page_gap at its default
       22, verify.pdf at fit width, pages 1 to 7 one after the other; then make the window a little narrower (a few
       centimetres) and look again; then, with the tab open, Settings ▸
@@ -1408,11 +1426,13 @@ test_renderer; the dev rig's real-scale rows are the agents'. Use `tests/fixture
 
 ## 7. Before release (M5), and only then
 
-- [ ] `selfcheck.py` still has no automated coverage beyond its find UI
-      line, which `findui_probe.py` runs, and its Copy ▸ Image line, which
-      `copy_image_probe.py` row 10.20 runs.
-- [ ] "Open PDF" lands at the end of the File menu, because Sublime's own
-      File children carry no `id` to anchor against.
+- [ ] [dev rig] **The self-check, end to end, on the release build.** `selfcheck.py`
+      has no automated coverage beyond its find UI line, which `findui_probe.py`
+      runs, and its Copy ▸ Image line, which `copy_image_probe.py` row 10.20 runs:
+      run *PdfPane: Self-check* on the release build and read every section.
+- [ ] **"Open PDF…" at the end of the File menu: fine for release?** (your call).
+      It lands there because Sublime's own File children carry no `id` to anchor
+      against.
 
 ---
 
@@ -1650,6 +1670,23 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] RQ1 and RQ8 (ASSUMED in the undo design): does Edit > Undo's caption stay "Undo Pdf Pane Replace", and what does Edit > Redo read after a restart (ec0ae2e, 2026-12-11, 4215 x3 + 4213 each, rq14 and rq28)? | **RQ1 in a session only**: in every state measured in a session (opened, marked, saved, undone past the save point, a new edit, saved again; ctrl+z, ctrl+y, ctrl+z) *Edit* reads "Undo Pdf Pane Replace | Repeat Pdf Pane Replace" (a text view in the same run: "Undo / Repeat Insert Characters"); after a hot-exit restart the same (save-net-314's); after a `hot_exit`-off restart the same until ctrl+y, and after it "Undo Pdf Pane Redo Mark | Repeat Pdf Pane Redo Mark" -- your eye, §28. **RQ8 confirmed, and wider**: *Edit ▸ Redo* reads "Repeat Pdf Pane Replace" after both kinds of restart AND in a session, in every state, while ctrl+y redoes. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq14 20261211-062328, -064100, -070259; rq28 -062024/-062151, -064356/-064523, -070555/-070722; 4213 rq14 -073043, rq28 -073312/-073411; pilot rq14 -061731). |
 | [dev rig] RQ2 (ASSUMED in the undo design): with `hot_exit` off and open files remembered, does a clean PdfPane tab come back read from the file (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes**: both settings read back in memory at the run's start and its last step; the session stores r.pdf's buffer with no contents (an undo stack of 1), its sheet keeping `pdf_pane_history`, `pdf_pane_dot` and `pdf_pane_identity`; at the restart the view holds the PDF's bytes read as text at `plugin_loaded` (103,370 characters, clean), then PdfPane shows it (70 pages, nothing pending, clean). The history crossed the restart: ctrl+y redoes the saved removal ("put back the highlight -- put back into r.pdf on the next save -- ctrl+z to undo", 1 pending, dirty). Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq28, as above). |
 | [dev rig] RQ4 (ASSUMED in the undo design): a new edit after undoing past the save point -- dirty until saved (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes**: after ctrl+z past the save point ("took back the highlight -- removed from r.pdf on the next save -- ctrl+y to redo") and a new highlight the tab is dirty at +0 and +2 s, and still after ctrl+y ("nothing to redo"); ctrl+s says "wrote 1 mark, removed 1 into r.pdf" and the tab is clean, 4 highlights in the file; a text view in the same run the same. The line's wording is your eye, §28. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq14, as above). |
+| A document over the save-rescue limit says so instead of pretending (§3)? | **Moot: there is no limit any more.** The save net's (C), commit 2 (2026-10-31) took `RESCUE_LIMIT`, the snapshot and `put_back` out; every save of a PDF tab is diverted, whatever the PDF's size (`docs/PLAN.md`, the save net v3.14, *(C), commit 2*; `test_wiring` pins `RESCUE_LIMIT` gone). |
+| Find's fallback prompt (§3): does ctrl+f show the old query selected, typing replace it, and alt+r keep what stands there (the dev rig, 0648453, 2026-11-06, 4215 + 4213, 3/3, the prompt forced with `findui.fall_back`)? | **Yes**: `V.select_panel_text` selects the query at an open and at ctrl+f; "the" open, alt+r, x gives "x"; a typed "the", alt+r, x gives "thex". The mode's caption is not seen while the prompt stays up (X-PROMPT-MODE, declared). `docs/PLAN.md`, *Input panels (the rig, 4215, 2026-11-06)*; record `~/.claude-scratch/pdfpane/native-open/rig/README.txt`, *Master 0648453: panels*. |
+| [dev rig] ctrl+h in a PDF tab, re-checked (§8c): the find panel, and "PdfPane: this is a reader; nothing to replace" still on the bar after the park, for some six seconds (95c58db, 2026-11-22, 4215)? | **Yes**: set at ctrl+h (08:20:37.957), on the bar with the find panel open, erased at ctrl+h + 6.006 s; ctrl+h opens Sublime's find panel (`find:input`) also from Find All's list (R9, d69c443, 2026-11-15). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find line inferences (95c58db)*, "ctrl+h race", and *R9*. |
+| [dev rig] In Selection on, then Find Prev (§8d): does the landing read `anomaly=True` (68ae92d, 2026-11-14, 4215 + 4213, fa-isel2's arm P, In Selection's state read from its button's pixel)? | **There is no landing**: with In Selection on, the toggle, Find, Find Prev and Find again gave no landing and no line, and Sublime's own bar said "Unable to find the in selection" -- nothing is searched inside, and no find is applied unreported (as *In selection, on and off?* above). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *In-selection fix 68ae92d*, (2). |
+| §8f's project file edited outside Sublime (a record): does the code tab follow, and the PDF tab -- at once, after a click, or not at all (box 25's dev-rig check, afcf5b6 and 47589c7, 2026-10-15, 4213)? | **Neither follows**: nothing changed within ~20 s on either commit, the code tab included, Sublime in front throughout; ctrl+1 changed nothing. Record: `~/.claude-scratch/pdfpane/box25/devrig-check/README.txt`, *l4*. |
+| [dev rig] Vintage on (§8h): does ctrl+f in a PDF tab open PdfPane's prompt and say why (95c58db, 2026-11-22, 4215, the find-line inferences' O3)? | **Yes**: with `ignored_packages` [] in the rig's Preferences, the standing reason read "Vintage is on, ..." and ctrl+f put the focus in the prompt (`input:input`), its line on the bar beside "INSERT MODE". The whole bar line, the self-check's line and the way back stay a [dev rig] box (§8h). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find line inferences (95c58db)*, O3. |
+| Only on a Mac (§8k): is Find All Under ctrl+cmd+g, as PdfPane binds it in a PDF tab? | **Yes**: Sublime's own `Default (OSX).sublime-keymap` (build 4215, read from the dev rig's `Default.sublime-package`, 2026-12-11) binds `ctrl+super+g` to `find_all_under`, the key PdfPane's OSX keymap binds. |
+| [dev rig] §10's rename, then save: does the tab follow the new name and the save write the mark into the renamed file (save-net-314 b2f2dea, 2026-10-24, 4213, R38; ec0ae2e, 2026-12-11, 4215)? | **Yes**: R38 (b), a rename on `\\wsl.localhost` (case-sensitive) then ctrl+s or *File ▸ Save*, 6/6: "thesis.pdf was renamed to Thesis.pdf -- this tab follows it", the mark written once, no box; R38 (a) on C:\ the same, 6/6; a rename to `renamed.pdf` across a hot-exit restart follows with the same line (3/3, 2026-10-24) and ctrl+s says "wrote 1 mark into renamed.pdf" (2026-12-11). The rename was Sublime's `rename_file` with the new name given. Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *R38*, *BLOCK 3*; `~/.claude-scratch/pdfpane/vfy1/answers.md`, s314. |
+| [dev rig] §10's locked PDF, then ctrl+w and *Save*: one Sublime box, the tab kept and dirty with its line, and the mark written once the file is free (save-net-314's acceptance, R10 and R32, b2f2dea, 2026-10-24, 4213)? | **Yes**: held by another program, "Unable to save" only; read-only, the write-protected box, then "Unable to save"; the PDF's sha unchanged after every refusal; the tab stays, dirty, its mark pending, with "your 1 mark is not in c.pdf yet -- the last save attempt found it read-only; clear that, then save again" (R32, 9/9); cleared or released, one save writes the mark once. A close's *Save* still shows Sublime's box under quiet ctrl+s. Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *ACCEPTANCE b2f2dea*, R10, R32. |
+| [dev rig] §10's *Don't Save* on the original, then the clone: does the clone keep the mark, and its save write it once (save-net-314, CLOSE-SELECTED (c) on 437ae58 and RECHECK 30fe34c, 2026-10-25, 4213)? | **Yes**: ctrl+w on the original, the clone open, *Nein*: the clone is the heir, dirty with the mark, and ctrl+s writes it once (116992 B, "Highlight:" once, 3/3); Close Tab and the tab menu's other closes the same, the original's pending mark carried into the clone (24/24). Record: `~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, *CLOSE-SELECTED* (c), *RECHECK 30fe34c* ("master's plain ctrl+w arms on the build"). |
+| [dev rig] Find All's status line (§13): `PdfPane: Find All "…" -- the list is in the panel below`, never Sublime's `Found N matches`, gone when the list closes; spaces only say `search first, then Find All lists them` (the find-all final build 0413c6b, 2026-11-16, 4215 + 4213)? | **Yes, with one flash**: the line at +0/+1/+3 s; the whitespace-only line at +0/+1/+3 s with no "Found N"; Escape at ~1.5 s took it away by +300 ms; Sublime's "Found 26 matches" (the decoys' count) showed once in 12 grabs, at +0 on 4213, painted before PdfPane's line, gone within a second. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find All final build (0413c6b)*, 4. |
+| [dev rig] A covered PDF, the panel form (§13): does the bar say `… is not in front -- Enter brings it`, and a click on the PDF's tab take it away (0413c6b, 2026-11-16, 4215 + 4213, P4)? | **Yes**: every Down posted it and the bar showed it at +0/+0.4/+1.2 s; a real click on the PDF's tab: gone at the first grab. The list's header was not read: a [dev rig] box (§13). Record: as above, 4 (P4). |
+| [dev rig] Results tabs beside the PDF (§13): the PDF and the newest list selected, the keyboard in the list, older lists behind, your own ctrl+click kept, and the panel's `keep in a tab` (0413c6b and e1c1e44 = its code, 2026-11-16, 4215 + 4213)? | **Yes**: three Find Alls in the tab form leave [main.tex, newest, main.pdf] selected, the keyboard in the newest, the older ones out of the selection; a list you put beside the PDF yourself stays (four panes); `keep in a tab` from the panel joins the same way, the new tab beside the sheet that joined the selection last. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find All final build (0413c6b)*, 5, and *F5 cause* (arm b). |
+| [dev rig] A closed PDF's frozen tab opens it again at the match (§13; find-all v3.18 RZ, f7ea55d, 2026-11-16, 4215 + 4213)? | **Yes**: Enter, keypad Enter and a real double-click on a row's text each opened the PDF beside the results tab (`.tex \| results \| PDF`, all selected, the keyboard in the PDF), one landing on the row's page, the band on the row's word, also after zooming in twice and out once; no "opening …" beside '"anchor" (the list) -- page N'; alt+left went back to where it opened; the PDF rewritten while closed: "main.pdf changed on disk since this list read it -- open it and Find All again", nothing opened; after a restart: "this list is frozen -- main.pdf was closed, and its matches were not kept across the restart …". pgfmanual's fresh reopen did not land then (fixed since: §14, *Fresh-open landings*). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Reopen (f7ea55d)*. |
+| [dev rig] Box a1 on a real absent tool (§23): a NixOS PDF with no mutool there and the Windows mutool set (RG5, b7c44c3, 2026-12-08, 4215)? | **Yes, as designed**: the PDF opens (300 pages, the Windows mutool), then ONE box, title "Sublime Text", a single OK, the a1 text; a second PDF of NixOS: no box; both bars "a.pdf: Windows mutool (no mutool in NixOS; slower saves of large PDFs)". Its look stays yours (§23). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RG5. |
+| [dev rig] The pick box's buttons on this German Windows (§24; RP1 and RP3, b7c44c3, 2026-12-08, 4215 + 4213)? | "Reopen 4 tabs \| Abbrechen" (four tabs changed) and "Reopen n.pdf (closes the second view of n.pdf) \| Abbrechen" (a tab with a clone). The title was not recorded; the look stays yours (§24). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RP1, RP3. |
+| UP1's PATH half (§24): does your PATH hold `WinGet\Links` or the versioned folder? | **The versioned folder**: `cmd.exe /c where mutool` (launched from WSL, 2026-12-05, after your "I just installed it with winget") printed `…\WinGet\Packages\ArtifexSoftware.mutool_…\mupdf-1.28.5-windows\mutool.exe`, not `WinGet\Links`. |
 
 ## Standing platform facts
 

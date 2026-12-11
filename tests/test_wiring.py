@@ -757,33 +757,33 @@ class TestThePlatformWords(unittest.TestCase):
 class TestTheOpenList(unittest.TestCase):
     """docs/VERIFY.md is the open list only (his rule): a ticked box leaves
     it in the same turn, so none is ticked; and the header's counts are the
-    open boxes', the frozen rig's [rig] and the dev rig's [dev rig] each
-    (review 10's F9 and review 11's C2: the dev rig's Copy > Image jobs,
-    run, left the list)."""
+    open boxes', the dev rig's [dev rig] and his, each (review 10's F9 and
+    review 11's C2: the dev rig's Copy > Image jobs, run, left the list).
+    The frozen rig's [rig] tag is retired (2026-12-11): no box wears it."""
 
     def test_no_box_is_ticked(self):
         ticked = [line for line in _read("docs/VERIFY.md").splitlines()
                   if re.match(r"\s*- \[[xX]\]", line)]
         self.assertEqual(ticked, [])
 
-    def test_the_rig_count(self):
-        text = _read("docs/VERIFY.md")
-        said = re.search(r"\*\*Boxes marked \[rig\] are the rig's, not yours"
-                         r"\*\* \(classed 2026-09-29\): (\d+) are\s+left",
-                         text)
-        self.assertIsNotNone(said)
-        boxes = [line for line in text.splitlines()
+    def test_no_box_wears_the_retired_rig_tag(self):
+        boxes = [line for line in _read("docs/VERIFY.md").splitlines()
                  if line.startswith("- [ ]") and "[rig]" in line]
-        self.assertEqual(int(said.group(1)), len(boxes))
+        self.assertEqual(boxes, [])
 
-    def test_the_dev_rig_count(self):
+    def test_the_counts(self):
         text = _read("docs/VERIFY.md")
-        said = re.search(r"Boxes marked \[dev rig\] are the dev rig's"
-                         r"[^:]*:\s+(\d+) are\s+open", text)
+        said = re.search(r"\*\*(\d+) boxes are open\. The (\d+) marked "
+                         r"\[dev rig\] are the dev rig's", text)
         self.assertIsNotNone(said)
-        boxes = [line for line in text.splitlines()
-                 if line.startswith("- [ ] [dev rig]")]
+        his = re.search(r"\*\*Yours: (\d+) boxes\*\*", text)
+        self.assertIsNotNone(his)
+        lines = text.splitlines()
+        boxes = [line for line in lines if line.startswith("- [ ]")]
+        rig = [line for line in boxes if line.startswith("- [ ] [dev rig]")]
         self.assertEqual(int(said.group(1)), len(boxes))
+        self.assertEqual(int(said.group(2)), len(rig))
+        self.assertEqual(int(his.group(1)), len(boxes) - len(rig))
 
 
 class TestTheIndexingRow(unittest.TestCase):

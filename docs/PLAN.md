@@ -12097,10 +12097,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        selection in the other.
      - **Only the owner reads landings and waits for them.** A clone in another window
        that searches takes the line, and this window's buttons do nothing until F3,
-       Enter or typing lays its own decoys. He was told and did not object, so it stays
-       that way. A late hit in `reveal_hit` moves only a line this view owns.
+       Enter or typing lays its own decoys. Whether that may stay is his call and
+       unconfirmed: he was told, and VERIFY §8i asks him (*Clones in two windows*). A late
+       hit in `reveal_hit` moves only a line this view owns.
      - **Folds.** The suffix is folded and unfolded in every view of the buffer
-       (`buffer().views()`), because whether Sublime keeps folds per view is unmeasured.
+       (`buffer().views()`), because whether Sublime keeps folds per view is unmeasured
+       (VERIFY §8i's [dev rig] box *Are folds per view or per buffer?* measures it).
      - **After a rewrite of the whole buffer**, the other clone pushes its phantoms
        again.
      - **Q5 treats a sibling clone as another tab:** its own reading position.

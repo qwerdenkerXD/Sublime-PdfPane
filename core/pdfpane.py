@@ -8076,8 +8076,9 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
     """Right-click an annotation, choose this, and it goes on the next save.
 
     Only annotations already in the file: an unsaved one is taken back with
-    ctrl+z or with "Discard unsaved changes" (ctrl+y puts either back),
-    neither of which touches the document.
+    ctrl+z (ctrl+y puts it back) or with "Discard unsaved changes" (ctrl+z
+    brings back what still fits the document), neither of which touches
+    the document.
     """
 
     def want_event(self):
