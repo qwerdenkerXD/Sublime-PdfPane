@@ -155,7 +155,8 @@ wake, a re-attach.
 - **Renamed** (his lemma on names; "left" mixed "left behind" with the side): `Place.point_left` ->
   `Place.resume_point`; `Viewer._place_left` removed for `Place.restore_resume_point`. New: `resume_point_of`,
   `save_resume_point`, `handoff_pair`, `write_handoff`, `x_for_h`, the module's `parse_resume_point`, `saved_page`.
-- **Rows.** `tools/harness/restspot_probe.py` RS-1..RS-13 (RS-9 is status_probe's: the settings writes counted per
+- **Rows.** `tools/harness/restspot_probe.py` RS-1..RS-13 and RS-3b (the review's: the slow beat writes a hidden view
+  only when its place changed) (RS-9 is status_probe's: the settings writes counted per
   key -- the page key keeps its bound, the resume point at most one write per two ticks; amendment 1); landing_probe
   L14 (a clone in the wait with no place of its own leaves none; the heir's pair beats `_give_keys`' page; the heir
   wheeled since its last tick) and its adopt family (an orphan's survivor, a closed keyed view's survivor with and
@@ -164,6 +165,17 @@ wake, a re-attach.
   `[0, 0.98, 0.55]` off its unlaid rows. Two rows follow the rule: native_probe row 61 (c) (a clone now carries its
   own `pdf_pane_anchor`) and boot_probe's search-carried route (its tab is read by a tick before the reload: a view
   never laid with no stored place leaves nothing).
+
+**The rig (vhE, 2026-12-11, the build at 8f2744e; master 56db866 the same day as the control; record
+`~/.claude-scratch/pdfpane/vhE/answers.md`).** Master: the tab 11766 -> 11298, no `pdf_pane_anchor` in the session.
+R2, box 502 with the build: (a) the last window's ✕ and (b) File ▸ Exit -- tab 11766 -> 11766, clone 21892 -> 21892,
+the asleep tabs at their y at first activation (4215 ×3 + 4213, 4215 ×2); (c) a second untouched restart the same,
+the asleep tabs' keys intact while still asleep; (d)+(e) tab and clone wheeled mid-page, exact; (f) y exact, x off
+(X-HIDDEN-CLONE-X); (g) hot exit off, a lone clean tab: y exact (the start attached the view in place, so the keyed
+take's copy was not on this route); (h) a project window's reopen, exact, with `hot_exit_projects` as shipped and
+false. `pdf_pane_anchor[0] + 1 == pdf_pane_page` in every session. R5: X-WIDTH-SKEW as predicted. R6: the pair agreed
+in 60 of 60 readings, tab and clone alike. R7: 30 rests on big20k recorded, one write each, no change on screen from
+any write (the scrollbar could show only a jump on 20,000 pages; none).
 
 **His answers to the design's questions (2026-12-11), no behaviour change:**
 - **Q-A** (a fresh open -- the tab closed, the PDF opened again -- keeps only the page, places.json): "that's how
@@ -192,19 +204,22 @@ written by the slow beat within ~0.7 s).
 - X-SCHEME-RACE (pre-existing): an async anchor set between `sync_scheme`'s two statements gives one extra scheme
   reading, never a wrong scheme; the page key has the same exposure.
 - X-HIDDEN-OWED: a hidden laid place with a landing owed keeps its older pair until it is seen.
-- X-HIDDEN-CLONE-X (if the rig's R2 (f) shows it): a clone hidden at the restart and zoomed past fit comes back up to
-  half a viewport sideways if a hidden view's extent is not its real one; its y is exact.
+- X-HIDDEN-CLONE-X (seen, rig R2 (f), vhE 2026-12-11, 4215 ×2): a clone hidden behind another tab at the restart and
+  zoomed past fit reads `viewport_extent()` (0, 0), so `x_for_h` places it at the wrong x (x 0 before the exit, shown
+  at x 318 of an 845 px view); its first rest then keeps that x for the next restart. Its y is exact.
 - X-WIDTH-SKEW: a restart at another window width under fit width lands `(1-f)·c·|1/h' - 1/h|` of the image off
-  (~9 px at a page's top for chrome 30, image 1000 -> 700 px); the rig's R5 measures it.
+  (~9 px at a page's top for chrome 30, image 1000 -> 700 px); rig R5 (vhE, 4215 ×2, a view 1751 -> 1191 px): 3.77 pt
+  at a page's top against 3.96 predicted, 1.85 pt mid-page against 2.01.
 - X-START-LAID-UNCOUNTED (pre-existing): the page-top and `place_x` start roads stay uncounted, so at a plugin reload a
   place laid at `_loaded` with no resume point to take can be undone by an adoption captured before it.
 - A crash: a Sublime crash restores the last auto-save's pair (written ~31 s after launch, ~35 s after tabs opened
-  or closed, 0.5 s after a save, at view closes -- R3), a plugin-host crash the last rest (`carry_out` does not run).
+  or closed (a view's close counts as such a change), 0.5 s after a save -- R3), a plugin-host crash the last rest (`carry_out` does not run).
 - X-RELOAD-UNLAID: a plugin reload of a view never laid with no stored place (a fresh open's wait, PdfPane's
   placement still owed to nothing) leaves no resume point -- `handoff_pair`'s skip is the design's for every place,
   not only a clone -- so it lands by its page key or `place_x`; master wrote its viewport y (design 3: a view that is
   no reading records nothing).
-- Not in this build: the 502 focus half (the clone active after the restart) -- unmeasured with PdfPane off.
+- Not in this build: the 502 focus half (the clone active after the restart) -- Sublime's own, PdfPane off the same
+  (vhD); no guard (the main session's call under his "no guard against Sublime behavior").
 
 ## PdfPane: Status and PdfPane: Report a bug, in place of the self-check and the diagnostics  *(built 2026-12-11, branch `status-report`)*
 
@@ -12452,9 +12467,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      #303841), no host line or fold in any view, and Sublime's console with no *"Unable to
      find"* and no error line. Hot exit did not bring the find panel back. The searched tab
      came back at its page's top, 468 px higher than it was (y 11766 -> 11298 at zoom 0.6),
-     because a restart restores `pdf_pane_page`, not the point: **being built** (his
-     decision 2026-12-11, *"ok, then write on rest"*); the dev rig re-checks the restored
-     place after that build. The clone, not the view that had the focus, is active after
+     because a restart restored `pdf_pane_page`, not the point: **fixed** by *The restart
+     spot* (his decision 2026-12-11, *"ok, then write on rest"*); the rig's re-check: 11766
+     -> 11766 (vhE). The clone, not the view that had the focus, is active after
      the restart: Sublime's own, the later sheet of the two-sheet selection, PdfPane off the
      same (the dev rig, aca3844, 2026-12-11, 4215 ×2 each way; `vhD/answers.md`, 502).
    - **The generated scheme files deleted by hand: declared, class 3, the main session's
