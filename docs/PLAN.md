@@ -13032,7 +13032,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     the PDF's viewport 702 × 544; 1100 × 820 -> 957 × 705), so the restore changes no width.
     RG1/RG2: big10k p. 5000, scan150 p. 150 and scan300 p. 300 land at on_ready, with and
     without a build beside, the store only None then the target (`LAST_EXIT_S` above).
-  - **Open:** his eye on the wait, the jump and the wording (VERIFY §14).
+  - **Open:** his eye on the jump, RL-1 and FS-4 (VERIFY §14); the wait itself is moot (his word, 2026-12-11: no fresh open waits on 0cc60fc).
 - **Links in side by side and Split View act on the first click (built 2026-11-17 on
   branch `links-fix`, on a3b4906; design `~/.claude-scratch/pdfpane/links-fix/design.md`,
   after its attack `links-fix/attack.md`).** His report (2026-11-17, his words): "1.
