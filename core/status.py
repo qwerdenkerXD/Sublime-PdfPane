@@ -471,16 +471,26 @@ def _sublime_line():
         sys.version.split()[0])
 
 
-def _os_line():
-    """The OS by its build (r3a1 #7): Windows' platform_version (the
-    running OS's, read from kernel32's version resource; `.build` is what
-    the process is told, 9200 without a manifest saying Windows 10), its
-    `.build` only where that is missing."""
-    name = sublime.platform()
-    if name == "windows":
+def _windows_build():
+    """The running Windows' build: platform.version()'s third part, which
+    names it (the dev rig, 2026-12-11: "10.0.26300" on a 26300 machine,
+    where getwindowsversion's platform_version, kernel32's file version on
+    an enablement-package build, says 26100 and its `.build` 9200); those
+    two only where platform.version() gives no number."""
+    try:
+        return int(platform.version().split(".")[2])
+    except Exception:
         info = sys.getwindowsversion()
         version = getattr(info, "platform_version", None)
-        build = version[2] if version else info.build
+        return version[2] if version else info.build
+
+
+def _os_line():
+    """The OS by its build (r3a1 #7; P12 measured): Windows 11 from build
+    22000 on."""
+    name = sublime.platform()
+    if name == "windows":
+        build = _windows_build()
         return "Windows %s (build %d)" % ("11" if build >= 22000 else "10",
                                           build)
     if name == "osx":

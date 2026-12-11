@@ -120,7 +120,16 @@ class View(BufferView):
 
 
 class Panel(View):
+    """An output panel: a first write into it leaves its whole text
+    selected, as the dev rig measured (2026-12-11, [[0, 1572]])."""
+
     def element(self): return "output:output"
+
+    def _edit(self, a, b, text, undoable=True):
+        empty = not self.text
+        View._edit(self, a, b, text, undoable)
+        if empty and self.text:
+            self.selection[:] = [sublime.Region(0, len(self.text))]
 
 
 class InputPanel:
@@ -435,6 +444,9 @@ def snapshot():
           window.created == [S.PANEL] and panel is not None
           and window.panel == "output." + S.PANEL and panel.read_only
           and panel.undo_clears == 2, repr((window.created, window.panel)))
+    check("P-1 the caret at the top, nothing selected (a first write selects "
+          "it all)", [(r.a, r.b) for r in panel.selection] == [(0, 0)],
+          repr([(r.a, r.b) for r in panel.selection]))
     lines = panel_lines(window)
     native = V.all_locations()[0]
     check("P-1 the header is dated, the parts in order",
@@ -684,11 +696,11 @@ def input_panel():
           and window.panel == "input" and window.input.cancelled == 0
           and MESSAGES == [
               "PdfPane: Status would close the input box that is open -- "
-              "finish it, or close it with Escape, then run PdfPane: Status "
-              "again",
+              "click back into it and finish it, or press Escape there, then "
+              "run PdfPane: Status again",
               "PdfPane: Report a bug would close the input box that is open "
-              "-- finish it, or close it with Escape, then run PdfPane: "
-              "Report a bug again"], repr((window.created, MESSAGES)))
+              "-- click back into it and finish it, or press Escape there, "
+              "then run PdfPane: Report a bug again"], repr((window.created, MESSAGES)))
 
 
 # ----------------------------------------------------------------------
@@ -767,8 +779,12 @@ def the_report():
     window = tabs.window
     real_platform, real_scale = sublime.platform, V.read_scale
     sublime.platform = lambda: "windows"
+    # As the dev rig measured on a 26300 machine (P12): platform_version
+    # names kernel32's 26100, .build 9200, platform.version() the OS.
     sys.getwindowsversion = lambda: types.SimpleNamespace(
         build=9200, platform_version=(10, 0, 26100))
+    real_version = S.platform.version
+    S.platform.version = lambda: "10.0.26300"
     V.read_scale = lambda view: 1.25
     V._UI_SCALE[:] = [1.0]
     had_channel = hasattr(sublime, "channel")
@@ -778,6 +794,7 @@ def the_report():
         view = report(window)
     finally:
         sublime.platform, V.read_scale = real_platform, real_scale
+        S.platform.version = real_version
         del sys.getwindowsversion
     text = view.text
     lines = text.split("\n")
@@ -802,7 +819,7 @@ def the_report():
                    environment[0]) is not None
           and environment[1] == "Sublime Text   4213 unknown channel, "
           "windows x64, plugin host Python %s" % sys.version.split()[0]
-          and environment[2] == "OS             Windows 11 (build 26100)"
+          and environment[2] == "OS             Windows 11 (build 26300)"
           and environment[3] == "PdfPane        " + S.LOADED
           and environment[4] == "display scale  1.25 for this window "
           "(Preferences' ui_scale 1.0)"

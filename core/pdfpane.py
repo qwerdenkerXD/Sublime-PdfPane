@@ -8185,10 +8185,12 @@ def _input_panel_up(window):
 def _wait_for_prompt(caption):
     """What `PdfPane: <caption>` says while an input panel is up. No Enter:
     in PdfPane's find prompt Enter steps, and Escape closes every input
-    panel."""
-    return ("PdfPane: %s would close the input box that is open -- finish "
-            "it, or close it with Escape, then run PdfPane: %s again"
-            % (caption, caption))
+    panel -- pressed there: after a refusal from the palette the focus is
+    back in the file, where Escape with a search up clears the search and
+    leaves the prompt open (the dev rig, 2026-12-11)."""
+    return ("PdfPane: %s would close the input box that is open -- click "
+            "back into it and finish it, or press Escape there, then run "
+            "PdfPane: %s again" % (caption, caption))
 
 
 class PdfPaneStatusCommand(sublime_plugin.WindowCommand):
@@ -8217,6 +8219,10 @@ class PdfPaneStatusCommand(sublime_plugin.WindowCommand):
         finally:
             panel.set_read_only(True)
         panel.clear_undo_stack()
+        # A first write into a new panel leaves its whole text selected (the
+        # dev rig, 2026-12-11): the caret at the top instead.
+        panel.sel().clear()
+        panel.sel().add(sublime.Region(0))
         window.run_command("show_panel", {"panel": "output." + status.PANEL})
 
 
