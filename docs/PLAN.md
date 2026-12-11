@@ -1295,6 +1295,8 @@ line; 1525/1529/1542 (D4: ctrl+z takes HIS edit back; one effect per mark, so 15
 9303 (back to the file's text is never refused by a lock); native_probe 61/71 and disk_probe D15/M1 (a derived list is
 compared by mark id).
 
+**Undo in a clone (VERIFY box 525, the dev rig 2026-12-11; fixed 2026-12-11):** a step's reveal and flash land in the view the key or menu was used in (his C6b rule) -- ctrl+z/ctrl+y, Edit ▸ Undo/Redo and the swapped soft_undo/soft_redo/redo_or_repeat, Discard, and Remove of a pending mark -- judged and scrolled in that view's own rows; from the tab nothing changed, and a forward search still lands in the tab (X-CLONE-FWD). The flash is the buffer's, drawn in every view. native_probe row 127; clone inventory `_in_sight` T→P. Declared (class 3): the reveal's retry stops once its clone is closed, and no row pins that stop (the reviewer's probe rows 9004a/b in `~/.claude-scratch/pdfpane/undo-clone-review/review_probe.py` do).
+
 ## Finding the PDF of a .tex: the one build that lists it, the list, the pick remembered (findpdf)  *(built 2026-12-08, branch `findpdf`)*
 
 **What and why.** An `\include`d chapter has no `% !TEX root`, no `pdf_pane_pdf` and no PDF of its own name, so its
