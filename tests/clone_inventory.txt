@@ -327,11 +327,9 @@ core/viewer.py:1686	Place.scroll_by	self.view(other class)	Place	P	the place's o
 core/viewer.py:1687	Place.scroll_by	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1693	Place.scroll_by	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1694	Place.scroll_by	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
-core/viewer.py:1722	Place._h_anchor_from	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:2223	Place.fit_x	self.view(other class)	Place	P	the place's own view (Place, 2.6b): F-1 reads its own width
 core/viewer.py:3997	Place.band_landing	self.view(other class)	Place	P	the place's own view (Place, 2.6b): a forward search's band lands in its own width and height
 core/viewer.py:4197	Place.across	self.view(other class)	Place	P	the place's own view: a span is brought into sight in its own width
-core/viewer.py:1735	Place.restore_anchor	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1761	Place.select	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
 core/viewer.py:1770	Place.set_status	self.view(other class)	Place	P	the place's own status (F-STATUS)
 core/viewer.py:1777	Place.erase_status	self.view(other class)	Place	P	the place's own status (F-STATUS)
@@ -354,10 +352,8 @@ core/viewer.py:1909	Viewer.__init__	viewer.self.field	ps	B	one PhantomSet per bu
 core/viewer.py:2141	Viewer.start	timer.any	lambda: self._loaded(gen, boxes, warning, error, locked, on_	N	not bound to a view (a window, the generation, a job, a search generation)
 core/viewer.py:2181	Viewer._loaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:2208	Viewer._loaded	settings.key	pdf_pane_zoom	B	document state on the keyed view
-core/viewer.py:2208	Viewer._loaded	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
-core/viewer.py:2219	Viewer._loaded	settings.key	pdf_pane_page	P	pdf_pane_page per view
-core/viewer.py:2219	Viewer._loaded	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
-core/viewer.py:2235	Viewer._loaded	settings.key	pdf_pane_page	P	pdf_pane_page per view
+core/viewer.py:2208	Viewer._loaded	viewer.self.view	settings	P	each view's own resume point and pdf_pane_page (restore_resume_point, saved_page); zoom/invert/pending stay the keyed view's
+core/viewer.py:2219	Viewer._loaded	viewer.self.view	settings	P	each view's own resume point and pdf_pane_page (restore_resume_point, saved_page); zoom/invert/pending stay the keyed view's
 core/viewer.py:2258	Viewer._loaded	viewer.bare.self.view	arg of save_reason	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2259	Viewer._loaded	viewer.bare.self.view	arg of clear_save_status	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:2260	Viewer._loaded	viewer.bare.self.view	arg of refresh_save_status	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
@@ -387,7 +383,7 @@ core/viewer.py:6995	Viewer._read_scale	viewer.bare.self.view	arg of read_scale	T
 core/viewer.py:2474	Viewer.place	id.keyed	self.places.get	P	the places, by view id (2.6b)
 core/viewer.py:2478	Viewer.place	settings.key	pdf_pane_path	T	a keyed twin has its own Viewer: no place here
 core/viewer.py:2480	Viewer.place	id.keyed	self.places[id]	P	the places, by view id (2.6b)
-core/viewer.py:2506	Viewer.taken_place	id.keyed	self.places.pop	P	the heir's place taken as the Viewer lets go (V7)
+core/viewer.py:2506	Viewer.taken_place	id.keyed	self.places.pop	P	the heir's place taken as the Viewer lets go (V7); its pair on the heir (write_handoff)
 core/viewer.py:2548	Viewer.write_buffer	viewer.bare.self.view	arg of read_landed	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:6381	Viewer.decide	viewer.bare.self.view	arg of saving	T	the keyed view, on purpose: B4's rename follow at the poll's tick names the tab, never while its buffer's save is open
 core/viewer.py:6382	Viewer.decide	viewer.bare.self.view	arg of follow_moved	T	the keyed view, on purpose: B4's rename follow at the poll's tick names the tab, never while its buffer's save is open
@@ -522,10 +518,6 @@ core/viewer.py:6663	Viewer.set_zoom	settings.key	pdf_pane_zoom	B	document state 
 core/viewer.py:6663	Viewer.set_zoom	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:6694	Viewer.reload	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:16233	Viewer.reload	timer.any	lambda: self._reloaded(gen, chrome if self.header()[0] == he	N	not bound to a view (a window, the generation, a job, a search generation)
-core/viewer.py:6731	Viewer._place_left	viewer.self.view	settings	P	pdf_pane_page per view; zoom/invert/pending stay the keyed view's
-core/viewer.py:6738	Viewer._place_left	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
-core/viewer.py:6739	Viewer._place_left	field.on.other	place.h_anchor	P	the place of the view acted in (or each live place)
-core/viewer.py:6742	Viewer._place_left	field.on.other	place.restore_anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:6769	Viewer._reloaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:6774	Viewer._reloaded	viewer.self.view	is_valid	T	the Viewer's life is its keyed view's
 core/viewer.py:6923	Viewer.update_status	field.on.other	place.update_status	P	every place's own status line (F-STATUS)
@@ -686,9 +678,6 @@ core/viewer.py:9698	adopt	x.view	orphan.view.settings	T	the keyed view's carry a
 core/viewer.py:9726	shutdown	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
 core/viewer.py:9731	shutdown	VIEWERS.direct	VIEWERS.clear	B	every Viewer, by design
 core/viewer.py:9814	carry_out	VIEWERS.direct	VIEWERS.items	B	every Viewer, by design
-core/viewer.py:9825	carry_out	settings.key	pdf_pane_anchor	T	pdf_pane_path names the keyed view, by design
-core/viewer.py:9839	carry_out	x.view	viewer.view.is_valid	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
-core/viewer.py:9841	carry_out	x.view	viewer.view.settings	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
 core/viewer.py:9848	drop_carry	id.keyed	_carried.pop	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)
 core/viewer.py:9861	carry_kept	VIEWERS.direct	set(VIEWERS)	B	every Viewer, by design
 core/findui.py:1201	_perform	field.on.other	place.remembered_page	P	a search starts from the place it is made in (C2)
@@ -699,7 +688,6 @@ core/findui.py:2256	_post_if_key_unseen	x.view	place.view.id	B	every live place 
 core/viewer.py:6077	Viewer.start_search	field.on.other	place or self.tab_place.current_page	P	a search starts from its place's page (C2)
 core/viewer.py:1524	Place.rows_laid	self.view(other class)	Place	P	the place's own rows, asked after a reading of them (FINDING 2)
 core/pdfpane.py:5290	PdfPaneOutlineCommand._show	field.on.other	place.push_history	P	the view he is in: its Back holds where it was before the preview (FINDING 4)
-core/viewer.py:2552	Viewer.taken_place	settings.key	pdf_pane_anchor	P	the heir's own point, on the heir: _place_left reads it as the new tab (FINDING 6)
 core/pdfpane.py:941	PdfPaneSaveAskCommand.run	for_view	V.for_view(view)	T	the keyed view, on purpose: ctrl+s's ask is the tab's (tab_of), its marks' state
 core/pdfpane.py:942	PdfPaneSaveAskCommand.run	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/pdfpane.py:945	PdfPaneSaveAskCommand.run	settings.key	pdf_pane_disk_changed	B	the declined-reload rule: the declined state is the buffer's, said on every view
@@ -1026,3 +1014,15 @@ core/pdfpane.py:562	take_over	settings.key	pdf_pane_identity	B	document state on
 core/pdfpane.py:608	attach_taken	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design: the taken tab (the take's new tab, a wake's or a rebuild's keyed view; the take's mark lives there, never on a clone)
 core/viewer.py:5828	Viewer._woken	viewer.bare.self.view	arg of _taken_attach	T	the wake reads the take's mark on the keyed view, where take_over set it (a clone's activation wakes the buffer's one Viewer)
 core/viewer.py:5832	Viewer._woken	viewer.bare.self.view	arg of taken	T	the wake re-attaches the keyed view by the take's rules (R-START 2.4), as its _kept attach does (#6, AS-1)
+core/viewer.py:5015	Place.save_resume_point	settings.key	pdf_pane_anchor	P	the place's own view: its resume point at rest or on the slow beat (the restart spot)
+core/viewer.py:5015	Place.save_resume_point	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
+core/viewer.py:5040	Place.write_handoff	self.view(other class)	Place	P	the place's own view: its resume point and page, the pair (the restart spot)
+core/viewer.py:5055	Place.restore_resume_point	self.view(other class)	Place	P	each view's own pair, read at a start (the restart spot)
+core/viewer.py:5105	Place.x_for_h	self.view(other class)	Place	P	the place's own view (Place, 2.6b)
+core/viewer.py:16899	Viewer._slow_beat	id.keyed	in live_ids	P	each listed place's own view: S's reading, no API call (the restart spot 1.5)
+core/viewer.py:16899	Viewer._slow_beat	x.view	place.view.id	P	each listed place's own view: S's reading, no API call (the restart spot 1.5)
+core/viewer.py:16904	Viewer._slow_beat	field.on.other	place.destinations	P	each live place's count, read before its stored place (N2, F5)
+core/viewer.py:16905	Viewer._slow_beat	field.on.other	place.last_anchor	P	each live place's stored place, its resume point written (the restart spot 1.5)
+core/viewer.py:16905	Viewer._slow_beat	field.on.other	place.last_position	P	each live place's stored place, its resume point written (the restart spot 1.5)
+core/viewer.py:20967	carry_of	settings.key	pdf_pane_anchor	T	the keyed view's own pair, onto the tab it opens (the keyed take, R-REOPEN; the restart spot S1)
+core/viewer.py:22778	carry_out	x.view	place.view.is_valid	P	each live place's own view: its pair (write_handoff; the restart spot, call 4)

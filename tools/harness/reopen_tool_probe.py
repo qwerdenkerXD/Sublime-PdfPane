@@ -453,7 +453,7 @@ def _():
         s.set("pdf_pane_saveas_kept", ["probe", "kept copy"])
         V.set_save_status(view, "noroom", "deb-r1.pdf")
         viewer.password = "secret"
-        place = viewer.tab_place.point_left()
+        place = viewer.tab_place.resume_point()
         group, index = win.get_view_index(view)
         built = s.get("pdf_pane_built")
         set_debian(DEB_SET)
@@ -502,9 +502,9 @@ def _():
         check("R1 at the tab's group and index, where it stood (the anchor "
               "computed: mid-page lands mid-page)",
               win.get_view_index(new) == (group, index)
-              and nv.tab_place.point_left() == place,
+              and nv.tab_place.resume_point() == place,
               repr((win.get_view_index(new), (group, index),
-                    nv.tab_place.point_left(), place)))
+                    nv.tab_place.resume_point(), place)))
         check("R1 no 'Save changes?' (the tab was made scratch first)",
               ASKED == [], repr(ASKED))
     finally:
@@ -516,7 +516,7 @@ def mid_page(viewer, page=12):
     """`viewer`'s tab 300 px into page `page`: a place no page top is."""
     viewer.tab_place.set_viewport_y(viewer.layout.page_top(page - 1) + 300.0)
     sublime.drain()
-    return viewer.tab_place.point_left()
+    return viewer.tab_place.resume_point()
 
 
 def lines(view=None):

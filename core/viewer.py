@@ -3976,6 +3976,67 @@ def _tick():
     sublime.set_timeout_async(_tick, max(20, tick_setting("poll_ms", 120)))
 
 
+def saved_page(settings):
+    """A view's pdf_pane_page as an int, or None when it has none it can
+    read (absent, or a value int() refuses). The one reader of the key:
+    the start's page rule and the resume point's agreement read the same
+    number, so they cannot disagree (a hand-edited "3" is page 3 to
+    both)."""
+    try:
+        return int(settings.get("pdf_pane_page"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _finite_number(value):
+    """`value` as a finite float, or None: an int or a float, never a
+    bool, never NaN or infinite, never an int too big for a float."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def parse_resume_point(value, page_key, n_pages):
+    """(page, fraction, h) to land a view at, from its pdf_pane_anchor
+    `value`, or None: then the start falls to the page rule, with no line
+    and no box -- a stale or hand-edited session value is nothing the reader
+    can act on. Total: any value answers, none raises (a raise inside
+    _loaded would leave a tab with no place).
+
+    Taken only when: a list or tuple of 2 or 3; the page an int (not a
+    bool) of the document; the fraction a finite number in 0..1 -- 1.0 is a
+    top within 0.000005 of the next page, rounded -- or, on the LAST page,
+    any finite one from 0 (a clone keeps Split View's scroll_past_end, and
+    anchor_from is unclamped there so an overscroll round-trips); h absent,
+    None or finite (x_for_h clamps); and `page_key`, the view's
+    pdf_pane_page (saved_page), None or this page: the page key is written
+    at every page turn, the resume point at the next rest, so a
+    disagreement means the view moved to another page since -- the page
+    key is the newer truth."""
+    if not isinstance(value, (list, tuple)) or len(value) not in (2, 3):
+        return None
+    page = value[0]
+    if isinstance(page, bool) or not isinstance(page, int) \
+            or not 0 <= page < n_pages:
+        return None
+    fraction = _finite_number(value[1])
+    if fraction is None or fraction < 0 \
+            or (fraction > 1 and page != n_pages - 1):
+        return None
+    h = value[2] if len(value) == 3 else None
+    if h is not None:
+        h = _finite_number(h)
+        if h is None:
+            return None
+    if page_key is not None and page_key != page + 1:
+        return None
+    return page, fraction, h
+
+
 class Place:
     """What belongs to one view of a PDF's buffer, inside its one Viewer
     (design 2.6b): where that view is, its history, its selection, its
@@ -4065,6 +4126,18 @@ class Place:
         # The poll's notes' reader_position() for reader_anchor, (thread
         # ident, position), while they read this place (R, 3.4 (b)).
         self._noted = None
+        # The restart spot (design rev 2.1): this view's resume point is
+        # kept current on its own view (pdf_pane_anchor) while he reads.
+        # `_last_reading`: the poll's previous STORED reading of this view,
+        # written by the notes alone -- never by a move of ours -- so two
+        # equal ones a tick apart are a rest. `_resume_saved`: the resume
+        # point this place last wrote or took at its start (it vouches for
+        # it: the key holds it); `_resume_saved_from`: the (anchor,
+        # position) it was computed from, so the slow beat asks no view
+        # while a hidden place has not moved. Poll / slow-beat thread.
+        self._last_reading = None
+        self._resume_saved = None
+        self._resume_saved_from = None
         # A settle() posted and not run yet: the poll posts one at a time,
         # as it does ensure_buffer (`_repairing`), so a UI thread busy for
         # a while finds one landing to run, not one per tick.
@@ -4137,15 +4210,19 @@ class Place:
         # here, before the poll's settle): nothing is owed any more (R-1).
         self.owed = None
 
-    def set_viewport_y(self, layout_y):
+    def set_viewport_y(self, layout_y, h=None):
         """Put the view at `layout_y`, a y of the Viewer's Layout, its x
-        kept unless its page fits it (fit_x): a place restored at a load,
+        kept unless its page fits it (fit_x) -- or, given `h` (a resume
+        point's point across the page, 0..1), the x that puts it at the
+        middle (x_for_h), through fit_x too: a place restored at a load,
         before the first paint, not a destination of the reader's (no
-        `destinations`). Not laid out yet, it is owed until the view is
-        (design 3, 2.2). fit_x because a fitted clone restored at a
-        restart comes back at x 0 with the zoom kept, about 60 of its
-        401 px in view (RIG-4 (3))."""
-        x = self.fit_x(self.view.viewport_position()[0])
+        `destinations`; restore_resume_point counts its own). Not laid out
+        yet, it is owed until the view is (design 3, 2.2), noted with the
+        Layout y: a clone's rows are not laid at a load. fit_x because a
+        fitted clone restored at a restart comes back at x 0 with the zoom
+        kept, about 60 of its 401 px in view (RIG-4 (3))."""
+        x = self.fit_x(self.view.viewport_position()[0] if h is None
+                       else self.x_for_h(h))
         # The destination's pages drawn (the drawn window): this write does
         # not go through _scroll_to.
         self.viewer.draw_for([layout_y], self)
@@ -4873,29 +4950,119 @@ class Place:
             # Read before the reflow moves the view (restore_anchor).
             self._band_fresh = self.kept_landing()
 
-    def _h_anchor_from(self):
-        """Where the middle of the viewport sits ACROSS the page, 0..1.
+    def _h_anchor_from(self, x=None):
+        """Where the middle of the viewport sits ACROSS the page, 0..1, at
+        the view's x `x` (the reader's, read now, when None).
 
         The vertical anchor has always been a page and a fraction of it;
         this is the same idea sideways, and without it a zoom kept `x`
         verbatim -- so magnifying past fit-width grew the page rightwards
         from x=0 and pushed the body text off the right of the window.
         Measured against the page rather than the layout because the page
-        is what changes width.
+        is what changes width. The viewport's width under R's memo inside
+        a poll (viewport_extent): the rest's resume point asks no view.
         """
         viewer = self.viewer
         if not viewer.width:
             return None
-        x = self.reader_position()[0]
-        vw = self.view.viewport_extent()[0]
+        if x is None:
+            x = self.reader_position()[0]
+        vw = self.viewport_extent()[0]
         return (x + vw / 2.0 - viewer.paper_left()) / float(viewer.width)
 
-    def point_left(self):
-        """Where this view stands, as pdf_pane_anchor holds it for the Viewer
-        it gets next (_place_left): the page, the fraction down it, the
-        point across it."""
-        page, fraction = self.reader_anchor()
-        return [page, fraction, self._h_anchor_from()]
+    # -- the resume point (the restart spot, design rev 2.1) ---------------
+    #
+    # Each view's exact reading point, kept on its own view as
+    # pdf_pane_anchor -- [page (0-based), fraction of its span, h (across,
+    # 0..1, or None)] -- beside its pdf_pane_page, so a restart (hot exit,
+    # the keyed take, a project reopen), a plugin reload or a hand-over
+    # lands every view, the tab and each clone, where he was reading, not
+    # at his page's top. Written when the view comes to rest (two equal
+    # readings by the poll, _poll_laid), by the slow beat for a hidden
+    # view a move of ours moved (_slow_beat), and as a pair by the
+    # hand-offs (write_handoff); read at a start (restore_resume_point).
+
+    def resume_point_of(self, anchor, x):
+        """The resume point of the reading `anchor` (page, fraction) at the
+        view's x `x`, as pdf_pane_anchor holds it: the fraction rounded to
+        5 decimals (0.1 px on a 20,000 px span), h to 4, nothing clamped
+        (parse_resume_point takes what this can give). The one format of
+        every writer."""
+        page, fraction = anchor
+        h = self._h_anchor_from(x)
+        return [int(page), round(float(fraction), 5),
+                None if h is None else round(h, 4)]
+
+    def resume_point(self):
+        """Where this view stands now, as pdf_pane_anchor holds it: the
+        page, the fraction down it, the point across it."""
+        return self.resume_point_of(self.reader_anchor(),
+                                    self.reader_position()[0])
+
+    def save_resume_point(self, anchor, position, count):
+        """This view's resume point from a reading `anchor` at `position`,
+        on its own view -- only when it changed. Nothing once the Viewer
+        is closed (C4), nor when a move of ours came since the reading was
+        taken (`count`, the `destinations` read before it: the move wrote
+        the newer page key itself, and this older point must not join it).
+        The poll's thread: at a rest, and the slow beat."""
+        if self.viewer._closed or self.destinations != count:
+            return
+        point = self.resume_point_of(anchor, position[0])
+        self._resume_saved_from = (anchor, position)
+        if point == self._resume_saved:
+            return
+        self.view.settings().set("pdf_pane_anchor", point)
+        self._resume_saved = point
+
+    def handoff_pair(self):
+        """(resume point, pdf_pane_page) this view leaves to the Viewer it
+        gets next -- a plugin reload's (carry_out), a hand-over's
+        (taken_place), R-REOPEN's (carry_of) -- or None when it has none:
+        no pages, or a clone over unlaid rows that never had a place of
+        its own (its reading would be the rows' garbage, FINDING 2). The
+        page is the point's own, so the two always agree."""
+        viewer = self.viewer
+        if viewer.layout is None or not viewer.n_pages():
+            return None
+        if not self.laid and self.last_anchor is None:
+            return None
+        point = self.resume_point()
+        return point, point[0] + 1
+
+    def write_handoff(self):
+        """The hand-off's pair on this place's own view (handoff_pair);
+        nothing when it has none -- the view's own keys stand."""
+        pair = self.handoff_pair()
+        if pair is None:
+            return
+        point, page = pair
+        settings = self.view.settings()
+        settings.set("pdf_pane_anchor", _require_plain(point, "the place"))
+        settings.set("pdf_pane_page", page)
+        self._resume_saved = point
+        self._resume_saved_from = None
+
+    def restore_resume_point(self):
+        """A start's placement of this view at the resume point its own view
+        holds (pdf_pane_anchor), when it is one (parse_resume_point) and
+        agrees with the view's pdf_pane_page: the exact point, before the
+        first paint. A destination (counted): an adoption's restore
+        captured before it must not undo it (N2). The key stays: until
+        his first rest here it is still where the view is. True if
+        placed."""
+        viewer = self.viewer
+        settings = self.view.settings()
+        point = parse_resume_point(settings.get("pdf_pane_anchor"),
+                                   saved_page(settings), viewer.n_pages())
+        if point is None:
+            return False
+        page, fraction, h = point
+        self.set_viewport_y(viewer.layout.position_from_anchor(page, fraction),
+                            h)
+        self.destinations += 1
+        self._resume_saved = [page, fraction, h]
+        return True
 
     def fit_x(self, x):
         """The x this view shows its page at, the page fitting it (F-1,
@@ -4928,6 +5095,17 @@ class Place:
         extra = self.view.em_width() + 5
         return max(0.0, min(left - (vw - width) / 2.0,
                             left + width + extra - vw + SIDE_SLACK))
+
+    def x_for_h(self, h):
+        """The x that puts the middle of this view at `h` across the page
+        (_h_anchor_from turned round), at the width now. Clamped, because
+        at or below fit-width there is nowhere to scroll and a negative x
+        is not a position. Callers pass it through fit_x."""
+        viewer = self.viewer
+        vw = self.view.viewport_extent()[0]
+        left = viewer.paper_left()
+        want = h * float(viewer.width) + left - vw / 2.0
+        return max(0.0, min(want, max(0.0, viewer.width + left - vw)))
 
     def restore_anchor(self):
         viewer = self.viewer
@@ -4963,16 +5141,10 @@ class Place:
         here = self.reader_position()
         x = here[0]
         if self.h_anchor is not None and viewer.width:
-            # The same point across the page, at the new width. Clamped,
-            # because at or below fit-width there is nowhere to scroll and
-            # a negative x is not a position.
-            vw = self.view.viewport_extent()[0]
-            left = viewer.paper_left()
-            want = self.h_anchor * float(viewer.width) + left - vw / 2.0
-            x = max(0.0, min(want, max(0.0, viewer.width + left - vw)))
-            # And a page that fits this view centred in it (F-1): a clone
+            # The same point across the page, at the new width (x_for_h);
+            # and a page that fits this view centred in it (F-1): a clone
             # narrower than the tab, whose pad is the tab's.
-            x = self.fit_x(x)
+            x = self.fit_x(self.x_for_h(self.h_anchor))
             self.h_anchor = None
         if band is not None and band.across is not None:
             x = self.across(band.page, band.across, x)
@@ -6242,13 +6414,13 @@ class Viewer:
             self._install_outline(*outline)
         self.apply_phantoms()
         # Where this document was last left. Restored before the first paint
-        # so the reader never sees page 1 flash past. A reload's own place
-        # first (C-6), on the view: the exact point, not the page's top.
-        placed = self._place_left()
-        remembered = self.view.settings().get("pdf_pane_page")
-        try:
-            remembered = int(remembered)
-        except (TypeError, ValueError):
+        # so the reader never sees page 1 flash past. The view's own resume
+        # point first (the restart spot; C-6's road for every start): the
+        # exact point where he was reading, kept current while he read, not
+        # the page's top -- when it agrees with the page key.
+        placed = self.tab_place.restore_resume_point()
+        remembered = saved_page(self.view.settings())
+        if remembered is None:
             # No session value means a tab that was opened rather than
             # restored, and that is exactly when the cross-session store is
             # the only thing that knows where this document was left.
@@ -6257,18 +6429,18 @@ class Viewer:
             self.tab_place.set_viewport_y(self.layout.page_top(remembered - 1))
         elif not placed:
             self.tab_place.place_x()
-        # And each clone on its own page, before its first paint (v4.1): a
-        # clone's pdf_pane_page is its own (R28: its settings survive a
-        # restart). One on page 1, or with no page, still gets its x
-        # (F-1): a restart on p. 1 is as common as any other.
+        # And each clone at its own place, before its first paint (v4.1): a
+        # clone's pdf_pane_anchor and pdf_pane_page are its own (R28: its
+        # settings survive a restart), by the tab's rules. One on page 1,
+        # or with no page, still gets its x (F-1): a restart on p. 1 is as
+        # common as any other.
         for clone in self.clones():
             place = self.place(clone)
             if place is None:
                 continue
-            try:
-                page = int(clone.settings().get("pdf_pane_page"))
-            except (TypeError, ValueError):
-                page = None
+            if place.restore_resume_point():
+                continue
+            page = saved_page(clone.settings())
             if page is not None and 1 < page <= self.n_pages():
                 place.set_viewport_y(self.layout.page_top(page - 1))
             else:
@@ -7144,11 +7316,15 @@ class Viewer:
     def taken_place(self, view):
         """`view`'s place, taken from this Viewer as it lets go, for the
         Viewer `view` gets next (finish_hand_over): None if it had none. Its
-        exact point goes on the view, as a reload's does (C-6): the page
-        alone would land the heir at that page's top (FINDING 6)."""
+        resume point and page go on the view as a pair (write_handoff), as
+        a reload's do: the page alone would land the heir at that page's
+        top (FINDING 6), and the point alone could disagree with a page
+        _give_keys copied from the original, which the start would then
+        follow. A clone with no place of its own to leave writes nothing
+        (handoff_pair): the heir keeps the keys it has."""
         place = self.places.pop(view.id(), None)
-        if place is not None and self.n_pages():
-            view.settings().set("pdf_pane_anchor", place.point_left())
+        if place is not None:
+            place.write_handoff()
         return place
 
     def host_line_y(self):
@@ -16183,24 +16359,6 @@ class Viewer:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _place_left(self):
-        """C-6: the place the generation before this one left on the view
-        (carry_out's pdf_pane_anchor), taken and applied. True if one
-        was."""
-        settings = self.view.settings()
-        left = settings.get("pdf_pane_anchor")
-        if not left:
-            return False
-        settings.erase("pdf_pane_anchor")
-        place = self.tab_place
-        try:
-            place.hold_anchor((int(left[0]), float(left[1])))
-            place.h_anchor = left[2] if len(left) > 2 else None
-        except (TypeError, ValueError, IndexError):
-            return False
-        place.restore_anchor()
-        return True
-
     def take_carry(self, carry):
         """What the generation before this one held for this tab, taken by
         its next Viewer (C-9', C-13, C-7): its history (the better undo
@@ -16703,20 +16861,26 @@ class Viewer:
                 or (self.layout and self._unlaid()):
             self.poll(live_ids)
         elif self.layout:
-            self._slow_beat()
+            self._slow_beat(live_ids)
 
     def _unlaid(self):
         """Has this Viewer a place not laid out yet (P2)? No API call."""
         return any(not place.laid for place in list(self.places.values()))
 
-    def _slow_beat(self):
+    def _slow_beat(self, live_ids):
         """A hidden, laid-out Viewer's beat (#4, design 3.3), on the poll's
         own 0.7 s clock (`last_stat`, no timer of its own): the buffer's
         shape, its repair posted as the poll posts it (J3), then the disk
-        tick (J10), unchanged. Nothing else: its first full poll at sight
-        goes on from the state it was hidden in. Called by beat alone, whose
-        S listed the tab's view this tick: a listed view is valid, so no
-        is_valid() of its own (C3) -- R's memo answers tab_valid()."""
+        tick (J10), unchanged. Then each listed laid place's resume point
+        from its stored place (the restart spot, 1.5): a move of ours on a
+        hidden view -- a settle, a put_back -- and the last full poll's
+        reading of a view that left sight before it rested are written
+        here, never by a rest. Only a place whose stored place changed
+        since its last write is computed: an unchanged one asks no view.
+        Nothing else: its first full poll at sight goes on from the state
+        it was hidden in. Called by beat alone, whose S (`live_ids`) listed
+        the tab's view this tick: a listed view is valid, so no is_valid()
+        of its own (C3) -- R's memo answers tab_valid()."""
         now = time.time()
         if now - self.last_stat <= 0.7:
             return
@@ -16731,6 +16895,18 @@ class Viewer:
                 return
             self.last_stat = now
             self._tick_disk()
+            for place in list(self.places.values()):
+                if place.view.id() not in live_ids or not place.laid \
+                        or place.owed is not None:
+                    continue
+                # The count before the stored place (F5): a move of ours
+                # between the two reads is newer, and wins (N2).
+                count = place.destinations
+                anchor, position = place.last_anchor, place.last_position
+                if anchor is None or position is None \
+                        or (anchor, position) == place._resume_saved_from:
+                    continue
+                place.save_resume_point(anchor, position, count)
         finally:
             self._memo = None
 
@@ -16904,12 +17080,22 @@ class Viewer:
                 finally:
                     place._noted = None
         rows_torn = self._window[0] != rows_generation
+        # The restart spot (design rev 2.1, 1.1): a stored reading equal to
+        # the place's previous stored one is a REST -- the view unmoved a
+        # whole tick, whoever moved it before -- and its resume point is
+        # written at the tick's end (save_resume_point). Only stored
+        # readings count: one dropped above (a landing waits, a move of
+        # ours during the read, torn rows) is no reading of the reader's.
+        rested = []
         for place, moved, position, anchor in notes:
             if rows_torn and not place.tab:
                 continue
             if place.destinations == moved:
                 place.last_position = position
                 place.last_anchor = anchor
+                if position == place._last_reading:
+                    rested.append((place, moved, position, anchor))
+                place._last_reading = position
 
         # A width change means a refit. The threshold and the cooldown both
         # matter: an appearing scrollbar moves the width by a few pixels, and
@@ -17022,6 +17208,14 @@ class Viewer:
 
         self.sync_wanted()
         self.update_status()
+        # Each rested view's resume point, after its page key above (the
+        # pair from readings a few ms apart) -- not when this tick ended
+        # inside the font tick's window (the second read may have opened it
+        # after the notes: they are mixed), and not past a move of ours
+        # since the notes (save_resume_point's count).
+        if not regeometry:
+            for place, moved, position, anchor in rested:
+                place.save_resume_point(anchor, position, moved)
 
     def _tick_disk(self):
         """On the async thread: one stat, and -- only for a file that moved
@@ -17698,7 +17892,7 @@ def _tab_scheme_changed(view):
 
     Runs inside the set (4213), where `get` is fresh. It reads no style()
     and follows nothing; PdfPane's own sets are unheard (_put_on_tab). A
-    page turn costs one lookup and a `get` per key."""
+    page turn or a rest costs one lookup and a `get` per key."""
     worn = _scheme_worn.get(view.id())
     if not worn or _scheme_setting == view.id():
         return
@@ -19491,7 +19685,9 @@ def overwritten_gone(view, path):
 
 
 # What a clone takes from the original closing on it, besides the keys and
-# the marks.
+# the marks. Not pdf_pane_anchor: a resume point is each view's own (the
+# restart spot), and an heir keeps its own -- taken_place leaves the heir's
+# pair, carry_of copies the keyed view's own.
 _HANDED = ("pdf_pane_page", "pdf_pane_zoom",
            "pdf_pane_identity", "pdf_pane_built", "pdf_pane_saveas_copy",
            "pdf_pane_saveas_kept", "pdf_pane_warned")
@@ -20751,17 +20947,26 @@ def carry_of(view, viewer):
     (rev 10.1 §1.1, K5): exactly what _give_keys hands a clone -- the keys,
     _HANDED, the marks (the Viewer's mirror while it is loaded) -- minus
     SAVE_OPEN, for a new buffer has no open save and a carried mark would
-    make it stuck at the next plugin reload (N4); plus the place, computed
-    (`point_left`, the setting being absent on a loaded tab: copied, the tab
-    would land at its page's top), and the save reason unless the tab's
-    tool was it (TOOL_REASONS, N1). One list with _give_keys', so the two
-    cannot drift."""
+    make it stuck at the next plugin reload (N4); plus the place: with a
+    loaded Viewer the tab's resume point and page computed now
+    (handoff_pair: the key can be up to a rest old), else -- the keyed take
+    has no Viewer (loaded_keyed) -- the view's own pdf_pane_anchor beside
+    its own pdf_pane_page, one view's pair, so a restart with hot exit off
+    and a project's reopen land at the exact point; and the save reason
+    unless the tab's tool was it (TOOL_REASONS, N1). One list with
+    _give_keys', so the two cannot drift. The anchor is not in _HANDED: it
+    is each view's own, and a hand-over's heir keeps its own."""
     keys = _Keys()
     _give_keys(keys, view.settings().get("pdf_pane_path"), view.settings(),
                viewer)
     keys.pop(SAVE_OPEN, None)
-    if viewer is not None and viewer.layout is not None and viewer.n_pages():
-        keys["pdf_pane_anchor"] = viewer.tab_place.point_left()
+    pair = viewer.tab_place.handoff_pair() if viewer is not None else None
+    if pair is not None:
+        keys["pdf_pane_anchor"], keys["pdf_pane_page"] = pair
+    else:
+        own = view.settings().get("pdf_pane_anchor")
+        if own is not None:
+            keys["pdf_pane_anchor"] = own
     reason = view.settings().get("pdf_pane_save_reason")
     if isinstance(reason, list) and reason \
             and reason[0] not in TOOL_REASONS:
@@ -22525,8 +22730,9 @@ _CARRY_VOUCHED = (
 
 def carry_out(vouched=False):
     """Every tab's carry, per view id: plain data only, field by field. The
-    place goes on the view itself (pdf_pane_anchor), where the next
-    Viewer's _loaded takes it (C-6). The password only when `vouched`. What
+    place goes on each view itself -- the tab's and each clone's resume
+    point and page (write_handoff) -- where the next Viewer's _loaded takes
+    it (C-6, the restart spot). The password only when `vouched`. What
     this generation was handed and never used -- its maker never ran: no
     renderer yet, a missing file, a start that raised -- goes on to the
     next one unchanged, but for its password when not vouched."""
@@ -22556,13 +22762,24 @@ def carry_out(vouched=False):
             except Exception as e:
                 print("PdfPane: the reload could not carry %s of %s (%s)"
                       % (field, viewer.path, e))
+        # Each live view's resume point and page, on that view (the tab
+        # and each clone: a clone is the usual one). Not a Viewer whose
+        # load failed: no layout, no place.
+        if viewer.layout is None:
+            continue
         try:
-            if viewer.layout is not None and viewer.view.is_valid():
-                viewer.view.settings().set("pdf_pane_anchor", _require_plain(
-                    viewer.tab_place.point_left(), "the place"))
+            places = viewer.live_places()
         except Exception as e:
+            places = []
             print("PdfPane: the reload could not keep the place of %s (%s)"
                   % (viewer.path, e))
+        for place in places:
+            try:
+                if place.view.is_valid():
+                    place.write_handoff()
+            except Exception as e:
+                print("PdfPane: the reload could not keep the place of %s "
+                      "(%s)" % (viewer.path, e))
     return out
 
 
