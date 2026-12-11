@@ -23,6 +23,10 @@
     // matches, j and k scroll, space and shift+space page. Next and previous
     // PAGE are already space and shift+space in the default keymap, so n is
     // free to mean what it means in less.
+    //
+    // A shifted letter is written as the capital, "N" and "I": on Windows
+    // Sublime never matches a binding written "shift+n" (measured on 4213 and
+    // 4215, with and without a context), while "N" fires on shift+n.
 
     // {
     //     "keys": ["/"], "command": "pdf_pane_find",
@@ -34,7 +38,7 @@
     //     "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     // },
     // {
-    //     "keys": ["shift+n"], "command": "pdf_pane_find_next",
+    //     "keys": ["N"], "command": "pdf_pane_find_next",
     //     "args": {"forward": false},
     //     "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     // },
@@ -68,7 +72,7 @@
     //     "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     // },
     // {
-    //     "keys": ["shift+i"], "command": "pdf_pane_page_appearance",
+    //     "keys": ["I"], "command": "pdf_pane_page_appearance",
     //     "args": {"appearance": "readable"},
     //     "context": [{"key": "setting.pdf_pane_view", "operand": true}]
     // },

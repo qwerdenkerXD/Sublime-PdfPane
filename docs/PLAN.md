@@ -4713,7 +4713,7 @@ after the setting, or the list's first), no argument original <-> scheme (any ot
 argument changes nothing and says why. Nothing is saved over a User file that does not parse or is not UTF-8 (read
 as utf-8-sig); the save's outcome is the LAST part of the bar's one line, the auto-open offer's too. The synctex
 answer is dropped only when `synctex` or `synctex_path` moves (every appearance write runs the settings callback).
-`Example.sublime-keymap` has `i`, `shift+i` (readable) and `alt+i` (a cycle), commented out.
+`Example.sublime-keymap` has `i`, `I` (readable; the capital, as *Keymaps* says why) and `alt+i` (a cycle), commented out.
 
 **Calls made on his behalf** (design section 9; overrule any): C21 the 1.2 margin; C22 the text read inside the
 render, not from the search index (which has no colour, and would flip a page late); C23 a run, its paper, the
@@ -6340,6 +6340,13 @@ still read-only; a plain `save` and a writable copy do the same. The box watcher
 read-only .txt's plain save brought "File is write-protected" and "Unable to save", its `save {"quiet": true}` none
 (the file left dirty). VERIFY's recipe was wrong: a highlight and *Discard* leave the tab CLEAN at f80dbad (7/7); the
 dot-only state is *Discard*, then ctrl+z twice. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 2 (runs `vfy2/runs/*-dot-*`).
+**The rest of VERIFY's box, answered on the dev rig (2026-12-11, 0cc60fc, 4215 + 4213; record
+`~/.claude-scratch/pdfpane/vhB/answers.md`, 706):** a pdfunite output's ctrl+s shows no box and keeps *"your 1 mark
+is not in u.pdf yet -- mutool refused to write it; Save As writes it into a new file"*, dirty; *File ▸ Save* there
+Sublime's *Unable to save* (declared above); a healthy PDF saves; a read-only PDF with a highlight is refused by
+`pdf_pane_refuse_save` before any save, no box, *"… the last save attempt found it read-only; clear that, then save
+again"* -- the designed past tense (the press is the attempt, S6 and v3.6 F6). *File ▸ Save* on that read-only tab
+shows two boxes, *File is write-protected* then *Unable to save*: W then U, declared in IX.
 
 **Review (2026-11-25, `~/.claude-scratch/pdfpane/eof/review.md`): land after the fix round.** Its own probes (real
 mutool, pdfunite and pdflatex; `eof/review-probes/`): a real pdflatex build with a 36 s pause holds QUIET at 28.9 s and
@@ -10418,7 +10425,9 @@ What a save of a PDF tab does now:
     (ca00bdf)*; the stand-in's 3.8-4.2 s, *Fold test (2911739)*).
     **The triggers:** T1 a rebuild (the watcher re-reads the clean tab, then the repair), T2 every plain save (the
     read-back's Revert, then the repair), T3 `attach`'s birth read-back, T4 the fresh open's first layout, T5 a
-    reload whose page count changed, T6 a clobber repair (Edit > Undo of a splice) or a clone's rewrite. **The
+    reload whose page count changed, T6 a clobber repair (then Edit > Undo of a splice; since the better undo of
+    2026-12-07 Edit > Undo is the mark undo and never reaches the buffer, so File > Revert File, Reopen with Encoding
+    or a foreign edit; the dev rig, 2026-12-11) or a clone's rewrite. **The
     fixes:** F1 (never put Sublime's bytes in a PdfPane tab: T1-T3; landed, a250c99); the fold (built 2026-11-20,
     below: one phantom per page, his "B1 looks like today's"; halves T1-T6, measured 3.8-4.2 s against 7.2-7.9 s);
     F3b's tail splice for T5, later; F2 (block phantoms only near the viewport) not planned. **Dropped:** F3c (c), the
@@ -10959,6 +10968,10 @@ tests -- each with its one-line revert, red.
    "reading"; it starts at the edge into `claimed`.
 3. ctrl+z / ctrl+y (and the Edit menu's undo, swapped to them) are enabled on a keyed tab or its clone with no Viewer,
    and say rows 13w / 13 / 13m / 13r / 9a -- they did nothing and said nothing (a disabled command swallows the key).
+   Measured (the dev rig, 0cc60fc, 2026-12-11, 4215 ×2 + 4213; VERIFY's *Answered*; `vhB/answers.md`, 698): on the
+   second view left keyed to nothing, ctrl+z and Edit ▸ Undo both say *"PdfPane: x.pdf is not open in this tab -- not
+   undone; PdfPane: Reload tries again"*, and the Edit menu's row, *Undo Pdf Pane Replace*, is enabled (a new text
+   view's *Undo*, the control, reads greyed).
 4. ctrl+z / ctrl+y before an heir's landing say row 1's line, not "nothing to undo / redo".
 5. Enter on a kept tab: the console and the tab's own remedy, where it was held "has not finished loading" for ever.
 6. An edit's Enter while the marks are read says "<name>'s marks are still being read -- press Enter again in a
@@ -10982,7 +10995,11 @@ tests -- each with its one-line revert, red.
     decision 2026-12-09: "D-P: for 2.0 we add support to add a password. I think this feature would fit there
     too"):** a route that keeps the marks -- hand a live tab's password failure to the locked kept-tab ask (`_kept` →
     `say_locked` → the prompt, which keeps the mirror's marks, row 47) -- goes to 2.0 with password support (*His
-    follow-ups*: "Adding and removing a PDF's password"). 1.0 ships the true line above.
+    follow-ups*: "Adding and removing a PDF's password"). 1.0 ships the true line above. Measured (the dev rig,
+    0cc60fc, 2026-12-11, 4215 + 4213; VERIFY's *Answered*; `vhB/answers.md`, 718): every line as designed -- with no
+    mark the remedy on the bar by itself 0.5 s after the copy and again after Reload, the reopen's *"Password for
+    p.pdf:"* and the password opening it; with an unsaved highlight Reload and ctrl+s say *"needs a password now"*
+    with no remedy and no box, and ctrl+z of the highlight brings the remedy back.
 12. An action's reply in `changed` after any failed reload is `failed_line` (it was `disk_line`, "Reload reads it
     again").
 13. Internal, text unchanged and pinned: `tool_gone_line` (now from `tool_gone_parts`), `overwritten_mark_line`
@@ -11677,7 +11694,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      rewrites, and `_host` resets. *(Corrected at the build: the size alone does not
      catch an undone splice of the same length, so `buffer_is_ours` also compares the
      host line's text.)* The decoys come back with the next `act`, which is the
-     edge-cases step's business.
+     edge-cases step's business. *(No longer the route, 2026-12-11: since the better undo
+     of 2026-12-07 Edit ▸ Undo is swapped for the mark undo and never reaches the buffer;
+     see* Edit ▸ Undo from the menu *in the edge cases below.)*
    - **Tests, each revert-checked:** the buffer's shape after set, move and clear; a
      refold after every splice, with the fold equal to the suffix region; shifted points
      equal to a fresh `text_point` list; `_pushed` kept after a splice; `buffer_is_ours`
@@ -12173,6 +12192,21 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        longer the target is dropped: two tabs activated in one tick ping-ponged 135
        re-shows. **His choice (2026-09-13): keep this re-show**, rather than no re-show
        and a possibly misread toggle in the new tab until the next Find or F3.
+     - **A toggle pressed with the keyboard in a view searches nothing.** Sublime's part:
+       a find-panel toggle re-searches only while the keyboard is in the find field; with it
+       in a view, Sublime flips the option and recounts (its own *"N matches"*) but moves no
+       selection, so PdfPane has no landing and reads the option at its next calibration.
+       PdfPane's part: the re-show above hands the keyboard back to the view (`_reshow`'s
+       keep_focus) after a press beside the paper, so a toggle pressed after a click into
+       the other clone (or another PDF tab) meets exactly that -- which touches his
+       2026-09-13 reason for keeping the re-show (*so the toggles read right*). **Whether
+       PdfPane should search again on a toggle it sees, or not hand the keyboard back at the
+       re-show: his question, 2026-12-11.** Measured (the dev rig, aca3844, 2026-12-11, 4215 ×3 + 4213; record
+       `~/.claude-scratch/pdfpane/vhD/answers.md`, 507): PdfPane off, a .txt in Split View,
+       the keyboard in either view -- the one searched in included -- moves nothing; in the
+       field the toggle searches the last view; PdfPane on, the same, and from the field it
+       lands *research* in the clone. VERIFY's *Two views of one PDF* (0cc60fc, 4215 ×4 +
+       4213) read it first: the bar's *"match 91 of 91"* beside Sublime's *"14 matches"*.
      - **Views are compared by id** (`_same_view`). Sublime hands out a fresh wrapper per
        call and per callback, so `is` never matched in the editor: ctrl+f laid no decoys
        and every re-show was dropped. The harness hid it for three review rounds; its
@@ -12209,8 +12243,16 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        unconfirmed: he was told, and VERIFY §8i asks him (*Clones in two windows*). A late
        hit in `reveal_hit` moves only a line this view owns.
      - **Folds.** The suffix is folded and unfolded in every view of the buffer
-       (`buffer().views()`), because whether Sublime keeps folds per view is unmeasured
-       (VERIFY §8i's [dev rig] box *Are folds per view or per buffer?* measures it).
+       (`buffer().views()`). **Sublime keeps folds per view** (the dev rig, 0cc60fc,
+       2026-12-11, 4215 ×3 + 4213; VERIFY's *Answered*): the host line's fold taken out in
+       the tab alone left the tab's folds `[]` while the clone kept `[[70, 224]]`. So
+       folding every view is needed, not only safe; with it the other clone's page line
+       shows nothing (no horizontal scrollbar, its caret at the line start).
+     - **Clicking into the other clone** (the dev rig, 0cc60fc, 2026-12-11, 4215 ×4 +
+       4213): the Find log's `activated:` comes first (the tab's `on_activated`, then the
+       clone's, ~7 ms apart), *selection moved in* ~3 ms later, then the re-show and its
+       calibration in the clone. The `activated:` line names only the file's path, so the
+       Find log cannot tell tab from clone.
      - **After a rewrite of the whole buffer**, the other clone pushes its phantoms
        again.
      - **Q5 treats a sibling clone as another tab:** its own reading position.
@@ -12284,13 +12326,52 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      *"could get real use once we have text selection enabled"*). Edit ▸ Copy from the
      menu was taken to reach no hook (unmeasured on 4213) and would then copy the host line; accepted, because the caret
      has to stay where it is for the menu's Find Next to land in the next set.
-   - **Edit ▸ Undo from the menu** can undo a splice. Step 2's repair rewrites the buffer
-     and resets the host; with the panel open and a query, the suffix is laid again at
-     once.
+   - **Edit ▸ Undo from the menu** could undo a splice until the better undo (2026-12-07):
+     now Edit ▸ Undo/Redo in a PdfPane tab, or in a clone whose Viewer is loaded, is
+     swapped for `pdf_pane_undo_mark` / `pdf_pane_redo_mark` at `on_text_command`
+     (`_undo_instead`) and never reaches the buffer. What still replaces it is File ▸
+     Revert File, Reopen with Encoding, another plugin's edit, or a key of his bound to a
+     native command that bypasses `on_text_command`; `ensure_buffer` then says *"… is not
+     one line per page any more -- rebuilding it"*, rewrites the buffer and resets the host,
+     and with the panel open and a query the suffix is laid again at once. **Measured**
+     (the dev rig, 0cc60fc, 2026-12-11, 4215 ×3 + 4213; VERIFY's *Answered*, *A buffer
+     repair keeps its page* and *Undo in the other clone*; record
+     `~/.claude-scratch/pdfpane/vhB/answers.md`, 72 and 525): Edit ▸ Undo in the tab and
+     in its clone said *"nothing to undo"* (or took back a saved highlight), with no
+     repair; a save's read-back rebuilt nothing; File ▸ Revert File at p. 40 gave exactly
+     one *"rebuilding it"* line and put the view back to the same position (y 90074), still
+     there at +1 s and +8 s.
    - **A restored session.** A tab comes back with an old suffix in its buffer: the size
      check fails and the buffer is rewritten. Its saved `color_scheme` points at
      `Packages/User/PdfPane/Pages…`, which PdfPane never deletes, and `plugin_loaded`
-     rewrites those files in place.
+     rewrites those files in place. **A restart, measured** (the dev rig, 0cc60fc,
+     2026-12-11, 4215 ×3 + 4213; VERIFY's *Answered*, *The restart*; record
+     `~/.claude-scratch/pdfpane/vhB/answers.md`, 502): every tab back on its page (the clone
+     exactly, and the two tabs asleep until seen exactly at their first activation), the titles, the generated scheme (background
+     #303841), no host line or fold in any view, and Sublime's console with no *"Unable to
+     find"* and no error line. Hot exit did not bring the find panel back. The searched tab
+     came back at its page's top, 468 px higher than it was (y 11766 -> 11298 at zoom 0.6),
+     because a restart restores `pdf_pane_page`, not the point: **being built** (his
+     decision 2026-12-11, *"ok, then write on rest"*); the dev rig re-checks the restored
+     place after that build. The clone, not the view that had the focus, is active after
+     the restart: Sublime's own, the later sheet of the two-sheet selection, PdfPane off the
+     same (the dev rig, aca3844, 2026-12-11, 4215 ×2 each way; `vhD/answers.md`, 502).
+   - **The generated scheme files deleted by hand: declared, class 3, the main session's
+     call (2026-12-11)** (no data harmed; it needs him to delete the folder). The modal boxes
+     are inferred to be Sublime's own error for a view whose `color_scheme` names a missing
+     file -- unmeasured with PdfPane off (`~/.claude-scratch/pdfpane/vhB/triage.md`, 3).
+     Measured (the dev rig, 0cc60fc, 2026-12-11, 4215 + 4213;
+     VERIFY's *Answered*, *Deleted with Sublime closed* and *Deleted while Sublime runs*;
+     `vhB/answers.md`, 546 and 553). Deleted while Sublime is closed: at the next start three
+     *"Error loading colour scheme … Unable to find …"* boxes at the window's first
+     activation and more than 50 such console lines (around PdfPane's own *"Sublime has not
+     listed … after 5 s"*), then the folder is written again and the tab is in its scheme. Deleted while it runs: three boxes at the next PDF open,
+     one more at every later activation of a PDF tab, and every PDF tab draws on white
+     until the next start, because `_scheme_file` checks each file once a session
+     (`_scheme_checked`) and `_listed` caches true. README says both. Not built: the
+     triage's option for the running case, an existence check of PdfPane's own scheme file
+     at activation, so the file is written again after the first box (the closed case
+     cannot be avoided before `plugin_loaded`).
    - **Find in Files over open files** can match the host line's suffix. Rare and
      harmless; noted, not handled.
    - **Tests, each revert-checked:** each fallback signal switches the tab and a stray does
@@ -13066,7 +13147,7 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     the PDF's viewport 702 × 544; 1100 × 820 -> 957 × 705), so the restore changes no width.
     RG1/RG2: big10k p. 5000, scan150 p. 150 and scan300 p. 300 land at on_ready, with and
     without a build beside, the store only None then the target (`LAST_EXIT_S` above).
-  - **His eye: moot on master** (his words, 2026-12-11): the wait, the jump, RL-1's snap-back and the bytes window's key depended on a wait that no longer occurs, and FS-4's hidden PDF with a silent `.tex` bar is gone with the join and the `.tex`'s forward line (VERIFY's *Answered*).
+  - **His eye: moot on master** (his words, 2026-12-11: *"moot"*, then *"If they aren't relevant on master, you can drop them"*; their irrelevance judged by the main session): the wait, the jump, RL-1's snap-back and the bytes window's key depended on a wait that no longer occurs, and FS-4's hidden PDF with a silent `.tex` bar is gone with the join and the `.tex`'s forward line (VERIFY's *Answered*).
 - **Links in side by side and Split View act on the first click (built 2026-11-17 on
   branch `links-fix`, on a3b4906; design `~/.claude-scratch/pdfpane/links-fix/design.md`,
   after its attack `links-fix/attack.md`).** His report (2026-11-17, his words): "1.
@@ -13836,7 +13917,17 @@ Four of the five, put to him with what each would cost. Each was marked in the c
    text is emptied -- `on_modified` of the find field with "", `findui.typed`, `act
    research` on an empty query -- so the highlights go and the find field reads ""
    afterwards. The "nothing harmful" this decision rested on does not hold; whether the
-   decision stands is his.
+   decision stands is his. **Whose emptying it is** (the dev rig, aca3844, 2026-12-11, 4215
+   ×2 + 4213, PdfPane off and on; record `~/.claude-scratch/pdfpane/vhC/answers.md`, 1):
+   Sublime itself fills the shared find text from the selection at ctrl+i (`show_panel
+   incremental_find`) and EMPTIES it over an empty caret or a selection across lines --
+   PdfPane off, on a .txt, the same on 4215 and 4213 -- while ctrl+f over an empty caret
+   keeps it. In a PDF tab the selection Sublime meets is empty because PdfPane made it so:
+   `command_passing` -> `_panel_replaced` -> `_rest(panel_open=False)` collapses the park
+   (the current set, non-empty) to an empty caret first, so the text empties,
+   `findui.typed('')` runs and the search drops. Left non-empty, the park would have filled
+   the field with the decoy set's text, which is not the query either. His decision is
+   pending.
 5. **The `fold` rule behind `na¨ıve` and `ǣ` is a FOLLOW-UP** (his: *"follow up"*), and it
    goes on the list after item 5 as one design pass over both, not two patches: the
    ligature table is consulted BEFORE normalisation, so a copied `ǣ` no longer finds its
@@ -16087,6 +16178,9 @@ than a slip.**
 One limit remains, stated rather than papered over: **Edit > Undo does not
 come through**, because a menu dispatch does not reach `on_text_command`
 (measured for File > Save; on 4213 the menu's Print does, 2026-10-15). `ctrl+z` does.
+*(Since measured otherwise: Edit > Undo does reach `on_text_command` (W28), and since
+the better undo of 2026-12-07 it is swapped for the mark undo, measured on the dev rig
+2026-12-11.)*
 
 **Four assumptions that must be rewritten with it**, not left standing:
 
@@ -16216,9 +16310,13 @@ code that resulted.
   tabs (a text tab types every one of them; a Split View clone's act in
   the clone). **Found: Example's `shift+n` never fires in a PDF tab on
   Windows** (4215 + 4213): no command at all, while the same binding
-  spelled `"N"` runs `pdf_pane_find_next {forward: false}`; `shift+i`
-  is likely the same, unmeasured. **Open: a fix to the Example keymap is
-  pending.**
+  spelled `"N"` runs `pdf_pane_find_next {forward: false}`. **Fixed
+  2026-12-11:** it is Sublime's key-spelling rule on Windows, not PdfPane's
+  context (the dev rig, aca3844, 4215 + 4213, PdfPane off too; record
+  `~/.claude-scratch/pdfpane/vhC/answers.md`, 2): a binding written
+  `shift+<letter>` never matches the shifted letter, with or without a
+  context, while the capital does; `shift+i` the same. The Example writes
+  `"N"` and `"I"`.
 - **Geometry via `mutool run` `getBounds()`**, not `mutool pages`: the latter
   emits an empty `<page>` element when a page inherits its box from `/Pages`,
   and a naive parser then defaults to 612×792 — a real A4 fixture silently
