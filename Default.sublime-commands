@@ -35,6 +35,13 @@
      "args": {"forward": true}},
     {"caption": "PdfPane: Reload", "command": "pdf_pane_reload"},
 
+    // The right-click menu's Discard, here too (his "Discard yes",
+    // 2026-12-11): it needs no clicked spot. The command answers
+    // is_visible() only while the tab has unsaved marks, and the palette
+    // hides a row whose command is not visible (dev rig, 4215 + 4213).
+    {"caption": "PdfPane: Discard unsaved changes",
+     "command": "pdf_pane_drop_pending"},
+
     {"caption": "PdfPane: Find in document", "command": "pdf_pane_find"},
     {"caption": "PdfPane: Find next", "command": "pdf_pane_find_next",
      "args": {"forward": true}},

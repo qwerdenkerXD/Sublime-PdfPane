@@ -1421,6 +1421,21 @@ class TestTryTheNativeFindPanelAgain(unittest.TestCase):
         self.assertEqual(found[0]["command"], "pdf_pane_find_native_again")
 
 
+class TestDiscardIsInThePalette(unittest.TestCase):
+    """The right-click menu's Discard is a palette row too (his "Discard
+    yes", 2026-12-11): it acts on the tab, not on a clicked spot."""
+
+    def test_the_palette_offers_it(self):
+        with open(src("Default.sublime-commands"),
+                  encoding="utf-8") as f:
+            entries = json.loads(strip_comments(f.read()))
+        found = [e for e in entries
+                 if e.get("command") == "pdf_pane_drop_pending"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["caption"],
+                         "PdfPane: Discard unsaved changes")
+
+
 class TestFindAllUnderSearchesFromTheFirstPage(unittest.TestCase):
     """Find All Under in a PDF tab runs F3's search from the first page (his
     decision (b), 2026-09-13): alt+f3 on Windows and Linux, ctrl+super+g on
