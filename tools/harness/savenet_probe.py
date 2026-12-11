@@ -27255,9 +27255,9 @@ def watch_reveals(viewer):
     seen = []
     real = viewer.reveal_rect
 
-    def reveal(page, rect, then=None):
+    def reveal(page, rect, then=None, place=None):
         seen.append(page)
-        return real(page, rect, then)
+        return real(page, rect, then, place=place)
     viewer.reveal_rect = reveal
     return seen
 

@@ -5782,6 +5782,119 @@ def _():
         run_for(200)
 
 
+def _press(view, command):
+    """A key or menu entry in `view`: PdfPane's own command run in it, or
+    Sublime's undo/redo command through on_text_command's swap (Edit >
+    Undo / Redo, soft_undo, soft_redo, redo_or_repeat: _undo_instead)."""
+    classes = {"pdf_pane_undo_mark": P.PdfPaneUndoMarkCommand,
+               "pdf_pane_redo_mark": P.PdfPaneRedoMarkCommand}
+    if command not in classes:
+        instead = L.on_text_command(view, command, {})
+        command = instead[0] if instead else None
+    del STATUS[:]
+    if command in classes:
+        classes[command](view).run(None)
+    sublime.drain()
+    return command
+
+
+def _mark_sight(viewer, place, page, rect):
+    """(Is `rect` on `page` inside `place`'s own viewport, read in its own
+    rows -- a clone's lie lower where its line 0 wraps --, and how far
+    below the viewport's top it is.)"""
+    layout = viewer.layout
+    top = place.from_layout(layout.y_at(page, rect[1]))
+    bottom = place.from_layout(layout.y_at(page, rect[3]))
+    y = place.viewport_position()[1]
+    return (y <= top and bottom <= y + place.viewport_extent()[1]), top - y
+
+
+@row(127)
+def _():
+    # vhB box 525 (rig 2026-12-11, 4215 + 4213): Edit > Undo pressed in a
+    # Split View clone scrolled the TAB to the mark and left the clone where
+    # it was. His C6b rule (2026-11-05): a clone acts on the view he is in.
+    # Every route that ends in the step's reveal (D6, 8.3) reveals and
+    # flashes in the view pressed in and leaves the other view where it
+    # was: ctrl+z / ctrl+y (PdfPane's own commands), Edit > Undo / Redo and
+    # Sublime's soft_undo, soft_redo, redo_or_repeat (swapped), Discard, and
+    # Remove of a pending mark. The clone's line 0 wraps (143 px), so its
+    # rows lie lower than the tab's below it (NO-CLONE2 (a)): a reveal lands
+    # the mark a third down in the view's OWN rows, and "in sight" is read
+    # in them ("undo, in sight": the mark 50 px under the clone's top, 93 px
+    # above it in the Layout's y -- no move). Revert: the reveal in the tab
+    # whichever view ran the command (every clone arm red: the tab moves,
+    # the clone does not).
+    page = 2                            # 0-based: page 3
+    redo = ("pdf_pane_redo_mark", "redo", "soft_redo", "redo_or_repeat")
+    routes = ["pdf_pane_undo_mark", "undo", "soft_undo"] + list(redo) \
+        + ["Discard", "Remove", "undo, in sight"]
+    for route in routes:
+        for where in ("the clone", "the tab"):
+            fresh()
+            tag = "row 127 (%s in %s)" % (route, where)
+            path, view, viewer, other = cloned(
+                "c6 reveal %s %s.pdf" % (route, where.split()[1]))
+            other.taller = {0: 143.0}
+            tick(viewer)
+            wait_for(lambda: viewer.line_boxes.get(page) is not None, 30)
+            rect = tuple(float(v) for v in viewer.line_boxes[page][:4])
+            viewer.add_pending(R.PageAnnotation(page, "Highlight", [rect], "",
+                                                V.HIGHLIGHT_COLOUR))
+            if route in redo:
+                viewer.history_move(V.history.UNDO)     # something to redo
+            run_for(800)
+            tab_place, clone_place = viewer.tab_place, viewer.place(other)
+            if where == "the clone":
+                pressed, still = other, view
+                pressed_place, still_place = clone_place, tab_place
+            else:
+                pressed, still = view, other
+                pressed_place, still_place = tab_place, clone_place
+            # Remove is a click on the mark: in sight where pressed.
+            pressed_place.goto(3 if route == "Remove" else 56)
+            still_place.goto(41)
+            if route == "undo, in sight":
+                pressed_place._scroll_to((0.0, pressed_place.from_layout(
+                    viewer.layout.y_at(page, rect[1])) - 50.0))
+            run_for(300)
+            before = (pressed.viewport_position(), still.viewport_position())
+            viewer.flash = None
+            if route == "Discard":
+                discard(pressed)
+                ran = "discard"
+            elif route == "Remove":
+                layout = viewer.layout
+                x = viewer.paper_left() + (rect[0] + rect[2]) / 2.0 \
+                    * layout.page_size(page)[0] / layout.boxes[page].w_pt
+                y_in = pressed_place.from_layout(
+                    layout.y_at(page, (rect[1] + rect[3]) / 2.0))
+                P.PdfPaneRemoveHereCommand(pressed).run(
+                    None, {"x": x, "y": y_in - pressed.y})
+                ran = "remove" if not viewer.pending else None
+            else:
+                ran = _press(pressed, route.split(",")[0])
+            run_for(800)
+            after = (pressed.viewport_position(), still.viewport_position())
+            flash = viewer.flash[0] if viewer.flash is not None else None
+            seen, below = _mark_sight(viewer, pressed_place, page, rect)
+            # Its mark in sight already: no move. Else a third down (300 of
+            # the model's 900 px), in the pressed view's own rows.
+            moved = route not in ("Remove", "undo, in sight")
+            placed = abs(below - 300.0) < 1.0 if moved else below > 0
+            print("%s: ran %r, pressed %r -> %r, other %r -> %r, flash %r, "
+                  "in sight %r (%.1f px down), pending %d, said %r"
+                  % (tag, ran, before[0], after[0], before[1], after[1],
+                     flash, seen, below, len(viewer.pending), STATUS[-1:]))
+            check("%s: revealed and flashed in the view pressed in, the "
+                  "other view left where it was" % tag,
+                  ran is not None and seen and placed and flash == page
+                  and after[1] == before[1]
+                  and (after[0] != before[0]) == moved,
+                  repr((ran, before, after, flash, seen, below)))
+            run_for(200)
+
+
 # ------------------------------------------------------------------------ run
 
 # The read-back rows run under THE BELT (savenet_probe's BELT: the buffer's

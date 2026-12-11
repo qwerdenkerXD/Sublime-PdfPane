@@ -4324,8 +4324,9 @@ class Place:
             x = self.across(page, (rect[0], rect[2]), x)
         # Uncapped, unlike third_down: the forward search's landing, which
         # its _hold_reveal retry and kept_landing read as written (precise
-        # jumps #15: Sublime clamps the same way).
-        return x, max(0.0, y - height / 3.0)
+        # jumps #15: Sublime clamps the same way). In this view's own rows
+        # (from_layout: the identity in the tab; a clone's undo reveal).
+        return x, max(0.0, self.from_layout(y) - height / 3.0)
 
     def across(self, page, span, x):
         """The x that shows `span` (x0_pt, x1_pt) of `page` in this view
@@ -11491,8 +11492,10 @@ class Viewer:
         self._act("note", [(mid, e.shown, after)])
         return "reverted" if back else "queued"
 
-    def remove_annotation(self, annot):
-        """Take an annotation away. Returns what it did.
+    def remove_annotation(self, annot, place=None):
+        """Take an annotation away. Returns what it did. `place`: the view
+        the menu was used in, where a pending mark's reveal lands (None:
+        the tab's).
 
         A `remove` STEP either way (C7). A mark still PENDING has never
         reached the document: nothing is written and nothing needs to be.
@@ -11517,7 +11520,7 @@ class Viewer:
                    if e.file["k"] == "absent" else "%s does not have it"
                    % name))
             self.mark_line_gen = self.sync_status_gen
-            self._reveal_flash(annot.page, list(annot.rects))
+            self._reveal_flash(annot.page, list(annot.rects), place)
             return "dropped"
         if self.refusal(annot, "remove"):
             return "locked"
@@ -11606,12 +11609,14 @@ class Viewer:
                     e.item = dict(e.item, rects=[list(r)
                                                  for r in mark.annot.rects])
 
-    def drop_pending(self):
+    def drop_pending(self, place=None):
         """Throw away what has not been saved: ONE `discard` step (the
         better undo, section 6). Every mark with something pending goes to
         its file state, and the save point moves after it (B5: Revert is
         clean). ctrl+z brings back each mark that still fits and lists the
-        rest; ctrl+y discards them again. Returns how many."""
+        rest; ctrl+y discards them again. Returns how many. Its first mark
+        revealed in `place`, the view the menu was used in (None: the
+        tab's)."""
         n = len(self.pending)
         pages = {m.annot.page for m in self.pending}
         step = self.history.discard()
@@ -11620,7 +11625,7 @@ class Viewer:
         self._changed(pages)
         self.drop_false_save_line()     # nothing is left for ctrl+s to do
         first = step["marks"][0][0] if step["marks"] else None
-        self._reveal_step(step["marks"], first)
+        self._reveal_step(step["marks"], first, place)
         return n
 
     def write_copy(self, into, sizes=None, whole=None, named=None):
@@ -12740,10 +12745,13 @@ class Viewer:
 
     # -- moves (1.4) and what they show (8.3, 8.4) -------------------------
 
-    def history_move(self, direction):
+    def history_move(self, direction, place=None):
         """ctrl+z (UNDO) or ctrl+y (REDO): one step of the history, judged
         by 1.4 -- and every move and every refusal reveals and flashes its
-        mark (D6), a note's shows the bubble (D5). Returns the bar line."""
+        mark (D6), a note's shows the bubble (D5). Returns the bar line.
+        `place`: the view the key or menu was used in, where the reveal
+        lands (his C6b rule: a clone acts on the view he is in); None, the
+        tab's."""
         h = self.history
         name = os.path.basename(self.path)
         self.clear_bubble()
@@ -12766,7 +12774,7 @@ class Viewer:
             kind = e.kind if e is not None else "mark"
             if e is not None:
                 print(history.texts_line(kind, e.page, self._texts_of(e)))
-                self._reveal_entry(e, starts.get(mid))
+                self._reveal_entry(e, starts.get(mid), place)
             return history.refusal_line(direction, refusal, kind, name)
         self._changed({h.table[m].page for m, _s, _t in move.changes
                        if m in h.table})
@@ -12782,7 +12790,7 @@ class Viewer:
                                                 self._texts_of(e))
                              [len("PdfPane: "):]))
             self._reveal_step([[m, s, t] for m, s, t in passing],
-                              passing[0][0] if passing else None)
+                              passing[0][0] if passing else None, place)
             if direction == history.UNDO:
                 return history.discard_undo_line(len(passing),
                                                  len(move.changes), name)
@@ -12794,7 +12802,7 @@ class Viewer:
         continues = False
         if move.kind == "note":
             continues = self._show_bubble(e)
-        self._reveal_entry(e, starts.get(mid))
+        self._reveal_entry(e, starts.get(mid), place)
         return history.move_line(direction, move.kind, e.kind, effect, name,
                                  unsure, continues)
 
@@ -12805,10 +12813,10 @@ class Viewer:
         annot = self._annot_of(e)
         return [tuple(r) for r in (annot.rects or ())]
 
-    def _reveal_entry(self, e, _start=None):
-        self._reveal_flash(e.page, self._entry_rects(e))
+    def _reveal_entry(self, e, _start=None, place=None):
+        self._reveal_flash(e.page, self._entry_rects(e), place)
 
-    def _reveal_step(self, marks, first):
+    def _reveal_step(self, marks, first, place=None):
         """A Discard step (B6): its first mark revealed, every mark of the
         step on that page flashed."""
         if first is None:
@@ -12822,30 +12830,36 @@ class Viewer:
             other = h.table.get(mid)
             if other is not None and other.page == e.page:
                 rects.extend(self._entry_rects(other))
-        self._reveal_flash(e.page, rects)
+        self._reveal_flash(e.page, rects, place)
 
-    def _reveal_flash(self, page, rects):
+    def _reveal_flash(self, page, rects, place=None):
         """8.3: the mark into sight as a forward search's reveal does, then
         the flash over its rects. A page the file no longer has: neither
-        (the bar line only)."""
+        (the bar line only). In `place`, the view the key or menu was used
+        in (None: the tab); the flash is the buffer's, drawn in every
+        view."""
         if not self.layout or not rects or not 0 <= page < self.n_pages():
             return
-        if not self._in_sight(page, rects[0]):
-            self.reveal_rect(page, rects[0])
+        place = place if place is not None else self.tab_place
+        if not self._in_sight(page, rects[0], place):
+            self.reveal_rect(page, rects[0], place=place)
         self.flash_at(page, rects)
 
-    def _in_sight(self, page, rect):
-        """Is `rect` on `page` inside the viewport now?"""
+    def _in_sight(self, page, rect, place=None):
+        """Is `rect` on `page` inside `place`'s viewport now (None: the
+        tab's)? A clone's viewport read in the Layout by its own rows."""
+        place = place if place is not None else self.tab_place
         try:
             y = self.layout.offsets()[page]
             down = self.layout.page_scale(page)[1]
             top = y + self.layout.chrome + rect[1] * down
             bottom = y + self.layout.chrome + rect[3] * down
-            vy = self.tab_place.viewport_position()[1]
-            vh = self.view.viewport_extent()[1]
+            vy = place.viewport_position()[1]
+            vh = place.viewport_extent()[1]
+            first, last = place.to_layout(vy), place.to_layout(vy + vh)
         except Exception:
             return False
-        return top >= vy and bottom <= vy + vh
+        return top >= first and bottom <= last
 
     def _show_bubble(self, e):
         """The note's text after the move, beside it in its page (D5, 8.4):
@@ -14333,8 +14347,10 @@ class Viewer:
                                % (name, line, page + 1, note), tell_source)
         self.reveal_rect(page, rect, landed)
 
-    def reveal_rect(self, page, rect, then=None):
-        """Scroll so a rectangle on a page is in the upper third of the view.
+    def reveal_rect(self, page, rect, then=None, place=None):
+        """Scroll so a rectangle on a page is in the upper third of the view:
+        `place`'s, the view an undo step's key was used in (_reveal_flash);
+        None, the tab's -- a forward search lands there (X-CLONE-FWD).
 
         Two things beyond the obvious, both because a forward search is
         usually the first thing that happens to a tab:
@@ -14368,8 +14384,9 @@ class Viewer:
         """
         if not self.layout:
             return
-        # In the tab: a forward search lands there (X-CLONE-FWD).
-        place = self.tab_place
+        # In the tab unless a place is named: a forward search lands there
+        # (X-CLONE-FWD); an undo step in the view pressed in (C6b).
+        place = place if place is not None else self.tab_place
         position = place.band_landing(page, rect,
                                       place.reader_position()[0])
         target = position[1]
@@ -14388,7 +14405,8 @@ class Viewer:
         # Not while it is parked: the view is at the top on purpose, and a
         # retry would park again without `then`.
         if place.owed is None and target > 1.0:
-            sublime.set_timeout(lambda: self._hold_reveal(target, 0), 60)
+            sublime.set_timeout(lambda: self._hold_reveal(target, 0, place),
+                                60)
         self.sync_wanted()
         self.update_status()
 
@@ -14396,12 +14414,13 @@ class Viewer:
     # before a reader could have scrolled anywhere on purpose.
     REVEAL_TRIES = 6
 
-    def _hold_reveal(self, target, attempt):
-        if not self.view.is_valid() or attempt >= self.REVEAL_TRIES:
+    def _hold_reveal(self, target, attempt, place=None):
+        place = place if place is not None else self.tab_place
+        if not self.view.is_valid() or attempt >= self.REVEAL_TRIES \
+                or not (place.tab or place.live()):
             return
         # The view itself: did the reveal take? Only the x it sets again is
         # a destination, and that is the reader's (review of step 6, round 3).
-        place = self.tab_place
         y = place.viewport_position()[1]
         if abs(y - target) < 2.0:
             return                          # it took
@@ -14414,7 +14433,7 @@ class Viewer:
         place._scroll_to(position)
         place._restamp(band, position)
         sublime.set_timeout(
-            lambda: self._hold_reveal(target, attempt + 1), 60)
+            lambda: self._hold_reveal(target, attempt + 1, place), 60)
 
     def flash_at(self, page, rect):
         """Mark a forward-search target, briefly -- or an undo step's mark,

@@ -7436,7 +7436,7 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
             refused = viewer.refusal(annot, "remove")
             if refused:
                 return sublime.status_message(refused)
-            return viewer.remove_annotation(annot)
+            return viewer.remove_annotation(annot, viewer.place(self.view))
         try:
             x, y = self.layout_point(event)
         except Exception as e:
@@ -7643,7 +7643,8 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
                                                             direction))
             return
         at = viewer.history.at
-        line = viewer.history_move(direction)
+        # Revealed in the view pressed in (his C6b rule): a clone's own.
+        line = viewer.history_move(direction, viewer.place(self.view))
         if viewer.history.at != at:
             # Remove's line ("will be removed", "took ... back") is no
             # longer true once its act is undone or redone: down with it,
@@ -7701,7 +7702,7 @@ class PdfPaneDropPendingCommand(PdfPaneBase):
                 history.discard_dialog(n), "Discard"):
             return              # Cancel, or RETIRED: the new generation's
             #                     Viewer holds the marks now (F2)
-        viewer.drop_pending()
+        viewer.drop_pending(viewer.place(self.view))
         sublime.status_message(history.discard_line(
             n, os.path.basename(viewer.path)))
 
@@ -8117,7 +8118,7 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
         refused = viewer.refusal(annot, "remove")
         if refused:
             return sublime.status_message(refused)
-        viewer.remove_annotation(annot)
+        viewer.remove_annotation(annot, viewer.place(self.view))
 
 
 class PdfPaneSourceHereCommand(PdfPaneBase):
