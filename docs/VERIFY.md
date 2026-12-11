@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**181 boxes are open. The 110 marked [dev rig] are the dev rig's, not yours.** The
+**177 boxes are open. The 106 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -747,16 +747,6 @@ of it is your eye, the box below.
       pointer lives on the views that carry the key, PLAN's ST-1). The clip:
       the rig's run 20261119-103448-b10-st2, `record.mkv`, +25 s. **Tell me**
       whether the clone should carry it too.
-- [ ] [dev rig] **The fold on the build: what is left** (built 2026-11-20;
-      both still apply under inline pages; RB-1 to RB-10 answered on
-      ca00bdf, in PLAN's fold entry; 4215 +
-      4213, fixture copies only; RB-9, the link click, answered, *Answered*).
-      RB-12 (the review's C3-6): big20k, or
-      another long document with an outline -- the stall at the outline's
-      arrival, and at a title tightening step if one comes. **Working:** the
-      stall's figure in the log.
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
 - [ ] [dev rig] **Inline pages, what is left: RB-I2 and RB-I4 on the Consolas
       face, and RB-I12's unrun presses** (the rest of *Inline pages on the
       build* answered, *Answered*).
@@ -960,17 +950,6 @@ laid out yet waits for the layout and lands once; nothing is recorded from
 a view that is not a reading of the pages. The headless half is
 `landing_probe.py` and `reopen_probe.py`'s Z25′.
 
-- [ ] [dev rig] **Fresh-open landings (BUILD), what is left** (the rest
-      answered on 50c402a, *Answered*). On the build, 3 × 4215 + 2 × 4213:
-      R-f2 `buffer_is_ours` at REVEAL in the RL-1 arms (measured only on
-      7b92262, before the build); R-f3 a far clone across a rebuild and a
-      read-back stays on its page (likewise only on 7b92262); R7b ctrl+- in a
-      ≤ 600 px group; R9 after a minimized open's restore, a refit within
-      10 s? (3-4 s sampled: none); RG1/RG2 the 10,000-page and 150/300 MB
-      opens, with and without a build beside: they land and the store is
-      never the clamped page (`LAST_EXIT_S` = 120 s is set from the third
-      round's 37.9-39.9 s). **Working:** each lands where asked, the store
-      with it.
 - [ ] **Your eye, on the clips:** the wait (the top sheet blank, the
       wheel), one clean jump, RL-1's arms no longer snapping back, a key in
       a rebuild's bytes window, and FS-4 (the `.tex`'s silent bar with
@@ -983,20 +962,17 @@ View*). A press on a link belongs to the one view on screen whose own
 geometry holds it: each group's selected sheets and its active view. The
 headless half is `native_probe.py` rows 85-91.
 
-- [ ] [dev rig] **The links-fix rig questions left** (questions, no pass or
-      fail; LF-1, RQ-ORDER, RQ-CM and RQ-IMG are answered, `docs/PLAN.md`).
+- [ ] [dev rig] **The links-fix rig question left** (a question, no pass or
+      fail; LF-1, RQ-ORDER, RQ-CM, RQ-IMG, RQ-MM and RQ-T are answered,
+      `docs/PLAN.md`).
       RQ-W (s9): P' in a second window, the first focused: does the first
       click reach the phantom, which window's front view runs the command,
       and does any of window 1's selected sheets hold window 2's point? (The
-      rig's click guard allows only its main window today.) RQ-T: F | P
-      selected, Q.pdf previewed by a Goto Anything preview: the selection,
-      the active view, which sheets are drawn, then a press on Q's link. (A
-      side-bar single click previews nothing since the take-over, 2026-12-06:
-      it gives Q.pdf a full PdfPane tab, PLAN's *The take-over*.) RQ-MM: the Example mousemap's
-      ctrl+right-click on an unfocused selected P' and on P: does it fire,
-      and in which view?
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
+      rig's click guard allows only its main window today.)
+      *Note, 2026-12-11:* still open after the dev rig's VERIFY triage
+      Batches 4 and 5 on 0cc60fc, which skipped it: a click into the rig's
+      second window needs a rig change first
+      (`~/.claude-scratch/pdfpane/vfy45/answers.md`).
 
 ## 16. A PDF of another WSL distribution — new, 2026-11-23
 
@@ -1225,18 +1201,6 @@ beside it (pdflatex -synctex=1).
       column. **Looks like:** the PDF scrolls left until the line's band is in sight, its start at the pane's left
       edge, a third down, flashing. Then scroll fully left and search a RIGHT-column line: the band's end at the
       pane's right edge. At fit width (ctrl+0) nothing moves sideways.
-- [ ] [dev rig] **Sideways to the band, through the join**: the PDF at about twice the fit width (ctrl+= three times) as a tab
-      HIDDEN behind the .tex in the .tex's group, scrolled fully right; right-click a LEFT-column line of the .tex,
-      choose the row. **Looks like:** the PDF joins beside the .tex (its pane now half as wide), and the line's band
-      is in sight with its start at the pane's left edge, a third down, flashing -- not cut off at either side. Then
-      the same with the PDF hidden again, scrolled fully LEFT (x 0), and a RIGHT-column line: the band whole, its
-      end at the pane's right edge.
-- [ ] [dev rig] **The join's refit after the landing** (PLAN, *Forward search scrolls sideways to the band*, Open):
-      the box above on the build (zoom 2.0 relative, the rig's RQ6b fixture: main.tex line 20 and line 70). Measure
-      at the landing and after the join's refit: the tab's `viewport_extent` and `layout_extent` at the reveal (still
-      the old width, SW9's road, or already the new one, SW10's), the band's x against the viewport's (the rig's
-      `band x` as in RQ6b), and whether `Place.band` is still kept after the refit. **Answers:** the band whole in
-      sight after the join in both arms, or which arm cuts it and by how many px.
 - [ ] **(Linux) (macOS) RQ16, the other-platform phase (before 1.0)**: on Linux (GTK) and macOS, a PDF named `a&b_c.pdf`: does the
       row show `&` and `_` literally (they do on Windows, 4215 + 4213)?
 
@@ -1669,6 +1633,10 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] RQ4 (ASSUMED in the undo design): a new edit after undoing past the save point -- dirty until saved (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes**: after ctrl+z past the save point ("took back the highlight -- removed from r.pdf on the next save -- ctrl+y to redo") and a new highlight the tab is dirty at +0 and +2 s, and still after ctrl+y ("nothing to redo"); ctrl+s says "wrote 1 mark, removed 1 into r.pdf" and the tab is clean, 4 highlights in the file; a text view in the same run the same. The line's wording is your eye, §28. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq14, as above). |
 | [dev rig] The hold, measured (§29, the design's §4 rig plan): a repaired 384 MiB file and a 10,010-page pdfunite, one mark each, Save As once from a C: tab and once from a `\\wsl.localhost` tab; console stamps at pre start, pre end, post start and post end (b865a04 = master f14d141's code, 2026-12-11, 4215, 3 runs each)? | **One hold each, over his 2 s line at 384 MiB, under it at 10,010 pages**: pre, Sublime's write and post are ONE UI hold (the post starts 9-33 ms after the pre ends). The box's "a native tab" ran as a C: tab, whose own Windows mutool.exe 1.28.5 wrote: 384 MiB pre 1.67-2.04 s, post 0.65-1.03 s, longest hold 2.66-2.80 s (3/3 over); 10,010 pages pre 1.19-1.34 s, post 0.05-0.06 s, hold 1.28-1.45 s. On the WSL tab (its tool WSL mutool 1.23.10) the Windows mutool.exe 1.28.5 wrote the copy in TEMP (the tool map's Save As switch, R-SAVEAS-SWITCH): 384 MiB pre 2.47-2.72 s, post 2.41-2.59 s (the whole copy onto the 9p target), hold 4.91-5.29 s (3/3 over); 10,010 pages pre 1.34-1.57 s, post 0.22-0.24 s, hold 1.61-1.85 s. Every y.pdf unrepaired with the 1 highlight, every x.pdf unchanged, no TEMP leftovers (15/15 with *L1s paints?*). PLAN's X-BIG-SAVE-HOLD (declared) carries the numbers; L1's two endings are your eye (§29). Record: `~/.claude-scratch/pdfpane/vfy3/answers.md` (the rig's runs `20261211-074628-hold-c-384` to `-083528-hold-w-10k`). |
 | [dev rig] L1s paints? (§29) A WSL tab with no Windows mutool and WSL's /tmp unavailable (the slow write, planted), a Save As of a repaired 200 MiB file with a mark: is *writing y.pdf whole across WSL's file share -- this can take a while* on the bar during the hold (b865a04 = master f14d141's code, 2026-12-11, 4215, 3 runs)? | **It does not paint, 3/3**: L1s goes to the console and the status message 0.53-0.59 s into the pre, but the screen gets no new picture until L1 after the hold -- the bar keeps the page line throughout, the clip has no frame in between; only the console has it. The hold is 16.29-18.65 s (pre 15.06-17.23 s, the WSL mutool's write across 9p 14.3-16.4 s of it; post 1.19-1.38 s), not the box's "~40 s". Shipped as is; PLAN records it as a fact. Record: `~/.claude-scratch/pdfpane/vfy3/answers.md` (the rig's runs `20261211-075038-l1s`, `-083931-l1s`, `-084348-l1s`, their clips; shots `vfy3/shots/l1s-1` to `l1s-3`). |
+| [dev rig] Fresh-open landings (BUILD), what is left (§14): R-f2 `buffer_is_ours` at REVEAL in the RL-1 arms; R-f3 a far clone across a rebuild and a save stays on its page; R7b ctrl+- in a ≤ 600 px group; R9 a refit within 10 s after a minimized open's restore; RG1/RG2 the 10,000-page and 150/300 MB opens, with and without a build beside: they land and the store is never the clamped page (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213)? | **Yes, each -- and on 0cc60fc no fresh open waits any more** (the rig's reading: the take-over, 843a078, removed the bytes read the waits came from). **R-f2**: the buffer ours at every REVEAL (size n - 1), p. 10 landed, store 10, 16/16 (4 arms × 4 runs); the presses posted during the build ran their forward search after its reload, and no rebuild showed a bytes window. **R-f3**: fig's tab p. 56 and its far clone p. 10 after a pdflatex rebuild (one restore per view, rows laid, extent unchanged) and after a mark and a real ctrl+s, 4/4. The box's "read-back" does not exist: ctrl+s writes the mark through the save net's temp file (`pdfpane-save-*.txt`) and the buffer is never re-read (on_modified only). **R7b**: figbig in a 499 px view is whole at on_ready (+0.21-0.30 s) and lands p. 40 before the first key; the real ctrl+- (+1.7 s, and +3.2 s) zooms a laid view, p. 40 at 80 % then 64 %, store only 40, 4/4. Its premise, a key IN the wait (A8/E), cannot be reached: no wait on any route tried. **R9**: no refit in 16 s after the restore, both arms (the rig's window as Sublime opens it, and 1100 × 820), 4/4; none is due: Sublime lays a minimized window's tab out at the window's restored size (816 × 659 -> the PDF's viewport 702 × 544; 1100 × 820 -> 957 × 705), so the restore changes no width; p. 56 at on_ready, store 56. **RG1/RG2**: big10k (10,368 pp.) p. 5000 whole at on_ready +1.07-1.16 s, scan150 p. 150 +0.26-0.27 s, scan300 p. 300 +0.28-0.32 s, the same with fwd-clamp's main.tex building beside (3 builds): each lands, the store only None then the target, every poll line ours and settled from the first, 0 unlaid ticks. `LAST_EXIT_S`'s basis (37.9-39.9 s waits) no longer occurs: PLAN, *Fresh-open landings*. Record: `~/.claude-scratch/pdfpane/vfy45/answers.md` (the rig's runs `20261211-*-f2-*`, `-f3-`, `-r7b-`, `-rg1-`, `-rg2-`; R9's valid runs `-114839-`, `-115202-`, `-115543-`, `-120600-`, the earlier r9 runs void: the PDF opened in the main window). |
+| [dev rig] The links-fix rig questions RQ-MM and RQ-T (§15; RQ-W stays open there): does the Example mousemap's ctrl+right-click fire on an unfocused selected P' and on P, and in which view; F \| P selected and Q.pdf previewed by Goto Anything: the selection, the active view, the sheets drawn, then a press (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213)? | **RQ-MM: it fires, in the pressed view**, 4/4 in each arm: on P' (P focused), on P (P' focused), on R beside F (F focused) and on the focused control, Sublime runs the press_command in the view under the pointer, `clicked()` resolves that view, it takes the keyboard, the selection is kept, `inverse_search_at` runs with that view's place. The links-fix attack's premise that `setting.pdf_pane_view` is absent on a clone is false: the clone reads it true. **RQ-T: Goto Anything never previews a PDF as a PDF**, 4/4: with Sublime's default `binary_file_patterns` (`*.pdf` in it) a closed Q.pdf is never listed (the folder is scanned: another file of it is); typing "Q.pdf" highlights the open P.pdf, shown as the group's transient (selected [P], F hidden), a press at view.right with the overlay up reaches nothing, Escape restores [F, P] with F focused. With `*.pdf` out (a Preferences setting; the window's project settings did not do it) Q.pdf previews as a transient sheet of its raw bytes (X-TAKE-GOTO), no Viewer, selected [Q]; the press is Sublime's drag_select in the bytes and commits the preview: Q becomes a full PdfPane tab (laid out, p. 1), the only selected sheet. PLAN, *Links in side by side and Split View* and X-TAKE-GOTO. Record: `~/.claude-scratch/pdfpane/vfy45/answers.md` (the rig's runs `20261211-*-mm-*`, `-rqt-`, `-rqtb-`). |
+| [dev rig] RB-12, the fold on the build (§10; the review's C3-6): big20k, or another long document with an outline -- the stall at the outline's arrival, and at a title tightening step if one comes (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213)? | **No stall at the arrival** (SD-4b's runs, before the drawn window: `_deliver_outline` 2.9-3.2 s and a 7.5-8.2 s stall). big20k-outline (big20k with 20,000 named-destination entries) from C: through the WSL mutool 1.23.10, SD-4b's road (the walk skipped, the worker's read): `_deliver_outline` 11.6-13.1 ms in all (install 1.0-1.3 ms, apply_phantoms 9.5-9.9 ms) at +30.3-30.5 s; around it the tick's gaps 45-60 ms (its floor ~40 ms) and pings at most 52 ms, 4/4; the segment's only hold over 100 ms is the landing (341-355 ms tick, 315-333 ms ping). No title tightening step came (0 TIGHTEN calls). With the Windows mutool 1.28.5 the outline comes with the open (install 1.0-1.2 ms, apply 66-68 ms inside a 339-345 ms landing). pgfmanual's 1,182 entries always come with the open's walk (install 0.1-0.2 ms, apply 7-8 ms; the worst hold in its segment 68-109 ms tick, none at the arrival). PLAN's X-FOLD-RETITLE. Record: `~/.claude-scratch/pdfpane/vfy45/answers.md` (the rig's runs `20261211-*-rb12-*`, `-rb12w-`; `-110512-rb12w-` void, a bare WSL `mutool_path`). |
+| [dev rig] Sideways to the band, through the join, and the join's refit (§26): the PDF at zoom 2.0 HIDDEN behind the .tex in its group, scrolled fully right, a LEFT-column line (the RQ6b fixture's main.tex line 20); then hidden again at x 0, a RIGHT-column line (line 70): the band whole in sight after the join, when the refit comes, and whether `Place.landed` (the box's "Place.band") is kept (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213)? | **Yes, both arms, 4/4 -- and the refit comes BEFORE the reveal; nothing refits after the landing**, so neither of the box's two roads (the old width at the reveal, SW9's; the new extent with the old layout, SW10's) occurs: keep/restore_anchor at +0 ms of the join (J1: x 1584 -> 491, the layout 3335 -> 1525 px), and the reveal ~120 ms later already sees viewport 846 and layout 1525. J1: band 143.7-745.7, view x 144: 601.7 of 602 px in sight (0.3 px = Sublime's integer x), its start at the pane's left edge, a third down (0.333), held to +7 s. J2: no refit (the hidden PDF kept 846 px); band 770.3-1372.3, view x 526: its end at the right edge (0.3 px), 0.334, held. `Place.landed` kept to the end (count = destinations). PLAN, *Forward search scrolls sideways to the band*. Record: `~/.claude-scratch/pdfpane/vfy45/answers.md` (the rig's runs `20261211-*-join-*`; `-104444-` void, the job's own gate). |
 | A document over the save-rescue limit says so instead of pretending (§3)? | **Moot: there is no limit any more.** The save net's (C), commit 2 (2026-10-31) took `RESCUE_LIMIT`, the snapshot and `put_back` out; every save of a PDF tab is diverted, whatever the PDF's size (`docs/PLAN.md`, the save net v3.14, *(C), commit 2*; `test_wiring` pins `RESCUE_LIMIT` gone). |
 | Find's fallback prompt (§3): does ctrl+f show the old query selected, typing replace it, and alt+r keep what stands there (the dev rig, 0648453, 2026-11-06, 4215 + 4213, 3/3, the prompt forced with `findui.fall_back`)? | **Yes**: `V.select_panel_text` selects the query at an open and at ctrl+f; "the" open, alt+r, x gives "x"; a typed "the", alt+r, x gives "thex". The mode's caption is not seen while the prompt stays up (X-PROMPT-MODE, declared). `docs/PLAN.md`, *Input panels (the rig, 4215, 2026-11-06)*; record `~/.claude-scratch/pdfpane/native-open/rig/README.txt`, *Master 0648453: panels*. |
 | [dev rig] ctrl+h in a PDF tab, re-checked (§8c): the find panel, and "PdfPane: this is a reader; nothing to replace" still on the bar after the park, for some six seconds (95c58db, 2026-11-22, 4215)? | **Yes**: set at ctrl+h (08:20:37.957), on the bar with the find panel open, erased at ctrl+h + 6.006 s; ctrl+h opens Sublime's find panel (`find:input`) also from Find All's list (R9, d69c443, 2026-11-15). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find line inferences (95c58db)*, "ctrl+h race", and *R9*. |

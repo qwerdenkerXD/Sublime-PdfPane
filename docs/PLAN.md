@@ -1559,12 +1559,14 @@ function in viewer.py):
 - y is unchanged: the upper third at the landing, the anchor's through a reflow.
 
 **The landing's x is the band's, not pixels, until something moves the view** (review round 2, FIX FIRST;
-`Place.band` = page, rect, the `destinations` count after the write, the position written; `Place.kept_band`):
+`Place.landed`, a `Landed` = page, the span across, the section, the `destinations` count after the write, the
+position written; `Place.kept_landing`):
 - **parked** (a view not laid out yet): the settle asks `band_landing` again on the layout it lands on, so a refit in
   the wait (the pane narrowed before the layout came) is honoured -- before, the x read at 900 px landed at 600 or
   450 (RV2, RV2b: at 450 x 562 against an across clamp of 287, the view's right side blank);
-- **laid**: a reflow that `keep_anchor` begins (the join's refit) puts the band back in sight across from the
-  h-anchor's x -- before, a refit after the landing cut a right-column band by 78 of 309 px (RV3, RV4);
+- **laid**: a reflow that `keep_anchor` begins after the landing (a refit; the rig's join refits before it,
+  *Measured* below) puts the band back in sight across from the h-anchor's x -- before, a refit after the landing
+  cut a right-column band by 78 of 309 px (RV3, RV4);
 - "nothing moved" is: no destination of ours since (the count -- a key, a goto, a parked key in the wait), and, on a
   laid view, the reader within 2 px of the written position (`BAND_SLACK`, Sublime's rounding: his wheel across or
   down is not a destination of ours). Each write that keeps the band re-stamps it: the settle, a refit's restore, a
@@ -1617,9 +1619,15 @@ appearance, bands, boot, disk, find_line, findui, forward_line, inline, keep_pix
 picture_scan, reopen_tool, sheet, stale, ui and window probes; test_wiring OK (389), test_clones_pin OK (3, after
 classifying `Place.band_landing`'s view read as P). The full gate is his.
 
-**Open.** The join's real order on the rig: whether Sublime's extent is still the old width at the reveal (SW9/RV4's
-road) or already the new one (SW10/RV7's), and that the band stays in sight through the join either way (VERIFY
-section 26, the [dev rig] box).
+**Measured on the dev rig: the join refits before the reveal** (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213, the RQ6b
+fixture at zoom 2.0; VERIFY §26's two join boxes, *Answered*; record `~/.claude-scratch/pdfpane/vfy45/answers.md`).
+The join's keep_anchor/restore_anchor runs at +0 ms of the join (J1: x 1584 -> 491, the layout 3335 -> 1525 px) and
+the reveal ~120 ms later already reads the new width (viewport 846, layout 1525): neither SW9/RV4's road (the old
+width at the reveal) nor SW10/RV7's (the new extent over the old layout), and nothing refits after the landing. J1
+(hidden, fully right, a left-column line): the band's start at the pane's left edge, 601.7 of 602 px in sight (0.3 px
+= Sublime's integer x), a third down, held to +7 s; J2 (hidden again at x 0, no refit as the hidden PDF kept 846 px, a
+right-column line): its end at the right edge, held. `Place.landed` kept to the end. Nothing of the rig's is open
+here.
 
 ## The cross-side reading cost: boxes a1 and a2 say what grows, not one figure  *(built 2026-12-08, branch `costtext`)*
 
@@ -2111,7 +2119,14 @@ the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
   `on_load` tries once more.
 - **X-TAKE-CLONE:** a clone made of a view in the ~5-12 ms before its tick shares the buffer and stays Sublime's.
 - **X-TAKE-GOTO:** a Goto Anything preview reads the whole PDF while previewed (Sublime's own preview, only with
-  `*.pdf` out of `binary_file_patterns`); Enter takes it at once.
+  `*.pdf` out of `binary_file_patterns`); Enter takes it at once. **Measured** (the dev rig's RQ-T, 0cc60fc,
+  2026-12-11, 3 × 4215 + 1 × 4213; VERIFY's Answered): with `*.pdf` out (a Preferences setting; the window's project
+  settings did not do it) the preview is a transient sheet showing the PDF's raw bytes, no Viewer, the group's only
+  selected sheet. A press in it with the overlay up is Sublime's `drag_select` in the bytes (no
+  `pdf_pane_page_click`) and **commits the preview**: the overlay closes and the PDF becomes a full PdfPane tab (a
+  new view, laid out, page 1), and the committed tab replaces the group's selection (F | P before the preview, the
+  new tab alone after). Sublime's behaviour; with the default `binary_file_patterns` a closed PDF is never listed,
+  so this is reachable only after `*.pdf` is removed from them.
 - **X-TAKE-RELOAD:** a read in flight across a plugin reload gets no replay (R2) and is taken at its `on_load` (close
   inside `on_load` ~1.3 ms, MEASURED-OLD).
 - **X-TAKE-SIDEBAR:** R6's mouse case rests on the measured order: the click's late deactivation comes inside the
@@ -10467,7 +10482,7 @@ What a save of a PDF tab does now:
       **RB-8**: 12 px a wheel notch at the shipped size, 54 px at a User size 11, both builds. **RB-9**: the find
       panel unchanged -- typed "labels" lands on page 2 ("match 1 of 1 on this page"), the decoys folded, Enter and
       F3 leave the selection where it was (as at 2911739), Find All opens its panel; the link click (a click arm) not
-      run, VERIFY's box. RB-11 (125 / 150 %) is his; RB-12 is new (X-FOLD-RETITLE), VERIFY's box.
+      run, VERIFY's box. RB-11 (125 / 150 %) is his; RB-12 is new (X-FOLD-RETITLE, measured 2026-12-11).
     - **Rows** (each revert red): fo1 one block phantom a page, each body BODY_OPEN + title + page + bands
       (phantom_probe; revert: the inline title kept); fo2 the title's px at a 4 and a 13 px line, the row 13 + 1, no
       `line_height(` in apply_phantoms/title/html (phantom_probe, test_overlay, test_wiring; revert: the title sized
@@ -10497,10 +10512,18 @@ What a save of a PDF tab does now:
       PDFs open costs one re-layout per open view, ~0.2 ms a phantom; measured on the build 4.3-4.6 s per change on
       big20k, 1.3-1.9 s on pgfmanual (RB-3); his own act, once.
       **X-FOLD-FONT-MAX** `_chrome_of` accepts 0-200, so a line taller than 182 px (a font around 100 and up) makes
-      calibrate refuse every reading; the offsets keep the old chrome. **X-FOLD-RETITLE** (unmeasured; VERIFY's
-      RB-12): the outline's arrival, and each `_tighten_titles` step, now re-add the block of every page whose title
-      changed -- most pages of an outlined document -- and rebuild every body's html, where until the fold only the
-      small inline titles were redrawn; what that costs on big20k with an outline is the rig's to say. **VERIFY §8a**'s
+      calibrate refuse every reading; the offsets keep the old chrome. **X-FOLD-RETITLE** (RB-12): the outline's
+      arrival, and each `_tighten_titles` step, now re-add the block of every page whose title changed -- most pages
+      of an outlined document -- and rebuild every body's html, where until the fold only the small inline titles
+      were redrawn. **Measured on the dev rig** (RB-12, 0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213; VERIFY's
+      Answered; record `~/.claude-scratch/pdfpane/vfy45/answers.md`): no stall at the arrival. big20k with 20,000
+      named-destination entries from C: through the WSL mutool 1.23.10 (SD-4b's road: the walk skipped, the
+      worker's read): `_deliver_outline` 11.6-13.1 ms in all (install 1.0-1.3 ms, apply_phantoms 9.5-9.9 ms) at
+      +30.3-30.5 s, the tick's gaps around it 45-60 ms (its floor ~40 ms), pings at most 52 ms; the one hold over
+      100 ms is the landing (341-355 ms). With the Windows mutool 1.28.5 the outline comes with the open (install
+      1.0-1.2 ms, apply 66-68 ms inside a 339-345 ms landing); pgfmanual's 1,182 entries always come with the walk
+      (apply 7-8 ms). No title tightening step came (0 TIGHTEN calls). SD-4b's runs, before the drawn window, had
+      `_deliver_outline` 2.9-3.2 s and a 7.5-8.2 s stall (the find-all rig README). **VERIFY §8a**'s
       "[rig] The gaps did not move" (a title costs its line no height) is retired: under the fold the title row costs
       every page 14 px by design, and RB-1 read the chrome (below). **X-FOLD-UPGRADE** the build that first ships
       the file: under Package Control the unload's detach comes first and nothing is paid; in his junctioned dev tree
@@ -10679,8 +10702,8 @@ What a save of a PDF tab does now:
       paper: without it a narrower clone's centring was cut short (x 162 for 175.5).
     - **Retired:** X-FOLD-WHEEL and X-FOLD-NARROW (RI-S: 54 px a notch, 845 / 817); the shipped `font_size: 1`.
       **Renamed:** X-FOLD-UPGRADE -> **X-INLINE-UPGRADE** (class 3): a pull in his junctioned dev tree rewrites the
-      shield 1 -> 11 under open tabs, one re-layout per big document, once. **The same:** X-FOLD-RETITLE (VERIFY's
-      RB-12), X-FOLD-FONT-COST (now a shield edit), X-FOLD-FONT-MAX. **Declared, class 3:** **X-INLINE-REGAP-COST** a
+      shield 1 -> 11 under open tabs, one re-layout per big document, once. **The same:** X-FOLD-RETITLE (RB-12,
+      measured), X-FOLD-FONT-COST (now a shield edit), X-FOLD-FONT-MAX. **Declared, class 3:** **X-INLINE-REGAP-COST** a
       change of `page_gap` re-lays out every open view, a clone's too; **X-INLINE-TINY** a page whose header + image is
       shorter than the text line gets the line's height, and calibrate spreads the difference; **X-INLINE-TICKWAIT** a
       shield edit that changes `line_height()` but not the extent pauses the poll's readings up to `REGEOMETRY_S`
@@ -12872,7 +12895,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     once, with no `then` (no line, no band). **`LAST_EXIT_S` = 120 s**, the design's rule
     `max(60 s, 3 × the longest fresh-open wait to the whole)` on the dev rig's third round
     (7b92262): the longest was 37.9-39.9 s (scan300, 400 pages, 282 MB; scan150, 141 MB,
-    17.2 s; the 10,368-page PDF was whole at on_ready).
+    17.2 s; the 10,368-page PDF was whole at on_ready). **That basis no longer occurs on
+    0cc60fc** (the dev rig, 2026-12-11, 3 × 4215 + 1 × 4213, VERIFY §14's RG1/RG2,
+    *Answered*): no fresh open waits -- scan300 is whole at on_ready +0.28-0.32 s, scan150
+    +0.26-0.27 s, a 10,368-page PDF +1.07-1.16 s, with and without a build beside -- so there
+    is no unlaid tick to time (the rig's reading: *The take-over*, master 843a078, removed the
+    bytes read the waits came from). The constant is unchanged.
   - **Lines at the landing or not at all [coord].** The forward search's band and line are
     `reveal_rect`'s `then`, guarded by the answer's `doc_gen`; on a laid view they come in
     the same call as master, `_hold_reveal` unchanged there and not armed for a park.
@@ -12990,9 +13018,21 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     Answered; record `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Fresh-open landings
     (50c402a)*): R1-R8, R10 and R-f1 (both posted inside a bytes window; real keys never entered
     one), RL-1 20/20, no restore on a shorter extent, the controls.
-  - **Open:** the dev rig's rest (VERIFY §14): R-f2 and R-f3 on the build (measured only on
-    7b92262), R7b, R9's refit within 10 s, RG1/RG2; his eye on the
-    wait, the jump and the wording.
+  - **Answered on the dev rig, the rest** (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213;
+    `docs/VERIFY.md`'s Answered; record `~/.claude-scratch/pdfpane/vfy45/answers.md`). On
+    0cc60fc **no fresh open waits any more**: every PDF tried is whole at on_ready.
+    R-f2: the buffer ours at every REVEAL, p. 10 landed, 16/16; the presses posted during a
+    build ran after its reload, and no rebuild showed a bytes window. R-f3: a tab and its far
+    clone keep their pages (56 and 10) across a pdflatex rebuild (one restore per view) and a
+    mark's ctrl+s, which writes through the save net's temp file with no read-back of the PDF
+    into the buffer. R7b: ctrl+- in a 499 px view zooms a laid view (p. 40 at 80 %, then
+    64 %, store 40); a key IN the wait (A8/E, declared above) cannot be reached, as no wait
+    occurs. R9: no refit after a minimized open's restore (16 s sampled), and none is due:
+    **Sublime lays a minimized window's tab out at the window's restored size** (816 × 659 ->
+    the PDF's viewport 702 × 544; 1100 × 820 -> 957 × 705), so the restore changes no width.
+    RG1/RG2: big10k p. 5000, scan150 p. 150 and scan300 p. 300 land at on_ready, with and
+    without a build beside, the store only None then the target (`LAST_EXIT_S` above).
+  - **Open:** his eye on the wait, the jump and the wording (VERIFY §14).
 - **Links in side by side and Split View act on the first click (built 2026-11-17 on
   branch `links-fix`, on a3b4906; design `~/.claude-scratch/pdfpane/links-fix/design.md`,
   after its attack `links-fix/attack.md`).** His report (2026-11-17, his words): "1.
@@ -13051,7 +13091,22 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     `subl:` command nowhere (no active view, `is_enabled` never called) and on_navigate
     carries no position, so the press can only focus P and click 2 follows, on both pins:
     Sublime's behaviour, no guard. Not measured: RQ-W (the rig clicks only into its own
-    main window), RQ-T (no side bar on the rig), RQ-MM (VERIFY §15).
+    main window; VERIFY §15).
+  - **Measured on the dev rig, RQ-MM and RQ-T (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213;
+    `docs/VERIFY.md`'s Answered; record `~/.claude-scratch/pdfpane/vfy45/answers.md`).**
+    RQ-MM: the Example mousemap's ctrl+right-click FIRES on an unfocused selected P' (P
+    focused), on an unfocused selected P (P' focused) and on R beside F (F focused): Sublime
+    runs the press_command in the view under the pointer, `clicked()` resolves that same
+    view, it takes the keyboard, the selection is kept, `inverse_search_at` runs with that
+    view's place. The attack's premise for RQ-MM, that the context `setting.pdf_pane_view` is
+    absent on a clone, is false: the clone reads it true (`y_everywhere` writes it on every
+    view of a keyed buffer, V5). RQ-T, by Goto Anything (the side bar previews nothing since
+    the take-over): with Sublime's default `binary_file_patterns` a closed Q.pdf is never
+    listed, and typing its name highlights the open P.pdf, previewed as the group's transient
+    and its only selected sheet (F hidden); a press with the overlay up reaches nothing, and
+    Escape restores [F, P]. With `*.pdf` out of `binary_file_patterns`, Q.pdf's preview is
+    its raw bytes (X-TAKE-GOTO), again the only selected sheet. Neither arm leaves a sheet
+    selected but not drawn, so A1's case was not produced.
 
 ### The three things this round should be remembered for
 
