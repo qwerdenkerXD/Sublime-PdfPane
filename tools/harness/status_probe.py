@@ -32,6 +32,9 @@ from appearance_fixture import appear
 
 FAIL = []
 COUNT = {"status": 0, "setting": 0}
+# The settings writes per key: the page key and the resume point are
+# bounded each by its own rule (the restart spot's RS-9).
+BY_KEY = {}
 
 
 def check(label, ok, detail=""):
@@ -59,6 +62,7 @@ class Box:
 class CountingSettings(sublime._Settings):
     def set(self, k, v):
         COUNT["setting"] += 1
+        BY_KEY[k] = BY_KEY.get(k, 0) + 1
         sublime._Settings.set(self, k, v)
 
 
@@ -156,8 +160,10 @@ TURN_EVERY = 20
 
 
 def read(v, guarded):
-    """Poll POLLS times, turning a page every TURN_EVERY ticks."""
+    """Poll POLLS times, turning a page every TURN_EVERY ticks: (bar
+    writes, pdf_pane_page writes, pdf_pane_anchor writes)."""
     COUNT["status"] = COUNT["setting"] = 0
+    BY_KEY.clear()
     offsets = v.layout.offsets()
     for i in range(POLLS):
         if i % TURN_EVERY == 0:
@@ -169,7 +175,8 @@ def read(v, guarded):
             v.view.settings().erase("pdf_pane_page")
         v.poll()
         sublime.drain()
-    return COUNT["status"], COUNT["setting"]
+    return (COUNT["status"], BY_KEY.get("pdf_pane_page", 0),
+            BY_KEY.get("pdf_pane_anchor", 0))
 
 
 v = make()
@@ -181,14 +188,19 @@ turns = POLLS // TURN_EVERY
 print("%d polls, a page turn every %d:" % (POLLS, TURN_EVERY))
 print("  status bar writes:  %4d unguarded -> %4d guarded" % (before[0],
                                                               after[0]))
-print("  settings writes:    %4d unguarded -> %4d guarded" % (before[1],
+print("  page key writes:    %4d unguarded -> %4d guarded" % (before[1],
                                                               after[1]))
+print("  resume point writes: %3d (guarded; one per rest)" % after[2])
 print()
 
 check("the bar is written only when the line moves", after[0] <= turns + 1,
       "%d writes for %d page turns" % (after[0], turns))
 check("the reading position likewise", after[1] <= turns + 1,
       "%d writes" % after[1])
+# The restart spot (RS-9): its resume point is written at a rest only -- two
+# equal readings -- so never more than once per two ticks.
+check("and its resume point at most once per two ticks (RS-9)",
+      after[2] <= POLLS // 2, "%d writes over %d polls" % (after[2], POLLS))
 check("and it was not before", before[0] >= POLLS - 1,
       "%d writes" % before[0])
 check("the line the reader sees is still right",
@@ -521,6 +533,19 @@ toc.tab_place.goto(9)
 check("while a real jump does",
       toc.view.settings().get("pdf_pane_page") == 9,
       repr(toc.view.settings().get("pdf_pane_page")))
+# PIN, declared (the restart spot's X-PREVIEW-SESSION, class 3, pre-existing):
+# goto's keep_place guards only goto's own write. A poll while the preview
+# shows records the previewed page, and at rest its resume point too -- what
+# a session written while the panel is open restores. A fix flips this row.
+toc.tab_place.goto(3, remember=False, keep_place=False)
+for _ in range(2):
+    toc.poll()
+    sublime.drain()
+shown = toc.view.settings().get("pdf_pane_anchor")
+check("PIN a poll during a preview records it: the page and its resume point",
+      toc.view.settings().get("pdf_pane_page") == 3
+      and shown is not None and shown[0] == 2,
+      repr((toc.view.settings().get("pdf_pane_page"), shown)))
 
 # ----------------------------------------------------------------------
 # the view settings that quiet Sublime's own half of the status bar

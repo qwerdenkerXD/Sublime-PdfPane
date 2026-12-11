@@ -862,16 +862,117 @@ check("L13 a reload in the wait: lands on p. 40, no forward line",
 
 # ==================================================================== L14
 # A hand-over in the wait (D5, declared): the clone's place goes to its
-# heir, its own -- not the tab's landing.
+# heir, its own -- not the tab's landing. A clone over unlaid rows that never
+# had a place of its own leaves none (the restart spot's handoff_pair,
+# RS-13): its reading is its rows' garbage (FINDING 2), so nothing is
+# written and the heir keeps the keys it has (_give_keys' page).
 v, view, clone = scene(clone=True)
 p = v.tab_place
 cp = v.place(clone)
 forward(v, 40)
+fresh = not cp.laid and cp.last_anchor is None
 v.taken_place(clone)
 left = clone.settings().get("pdf_pane_anchor")
-check("L14 hand-over in the wait: the heir gets the clone's own place",
-      left is not None and left[0] + 1 == 1 and stored_page(p) == 40,
-      repr(left))
+check("L14 hand-over in the wait: a clone with no place of its own leaves "
+      "none, nor the tab's landing", fresh and left is None
+      and clone.settings().get("pdf_pane_page") is None
+      and stored_page(p) == 40, repr(left))
+
+
+def heir_lands(heir):
+    """The heir's own Viewer, as finish_hand_over makes it: a new tab over
+    the heir, through the real _loaded. Its y in its Layout."""
+    nv = V.Viewer(heir, PDF, FakeBackend(N))
+    V.VIEWERS[heir.id()] = nv
+    nv._loaded(nv.generation, [Box() for _ in range(N)], "", None, False,
+               None, None)
+    heir.layout = nv.layout
+    sublime.drain()
+    place = nv.tab_place
+    return nv, nv.layout.position_from_anchor(*place.last_anchor) \
+        if place.last_anchor is not None else heir.y
+
+
+def clone_at_rest(clone_page=12):
+    """A laid tab on p. 40 and its clone read to rest mid p. `clone_page`:
+    each with its own keys, the pair (the restart spot)."""
+    v, view, clone = scene(laid=True, clone=True)
+    view.settings().set("pdf_pane", True)
+    view.settings().set("pdf_pane_path", PDF)
+    v.tab_place.goto(40)
+    cp = v.place(clone)
+    tick(v)
+    clone.y = v.layout.page_top(clone_page - 1) + 300.0
+    for _ in range(3):
+        tick(v)
+    return v, view, clone, cp
+
+
+# L14 (extended, the restart spot): on_pre_close's order -- _give_keys
+# first, then taken_place. The heir's pdf_pane_page is the page _give_keys
+# leaves it (here: none of its own, the original's p. 40 copied); the pair
+# taken_place writes makes the heir's own point win, and its new Viewer
+# lands at it. Revert: taken_place writing the point alone (the start's
+# agreement rule then follows the original's page).
+v, view, clone, cp = clone_at_rest()
+mark = v.layout.anchor_from(cp.to_layout(clone.y))
+clone.settings().erase("pdf_pane_page")
+V._give_keys(clone, PDF, view.settings(), v)
+given = clone.settings().get("pdf_pane_page")
+v.taken_place(clone)
+v.close()
+nv, landed = heir_lands(clone)
+y = nv.layout.position_from_anchor(*mark)
+check("L14 the heir: _give_keys' p. 40, then the pair -- it lands at its "
+      "own point", given == 40 and abs(landed - y) <= 1.0,
+      "given %r, landed %.1f, its point %.1f" % (given, landed, y))
+# And the heir's page key from before a wheel the poll had not read: the
+# pair is the view's own now.
+v, view, clone, cp = clone_at_rest()
+clone.y += 2.0 * (v.layout.page_top(13) - v.layout.page_top(12))
+mark = v.layout.anchor_from(cp.to_layout(clone.y))
+V._give_keys(clone, PDF, view.settings(), v)
+v.taken_place(clone)
+v.close()
+nv, landed = heir_lands(clone)
+y = nv.layout.position_from_anchor(*mark)
+check("L14 the heir wheeled two pages since its last tick: lands at its "
+      "point, not its old page's top", abs(landed - y) <= 1.0,
+      "landed %.1f, its point %.1f" % (landed, y))
+
+# L14 family (the restart spot, seams S6 / correctness F11): adopt.
+# (a) An orphan Viewer (its tab closed with no hook): taken_place first, so
+# _give_keys finds the survivor's own page and keeps it -- it lands at its
+# own rest pair.
+v, view, clone, cp = clone_at_rest()
+mark = v.layout.anchor_from(cp.to_layout(clone.y))
+sublime._made.remove(view)              # closed with no hook: listed nowhere
+adopted = V.adopt(clone, orphan=v, attach_now=False)
+nv, landed = heir_lands(clone)
+y = nv.layout.position_from_anchor(*mark)
+check("L14 adopt with an orphan: the survivor lands at its own rest pair",
+      adopted is not None and abs(landed - y) <= 1.0,
+      "adopted %r, landed %.1f, its point %.1f" % (adopted, landed, y))
+# (b) No orphan, a closed keyed view's keys (a kept tab): a survivor with its
+# own pair lands at it (master: its page's top); one with none gets the
+# closed view's page, at its top.
+for own in (True, False):
+    v, view, clone, cp = clone_at_rest()
+    mark = v.layout.anchor_from(cp.to_layout(clone.y))
+    v.close()
+    sublime._made.remove(view)
+    if not own:
+        clone.settings().erase("pdf_pane_page")
+        clone.settings().erase("pdf_pane_anchor")
+    adopted = V.adopt(clone, attach_now=False)
+    nv, landed = heir_lands(clone)
+    want = nv.layout.position_from_anchor(*mark) if own \
+        else nv.layout.page_top(39)
+    check("L14 adopt from a closed keyed view: %s" % (
+        "a survivor with its own pair lands at it" if own else
+        "one without lands at the closed view's page top"),
+        adopted is not None and abs(landed - want) <= 1.0,
+        "adopted %r, landed %.1f, want %.1f" % (adopted, landed, want))
 
 # ==================================================================== L15
 # A laid place's rebuild whose restore meets a partial extent is not
