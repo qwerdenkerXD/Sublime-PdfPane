@@ -2621,13 +2621,16 @@ def _():
           len(shown(view.buf)) == one_set(viewer) and sets == [viewer.ps],
           "laid=%d sets=%d" % (len(shown(view.buf)), len(sets)))
     # F-DRESS: the clone wears the tab's furniture, the whole menu among it,
-    # the keys' context and its own page; nothing else: no key, no scratch
-    # (Y on Windows).
+    # the keys' context and its own page and resume point (the restart spot:
+    # each view's own, written at its rest); nothing else: no key, no
+    # scratch (Y on Windows).
     check("row 61 (c) the clone: the tab's furniture, the keys' context, its "
-          "own page, nothing else", other.settings().get("context_menu")
+          "own page and resume point, nothing else",
+          other.settings().get("context_menu")
           == V.VIEW_SETTINGS["context_menu"]
           and own_settings(other) - {"atomic_save"}
-          == set(V.VIEW_SETTINGS) | {"pdf_pane_view", "pdf_pane_page"},
+          == set(V.VIEW_SETTINGS) | {"pdf_pane_view", "pdf_pane_page",
+                                     "pdf_pane_anchor"},
           repr(sorted(own_settings(other))))
     check("row 61 (c) master's unkeyed clone: no Viewer, no key, the buffer as it "
           "was, the tab dirty over its mark", V.for_view(other) is None

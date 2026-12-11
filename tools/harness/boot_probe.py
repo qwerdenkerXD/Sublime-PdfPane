@@ -3915,6 +3915,18 @@ elif ROUTE == "search-carried":
     honest(TAB2)
     TAB2.y = 2000.0
     y = TAB2.y
+    # A tab he scrolled has been read by a tick: laid, its place stored --
+    # the place a reload keeps (the restart spot's handoff_pair writes none
+    # for a view never laid with no stored place: a fresh open's wait).
+
+    def read_by_a_tick():
+        viewer.last_stat = 0.0
+        viewer.poll()
+        return viewer.tab_place.laid \
+            and viewer.tab_place.last_position == (0.0, y)
+    check("the tab is read by a tick: laid, its place stored",
+          settle(read_by_a_tick, 10),
+          (viewer.tab_place.laid, viewer.tab_place.last_position))
     reload_boot()
     settle(lambda: loaded_tab(TAB2))
     new = live().viewer.VIEWERS[TAB2.id()]
