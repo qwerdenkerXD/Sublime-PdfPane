@@ -9470,6 +9470,15 @@ What a save of a PDF tab does now:
   `on_pre_close` touches no open save (every measured close comes after the post, R1, R31 (b)).
 - **ctrl+s is synchronous** again, its read-back re-issued after the command; marks are held from a save's first hook
   until its read lands (X), and that read ends where its bytes are taken out (VI′, against what PdfPane last wrote).
+- **A build writes a pending mark** (measured, the dev rig, 0cc60fc, 2026-12-11, 4215 + 4213; VERIFY's *Answered*,
+  *`${file}` is the PDF*; record `~/.claude-scratch/pdfpane/vhA/answers.md`): with a PdfPane tab focused, a real ctrl+b's
+  `${file}` is the PDF's full path (and `${file_name}`, `${file_base_name}`, `${file_path}`, `${file_extension}`
+  the PDF's), and a clean tab's PDF is untouched (size, sha256, mtime). With a pending mark, Sublime's `save_all_on_build` (default true) saves the tab
+  before the build: *"PdfPane: wrote 1 mark into verify.pdf"*, 116,061 -> 117,023 bytes, the tab clean, then the
+  build runs. **No guard: his decision, 2026-12-11** (*"it saves by default. I know that. So if save before
+  building is enabled, ctrl b should save. That's Sublime"*). PdfPane ships no
+  build system: ctrl+b in a PDF tab is a save (`save_all_on_build`) plus a build of whatever build system is
+  selected; whether "Automatic" saves before saying "No Build System" is unmeasured.
 - **Save As** writes its copy before Sublime writes the target, then judges the target by what it holds
   (`savenet.only_page_lines`: nothing but what a write of the page lines could leave, in any encoding — R36, R37 47
   runs); every save first clears the find panel's host line, so that is n − 1 newlines (R41 36/36: an edit inside
@@ -11131,7 +11140,11 @@ a premise this file and the code's comments rest on in many places. All of it is
   report — the five the round opened, and two standing requests. §8d keeps six, all of
   them things a rig cannot reach.
 * **One copy, off `verify.pdf`'s OT1 page** (VERIFY §6). The accent fix is green in the
-  harness and has never run in an editor, which is where his `¨a` came from.
+  harness and had never run in an editor, which is where his `¨a` came from. **Run since**
+  (the dev rig, 0cc60fc, 2026-12-11, 4215 + 4213; VERIFY's *Answered*): Word, Sentence, Paragraph and
+  *All text on this page* copy *Größe*, *Füßen*, *Gänse*, *Über*, *naïve*, *café*,
+  *François*, never *Gr¨oße*, *Se˜nor* and *ˆıle* standing; Extract text reads the page
+  the same.
 * **The arrow key after a stray click is BUILT** (2026-09-23, item 1 below), both halves:
   the keys bound and the restore rule. It was designed first, as a rule should be — the
   rig measured which commands Sublime reveals for, and the answer is not guessable from
@@ -11858,7 +11871,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      handles it"*): one `Pages.sublime-color-scheme` for a fixed scheme, or `Pages
      (light)` and `Pages (dark)` for `"auto"`, with the tab's own `color_scheme` set to
      `"auto"` and its `light_color_scheme` / `dark_color_scheme` to the two files, so
-     Sublime picks by OS mode itself (item 21). The folder comes from
+     Sublime picks by OS mode itself (item 21; the settings half measured on the dev rig, 0cc60fc, 2026-12-11,
+     4215 + 4213: the tab's `"auto"` and its two files, and the dark one worn under the
+     system's dark style; the OS switch is his). The folder comes from
      `sublime.packages_path()`, and the files are applied by resource path.
    - **Timing** (items 22 and 23). A file that does not exist yet is written first and
      applied only once `find_resources` lists it, about half a second; until then the
@@ -11909,7 +11924,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      `"auto"` with an OS switch, and a project with a scheme of its own.
    - **Built 2026-09-13**, in three rounds with two adversarial reviews. `scheme.py` is
      pure (`colours`, `generate`, `text`, `file_name`), and the viewer's colour-scheme
-     section syncs a tab. Each window keeps three unlisted output panels, cached per
+     section syncs a tab. Each window keeps three unlisted output panels (the panel
+     switcher lists none of them: the dev rig, 0cc60fc, 2026-12-11, 4215 + 4213), cached per
      window (`find_output_panel` does find an unlisted panel, measured on 4213 since: the
      cache saves a lookup). The first holds the window project's scheme keys as its own
      since box 25 and reads the scheme a tab in that window draws; the other two are
@@ -12146,7 +12162,9 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      - **`_reshow` does the opening itself:** it collapses, and schedules the lay and the
        calibration, before its `show_panel`. So nothing depends on whether a plugin's
        `show_panel` reaches `on_window_command`, which is unmeasured. A re-show is marked
-       before the panel shows, so it cannot loop.
+       before the panel shows, so it cannot loop. A key typed at once after Find ▸ Find…
+       is kept (the dev rig, 0cc60fc, 2026-12-11, 4215 ×3 + 4213): the re-show came 8 ms after the field
+       activated, the rig's first letter 25 ms after, and the query came out as typed.
      - **A tab switch with the panel up re-shows** so the toggles read right in the new
        tab, then hands the focus back to the tab if it was there. Otherwise the next key
        (space, `n`, `/`) would replace the query. A queued re-show for a tab that is no
@@ -12303,7 +12321,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        current set is skipped, because it is never predicted BY CONSTRUCTION.
        - Rule 1 is disarmed by any landing that isn't typed (the calibration included),
          by a replaced panel (ctrl+i in the field), by escape, and never armed for a
-         reversed panel.
+         reversed panel. **Measured** (the dev rig, 0cc60fc, 2026-12-11, 4215 ×3 + 4213; VERIFY's
+         *Answered*): typing in a reversed panel searches FORWARD, like the plain
+         one -- 4 *"research -- right after a keystroke"* landings ending on the plain
+         panel's page. Those are `findui.typed`'s; the rig read them as a typed signal
+         armed, but rule 1 itself is set `arm=not reverse` (`_panel_opening`; read, not
+         run).
        - While it is armed, a landing the park's starts reproduce counts as a button
          only after exactly one change to the field. The count restarts when the field
          empties.
@@ -12317,9 +12340,18 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
          2026-09-13).
        On the prompt, ctrl+f, ctrl+i, F3 and ctrl+h open it through one `open_find`. The
        fallback is kept in memory, so reopening, a restart or a plugin reload ends it.
-       "PdfPane: Try the native find panel again" is offered only on a fallen-back tab,
-       and it re-shows an open panel. Builds below 4149 start on the prompt.
-     - **Vim modes:** Vintage or NeoVintageous counts as on when it isn't in
+       "PdfPane: Try the native find panel again" is offered only on a fallen-back tab
+       (elsewhere the palette hides the row: not greyed), and it re-shows an open panel.
+       Builds below 4149 start on the prompt. **The forced fallback, measured** (the dev rig, 0cc60fc, 2026-12-11,
+       4215 + 4213; VERIFY's *Answered*, §8g's three): the bar's sentence names the build,
+       the decoys go, the panel closes with the search up, F3 walks it, ctrl+f and ctrl+i
+       open the prompt, alt+f3 walks the prompt's query from page 1, Status names the reason
+       and the evidence, and *Try the native find panel again* brings the panel back.
+       Escape in the prompt clears the search.
+     - **Vim modes** (measured with Vintage, the dev rig, 0cc60fc, 2026-12-11, 4215 + 4213: the prompt,
+       the bar's and Status's *"Vintage is on, whose n, N and / search the buffer
+       themselves"*, and Sublime's panel again once it is ignored): Vintage or
+       NeoVintageous counts as on when it isn't in
        `ignored_packages` and has `.py` files under `find_resources`. It is re-checked at
        every PDF tab's activation, and the message names the package.
      - **A current-set landing:** it says what was seen — *"the search stayed inside the
@@ -13221,7 +13253,11 @@ same lifetime as `pdfpane_sync` and **not** that key: four of `pdfpane_sync`'s w
 pass `hold=True`, and a held line has no timer to bring it back, so a ctrl+h landing in
 the middle of one wiped something that had not finished being true. Two keys compose; one
 key is a race. The wording took the package's prefix with it — *"PdfPane: this is a
-reader; nothing to replace"* — and README's ctrl+h bullet follows.
+reader; nothing to replace"* — and README's ctrl+h bullet follows. **Measured** (the dev rig, 0cc60fc, 2026-12-11,
+4215 + 4213; VERIFY's *Answered*): a held *"PdfPane: reading the text..."*, then a real
+ctrl+h: both lines on the bar at +1 s, the held one alone at +7.5 s. The real route (Copy ▸
+All text on this page) holds its line only ~50 ms with the Windows mutool, too short for
+the rig's next key.
 
 **4. The stray click jumps.** His note on the click-far-from-the-search check, in one
 word: *"jumps"*. Rule 10 re-parks after every stray, and the park sits on the search's
@@ -13253,8 +13289,11 @@ clamp rather than a second path: `viewer.scroll_by(delta, across=False)`, ending
 fighting it. The two extents clamp differently and both numbers are the rig's:
 y stops at `layout - viewport` to 0.0 px and Sublime clamps it there itself; x stops
 `viewer.SIDE_SLACK` (17) px past that, and **Sublime does not clamp x at all** — asked for
-an x nothing can scroll to it answers with it — so `scroll_by` has to. At fit-width the
-whole sideways travel is about 4 px: the key takes them and then does nothing more, which
+an x nothing can scroll to it answers with it — so `scroll_by` has to. At fit-width there
+is no sideways travel at all (the dev rig, 0cc60fc, 2026-12-11: the layout, 1718 px, is narrower
+than the viewport, 1751, and left and right move nothing; this said "about 4 px" until
+then), and zoomed the key stops at the edge and then does nothing more (156 %: 263 px a
+press, x 425 -> 688 -> 862 and held there, back to 0 and held; y never moved), which
 is what `down` already does at the end of the document, and the reason there is no bounce,
 no beep and no console line. Now *every* bare navigation key in a PDF tab scrolls the page.
 
@@ -13389,8 +13428,23 @@ silently, which is what a broken button looks like. The refusals ask the family 
 now. **Widening it needed one guard**: Find All Under is the one ACTION among those
 commands and it searches the find panel's query, so from any other family input it would
 search text the reader is not looking at — bug 5 through the other door. It is answered
-from the query field alone; the refusals stay wide, because refusing a key changes nothing
-but what the reader is told.
+from the query field alone -- **on the text route only** (`on_text_command`, whose view is the
+widget), which no measured key takes: alt+f3 and the Find menu's row reach `on_window_command`,
+whose view is the tab in front, and are answered as the tab's on purpose (his Q1, 2026-10-17:
+kept; *"Not new, not a defect: the find fix's item 1"*, in the find fix's entry). The refusals
+stay wide, because refusing a key changes nothing but what the reader is told.
+
+**Measured on the dev rig, as his Q1 decided** (0cc60fc, 2026-12-11, 4215 ×2 + 4213; VERIFY's
+*Answered*, alt+f3 from incremental find's input and from Find in Files'; record
+`~/.claude-scratch/pdfpane/vhA/answers.md`): alt+f3 in incremental find's input and in Find in
+Files' find and *Where* inputs arrives as the WINDOW command `find_all_under`
+(`on_window_command`, no `on_text_command`), the trace says *"find_all_under: answered with a
+replacement"*, `pdf_pane_find_first_window` runs (`act first`) and the find panel shows; from
+Find in Files it searched the find field's query over the PDF (*"PdfPane: no match for
+'def'"*). The *"left alone"* line never appears: `_find_instead`'s guard asks
+`is_find_family_widget(view)`, and on this route the view is `window.active_view()`, the tab
+(the main session's reading of the code; the rig had read None). VERIFY's box and the guard's
+comment predate Q1. Re-asked 2026-12-11 after the rig run.
 
 ### Why 361 green checks stood over them: the fake was kinder than the editor
 
@@ -13546,7 +13600,11 @@ photographs are in the rig's scratch evidence. Each answer is a row in VERIFY's
   closed. Inside each landing Sublime had scrolled (y 17576 against the reader's 28301),
   and the restore put back the pre-hook's reading. A wheel and `shift+right` together
   end exactly where the wheel left the view (+108 px, two notches), both times.
-  `ctrl+left`, `ctrl+home` and `ctrl+end` are not yet chords the rig may send.
+  `ctrl+left`, `ctrl+home` and `ctrl+end` were not yet chords the rig could send; the dev
+  rig sends them, and on 0cc60fc (2026-12-11, 4215 ×3 + 4213; VERIFY's *Answered*)
+  ctrl+home and ctrl+end 82-144 ms after a wheel, the find panel open, left the view at
+  the wheeled y in every arm: the `pre move_to` line at the wheeled y, a `stray`
+  landing, no `act`.
 - **ctrl+a** (§8c). The view does not move, one `stray` landing, and no `pre select_all`.
 - **x is kept after Sublime's find** (§8d, the zoomed half). At zoom 2.0, Find ▸ Find
   Next scrolled x to 681.7 and then 656.7, and the view came back to exactly 520 both
@@ -13745,7 +13803,9 @@ Four of the five, put to him with what each would cost. Each was marked in the c
    tick, and ctrl+h's message used for a swap — every one noticed by name. **And the
    NEGATIVE, since his call:** find in files up over a code tab, the PDF tab clicked, and
    the panel is still up with what was typed in it — no `pdf_pane_no_replace`, no decoys,
-   nothing said. It is driven through the harness surface `findui` no longer names, so
+   nothing said (measured in the editor since, the dev rig, 0cc60fc, 2026-12-11, 4215 + 4213; VERIFY's
+   *Answered*: *Where* kept, no line, and incremental find swapped as the control). It
+   is driven through the harness surface `findui` no longer names, so
    putting `find_in_files` back in `FOREIGN_PANELS` fails five checks by name (and the
    inverse, swapping only find in files, fails eight). The harness keeps all three panels
    as surfaces of their own (`Window.PANEL_INPUTS`, `Window.open_find_family`) and
@@ -13768,6 +13828,13 @@ Four of the five, put to him with what each would cost. Each was marked in the c
    reads, so the key does nothing useful over a PDF and nothing harmful. Binding it would
    have made one key mean two things and still not have caught the Find menu's own
    Incremental Find, which was taken to reach no hook (unmeasured on 4213).
+   **Measured on the dev rig, and not harmless** (0cc60fc, 2026-12-11, 4215 + 4213; VERIFY's
+   *Answered*, *ctrl+i in the find field: what came back?*): ctrl+i in `find:input` opens
+   Sublime's incremental find (`active_panel()` `incremental_find`), and the shared find
+   text is emptied -- `on_modified` of the find field with "", `findui.typed`, `act
+   research` on an empty query -- so the highlights go and the find field reads ""
+   afterwards. The "nothing harmful" this decision rested on does not hold; whether the
+   decision stands is his.
 5. **The `fold` rule behind `na¨ıve` and `ǣ` is a FOLLOW-UP** (his: *"follow up"*), and it
    goes on the list after item 5 as one design pass over both, not two patches: the
    ligature table is consulted BEFORE normalisation, so a copied `ǣ` no longer finds its
@@ -16141,7 +16208,15 @@ code that resulted.
 - **Keymaps.** Bare `n`/`p`/`o`/`r` bindings violate the Package Control PR
   checklist; only context-gated bindings ship, the rest are commented in
   `Example.sublime-keymap`. `ctrl+*` does not fire on macOS, hence
-  per-platform files.
+  per-platform files. **Measured** (the dev rig, 0cc60fc, 2026-12-11, 4215 + 4213;
+  VERIFY's *Answered*; record `~/.claude-scratch/pdfpane/vhA/answers.md`): the Example's
+  single-key bindings, copied into a User keymap, stay confined to PDF
+  tabs (a text tab types every one of them; a Split View clone's act in
+  the clone). **Found: Example's `shift+n` never fires in a PDF tab on
+  Windows** (4215 + 4213): no command at all, while the same binding
+  spelled `"N"` runs `pdf_pane_find_next {forward: false}`; `shift+i`
+  is likely the same, unmeasured. **Open: a fix to the Example keymap is
+  pending.**
 - **Geometry via `mutool run` `getBounds()`**, not `mutool pages`: the latter
   emits an empty `<page>` element when a page inherits its box from `/Pages`,
   and a naive parser then defaults to 612×792 — a real A4 fixture silently

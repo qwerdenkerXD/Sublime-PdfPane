@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**176 boxes are open. The 106 marked [dev rig] are the dev rig's, not yours.** The
+**159 boxes are open. The 86 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 70 boxes** — 29 for your eye (or feel),
-10 for your hands or your own setup, 8 decisions, 4 on another platform
+*Answered* like any tick. **Yours: 73 boxes** — 31 for your eye (or feel),
+11 for your hands or your own setup, 8 decisions, 4 on another platform
 (marked *(macOS)* or *(Linux)*) and 19 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -58,8 +58,8 @@ the other sections are kept, so references to section 7 stay right.
 **You worked through §8b and §8c**, and what that found is in `PLAN.md`,
 *"§8 in the editor, and the round it started"*. Section 5 is gone with it —
 the failed page, its sheet and its search are all confirmed — and so are
-section 6's two list checks; what is left of section 6 is the one box the
-`¨a` you found put there.
+section 6's two list checks; its last box, the one the `¨a` you found put
+there, was answered on the dev rig on 2026-12-11, so section 6 is gone too.
 
 ---
 
@@ -82,23 +82,9 @@ save refusal. Two consequences reach ordinary reading:
       before and after. **Working:** the same page and position, no jump to
       the top. **Log:** one *"… is not one line per page any more --
       rebuilding it"* line.
-- [ ] [dev rig] **`${file}` is the PDF.** Run a build system with a PdfPane tab
-      focused. Nothing guards this and nothing in the docs had discussed it.
 
 ## 3. Reading, navigation and the odd cases
 
-- [ ] [dev rig] Delete `places.json` from the cache directory while a tab is open.
-- [ ] [dev rig] Copy the single-key bindings out of `Example.sublime-keymap` (it
-      follows `less`: `/`, `n`, `shift+n`, `j`, `k`, `g`, `o`, `r`, `i`, `+`,
-      `-`) and check they stay confined to
-      PDF tabs.
-- [ ] [dev rig] **Escape clears the highlights again** (restored 2026-09-12; lost in
-      0182fa3). Search, then click into the page's margin so the focus is in
-      the PDF tab, and press escape: the highlights go. With nothing
-      highlighted, escape in a PdfPane tab does whatever it did before —
-      nothing of ours. With the find panel open and the focus in the tab,
-      the first escape clears the highlights and leaves the panel open, and
-      a second closes it; with the focus in the panel, one escape does both.
 - [ ] **Space, on your own keyboard.** The rig sends the key through
       AutoHotkey; only your keyboard says it holds there. In a PDF tab press
       space, then shift+space, then type a space in the find panel. **Working:**
@@ -115,28 +101,6 @@ save refusal. Two consequences reach ordinary reading:
       right click. Live with it a few days and tell me whether that has
       become reflex or still trips you. A wider page gap to click into was
       rejected: *"we want a pdf view, not a gap view"*.
-
-## 6. Copy, after the accent fix — new, 2026-09-23
-
-Copy ▸ Sentence over a real list, and the prose beside it, are answered. The fix your
-`¨a` note started has never run in an editor: the harness drives it through `_copy_done`
-and the fixture has a page for it, and that is all.
-
-- [ ] [dev rig] **Copy an accented word off a page with no composed glyphs.**
-      `tests/fixtures/verify.pdf` page 9, *Standalone accents: a page set
-      without fontenc* (`ctrl+r` jumps to it), which is set in OT1 on
-      purpose. Copy with Word, Sentence, Paragraph and *All text on this
-      page*, and read the clipboard after each. **Working:** *"Größe"*,
-      *"Füßen"*, *"Gänse"*, *"Über"*, *"naïve"*, *"café"*, *"François"* —
-      never *"Gr¨oße"* — and the status echo says what the clipboard
-      holds. *"Se˜nor"* and *"ˆıle"* keep their accent standing: the two
-      accents OT1 also uses for a literal `~` and `^` are not composed, your
-      decision of 2026-09-23 (*"drop it and add the follow-up"*; `PLAN.md`,
-      *"Decided too, 2026-09-23: the fifth"*, 4), so `˜user/notes` survives.
-      Then **Extract text** over the document: the same page reads the same
-      there. Two things it must NOT do, both pinned by tests: an accent that
-      composes with nothing stays exactly as it was, and `½`, `²` and `…`
-      are untouched. **Log:** none; the clipboard is the answer.
 
 ## 8. Sublime's find panel over a PDF, and what came with it — new, 2026-09-13
 
@@ -163,8 +127,9 @@ disagree, the build is the reason and neither is wrong.
 
 This section gathers what were sections 8 to 11, in the order of one
 sitting, grouped by what you have open. (8a, its one box on an old
-checkout, is retired by the fold, 2026-11-20.) **8g** sends a tab to the
-prompt and **8i** needs a restart, so they come late.
+checkout, is retired by the fold, 2026-11-20; 8g, the fallback to the
+prompt forced, was answered on the dev rig on 2026-12-11.) **8i** needs a
+restart, so it comes late.
 
 **The console closes the find panel.** Opening it takes the panel's place,
 and PdfPane then does what it does for any panel that replaces find: it
@@ -193,72 +158,39 @@ answers it; *none* means your eye is the answer.
 has none — your correction of the sitting: `slides.pdf` HAS one (four
 entries, *"Folie 1: Techniques"* and its three siblings).
 
-- [ ] [dev rig] **`"auto"`, the settings half** (`"color_scheme": "auto"` in
-      the rig's Preferences, no OS switch). **Working:** the tab's own
-      settings read `"auto"`, with `light_color_scheme` and
-      `dark_color_scheme` naming two files in `Packages/User/PdfPane/`, and
-      the tab wears the one Auto shows for the OS's appearance now.
 - [ ] **`"auto"` with an OS switch** (`"color_scheme": "auto"` in your
-      Preferences; the rig cannot: it would switch your Windows' appearance).
+      Preferences; the rig cannot: it would switch your Windows' appearance;
+      the settings half is answered on the dev rig, *Answered*).
       Switch Windows between light and dark. **Working:** the tab follows the
       OS like any other tab; in the scheme appearance the paper follows once
       the tab is next activated. **Log:** none.
-- [ ] [dev rig] **The panel switcher** lists no `pdfpane_scheme` panel: the scheme is
-      read through output panels created unlisted and never shown. **Log:**
-      none.
 
 ### 8c. The find panel over one PDF tab
 
 Worked through in the §8 sitting. What is left is what the three panel fixes of
-2026-09-23 needed — the fourth, the accents, is section 6 — plus the doors that
-round opened; most of it is the dev rig's now. A long document at fit-width, the
-panel opened with ctrl+f.
+2026-09-23 needed — the fourth, the accents, was section 6 — plus the doors that
+round opened. The dev rig answered its part on 2026-12-11 (*Answered*); what is left
+is yours: two of its shots to look at, and two checks in your own editor. A long
+document at fit-width, the panel opened with ctrl+f.
 
-- [ ] [dev rig] **ctrl+h while a held line is up** (new, 2026-09-23). With *"reading
-      the text…"*, *"looking up the source…"* or a warning still on the bar,
-      press ctrl+h. **Working:** both lines are readable and the held one is
-      not wiped — they are two keys, `pdfpane_sync` and `pdfpane_find`.
-      **Log:** the bar, and both `get_status` values.
-- [ ] [dev rig] **left and right scroll the page** (new, 2026-09-23, and the reason
-      your *"jumps"* cannot happen from a bare key any more). In a PDF tab
-      press `left` and `right`: the page moves sideways, 0.15 of a window
-      per press. Zoom past fit-width first so there is something to scroll;
-      at fit-width there are about 4 px, the key takes them and then does
-      nothing more, which is what it should do. **Working:** the view moves
-      across and never down, the last press stops at the edge instead of
-      running past it, and nothing is printed or said. **Log:** none.
-- [ ] [dev rig] **`ctrl+home` and `ctrl+end` straight after a wheel** — the half of
-      *"a caret key after a stray click"* no rig has run (the rest is answered,
-      2026-10-10). Scroll with the wheel and press one of them at once, inside a tenth of
-      a second. **Working:** the view stays exactly where you wheeled; this is the same
-      question as `shift+right`'s for `move_to`. **Log:** the same `pre …: … the reader is at (x, y)` line as
-      `shift+right`'s, then a `stray` landing, and no `act`.
-- [ ] [dev rig] **alt+f3 from incremental find's inputs and from Find in Files'**
-      (new, 2026-09-23). Incremental find: ctrl+i with the focus already in
-      the find field. **Find in Files is easier now:**
-      open it over a code tab and click back into the PDF tab — it stays up
-      (it is not swapped), so its three inputs are reachable the old way. **Working:** nothing of PdfPane's runs there —
-      Sublime's own Find All Under gets the key, because ours searches the
-      FIND panel's query and in those fields that is text you are not looking
-      at. **Log:** `find_all_under: in a find-family input that is not the
-      query field, left alone`.
-      *Note, 2026-11-27:* the replace panel's half went, with the box of the replace
-      panel's own two inputs: on 4213 no route reaches those inputs over a PDF tab
-      with a Viewer that is its window's target, save the exceptions PLAN names
-      (X-REPLACE-INPUTS, rewritten 2026-11-30).
-- [ ] [dev rig] **Find in Files is never taken away** (new, 2026-09-23, your rule:
-      *"find in files is not tab-only, so it should not be replaced"*). Open
-      Find in Files from a PDF tab, type something into *Where*, click a code
-      tab, then click the PDF tab back. **Working:** the panel is still up
-      with your *Where* path still in it, and nothing is said. Replace and
-      incremental find do the opposite on purpose: they are swapped for the
-      find panel, with a line saying so. **Log:** nothing at all — no
-      `was up when this tab became the target: swapped for find`.
-- [ ] [dev rig] **ctrl+i in the find field: what came back?** Your note was *"inside
-      the find panel it opens the original again"*, and which "the original"
-      was decides whether anything has to change: Sublime's find panel with
-      your query, or PdfPane's own prompt? **Log:** `window.active_panel()`
-      right after it, and the Report's Find log.
+- [ ] **ctrl+h while a held line is up, by your eye** (new, 2026-09-23; the
+      measurable half is answered on the dev rig, *Answered*: the held line
+      stays, ctrl+h's line beside it, two keys). Look at the rig's shots
+      `~/.claude-scratch/pdfpane/vhA/runs/20261211-123723-a1-4215/99-215i-after-ctrl-h-1s.png`
+      (1 s after ctrl+h) and `102-215i-after-ctrl-h-7s.png` beside it (7.5 s
+      after). **Looks like:** in the first, *"PdfPane: reading the text..."*
+      and *"PdfPane: this is a reader; nothing to replace"* both on the bar
+      and both readable; in the second, the held line alone. **Tell me** if
+      either is cut or hard to read.
+- [ ] **Find in Files is never taken away, by your eye** (new, 2026-09-23,
+      your rule: *"find in files is not tab-only, so it should not be
+      replaced"*; the measurable half is answered on the dev rig, *Answered*).
+      Look at the rig's shot
+      `~/.claude-scratch/pdfpane/vhA/runs/20261211-123928-a2-4215/56-248-where.png`: Find in Files
+      opened from a PDF tab, *Where* typed, a code tab clicked, the PDF tab
+      clicked back. **Looks like:** the panel still up with *Where* reading
+      `vhawhere`, and no line on the bar. **Tell me** if anything there looks
+      taken away.
 - [ ] **One landing per keystroke, in YOUR editor** (new, 2026-09-23; your
       packages and find history, which the rig's clean copies do not have). One
       letter typed into the find field is written into FOUR of Sublime's
@@ -291,19 +223,12 @@ where only your own setup can.
       is it Sublime's own landing again, or the selection where PdfPane
       parked it since (which moves to the page of the match)? PdfPane counts
       both as Sublime undoing it. **Log:** the Report's Find log, right after.
-- [ ] [dev rig] [panel] **Does `on_modified` fire once per change — for the changes that are
-      not a typed letter?** A typed letter is answered (four widgets, one
-      `findui.typed` since 2026-09-23). Left: a select-all then one typed
-      letter, a paste, ctrl+z in the field, an IME commit if you use one, and
-      the history arrows ↑/↓. **Log:** for each, how many `buffer modified
-      in` lines it made, and whether a history recall shows a `landing …`
-      line.
-- [ ] [dev rig] [panel] **A keystroke between the field activating and the next tick.** Open
-      Find ▸ Find… from the menu and type at once, as fast as you can.
-      **Working:** the query comes out as typed. PdfPane shows the panel
-      again a tick after the field activates, which selects the field's
-      text; a keystroke landing before that would be overwritten. **Log:**
-      none.
+- [ ] [panel] **An IME commit in the find field, only if you use an IME** (the
+      rest of *Does `on_modified` fire once per change* is answered on the dev
+      rig, *Answered*: once per change, ctrl+z in the field twice; your own
+      setup, which the rig's clean copies do not have). Commit a composed word
+      into the find field over a PDF tab. **Log:** how many `buffer modified
+      in` lines the commit made, and any `fallback to the prompt` line.
 - [ ] [dev rig] [panel] **Find and a sideways scroll at once** (needs a new rig verb). The platform half and the
       zoomed half are answered: the furthest x is `layout_extent − viewport_extent + 17`,
       and PdfPane puts x back after Sublime's find (2026-10-10). Left: press Find and
@@ -313,10 +238,9 @@ where only your own setup can.
       verb can put a sideways wheel inside that window yet: the rig needs one first.
       **Log:** no `fallback to the prompt`
       line.
-- [ ] [dev rig] [panel] **Does typing in a reversed find panel search backward?** With
-      a binding `"reverse": true` for the find panel in the job's keymap, open it
-      over a PDF and type a word. PdfPane arms no typed signal for such a panel.
-      **Log:** the `landing …` lines.
+      *Note, 2026-12-11:* not run in the dev rig's batch on 0cc60fc, which
+      answered the rest of §8c and §8d: the rig still has no sideways-wheel
+      verb (`~/.claude-scratch/pdfpane/vhA/answers.md`).
 
 ### 8e. Two PDF tabs
 
@@ -454,49 +378,8 @@ needs `page_appearance` in its job settings to set it), so every line starts the
       (one redraw, Breakers' paper not much over a second). **Tell me** any second
       redraw, or a paper that is neither the original's nor the entry's.
 
-### 8g. The fallback to the prompt, forced
-
-A tab sent to PdfPane's find prompt stays there until it is reopened,
-Sublime restarts, or *PdfPane: Try the native find panel again* is run.
-
-- [ ] [dev rig] [panel] **The fallback.** No real one has ever been seen, so start it
-      by hand. The console would close the panel, so the call waits five
-      seconds: with a search up in the PDF tab, run
-      `import PdfPane.findui as F; v = window.active_view(); sublime.set_timeout(lambda: F.fall_back(v, "a test"), 5000)`
-      in the console, close it, and press ctrl+f within the five seconds.
-      **Working:** the status bar says *"PdfPane: Sublime's
-      find panel behaved in a way build N on Windows was not measured
-      for; this tab uses PdfPane's find prompt"*, with N your build
-      (`sublime.version()`: 4200 in your sitting, 4213 in the rig), the `…` goes, and the
-      find panel over that tab closes at once with the highlights still up
-      (your decision of 2026-09-13). Then ctrl+f and ctrl+i open the prompt,
-      F3 walks the search that was up, and alt+f3 walks the prompt's search
-      from the first page. **Log:** the console prints the
-      same sentence, *"The evidence: a test"*, and the trace before it.
-- [ ] [dev rig] **Status names it.** Run *PdfPane: Status* now.
-      **Working:** its `find UI` line ends `Sublime's find panel`, then one
-      with `uses PdfPane's find prompt:` and the reason, then `its evidence:
-      a test` under it. **Log:** the Status panel.
-- [ ] [dev rig] **And back.** *PdfPane: Try the native find panel again*. **Working:**
-      the panel comes back on the next ctrl+f; in a tab that never fell back
-      the entry is greyed; a new Status's `find UI` line ends
-      `Sublime's find panel`, with nothing under it. **Log:** the status bar says *"PdfPane:
-      this tab uses Sublime's find panel again"*.
-
 ### 8h. A vim mode
 
-- [ ] [dev rig] **Vintage, what is left** (your check; its first half — ctrl+f opens
-      the prompt with the standing reason *"Vintage is on, …"* — is answered on the dev
-      rig, *Answered*): with `"Vintage"` out of `ignored_packages`, the status bar's
-      whole line is *"PdfPane: Vintage is on, whose n, N and / search the buffer
-      themselves; this tab uses PdfPane's find prompt"*, and *PdfPane: Status*
-      reads a `find UI` line with `PdfPane's find prompt, in every PDF tab: Vintage
-      is on`.
-      With Vintage ignored again, ctrl+f in a tab opened after that opens
-      Sublime's panel. PdfPane tells them apart by `ignored_packages` and by
-      the package having plugin files in `find_resources("*.py")`; if
-      Vintage is enabled and the native panel still opens, that is the
-      answer. **Log:** the status bar and Status.
 - [ ] **Can the vim check be felt?** Switching into a PDF tab asks Sublime
       for every plugin file (`find_resources("*.py")`), once per switch.
       **Working:** with your many packages installed, a switch into a PDF tab
@@ -1469,7 +1352,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | When does Sublime report a selection change? | **Inside the same turn of the main loop as the keystroke** — the modification, `findui.typed`, all four widgets' selection moves, the tab's own move and the decoded landing share one frame over 5.85 ms; the next frame is 12.1 ms later and starts with PdfPane's 0 ms restore (rig `20260923-013313`). That retires `Viewer.busy()`'s *"which nothing has measured"*. |
 | Does Sublime ever apply a find without reporting its landing? | **No** — five Find ▸ Find Next presses, five landings, panel open (`20260923-014547`) and closed (`20260923-015414`); his own button clicks in §8c agree. The same menu item arrives as a **window** command when the panel has the focus and as a **text** command when the tab has it. |
 | Has Sublime scrolled already when PdfPane hears the landing? | **Yes** — 447 px away vertically for a typed landing, and 695 px ACROSS for a menu Find Next. What PdfPane reads inside the landing is Sublime's post-find position, not the reader's. |
-| Does `on_modified` fire once per typed letter? | **No — the letter is written into FOUR of Sublime's buffers**, and PdfPane heard two of them (`find:input` and `incremental_find:input`) until 2026-09-23, so `findui.typed` ran twice per letter, 1.8 ms apart. All twelve panel widgets exist before ctrl+f is ever pressed. The other changes (a paste, ctrl+z, an IME commit, the history arrows) are still open in §8d. |
+| Does `on_modified` fire once per typed letter? | **No — the letter is written into FOUR of Sublime's buffers**, and PdfPane heard two of them (`find:input` and `incremental_find:input`) until 2026-09-23, so `findui.typed` ran twice per letter, 1.8 ms apart. All twelve panel widgets exist before ctrl+f is ever pressed. The other changes (a select-all then a letter, a paste, ctrl+z, the history arrows) are answered on the dev rig, 2026-12-11 (below); an IME commit is yours, §8d. |
 | After the field is emptied, does the next letter land? | **Yes, exactly as the first one does** (rig `20260923-013410`). |
 | Folding what is folded already: do the two selections differ? | **No.** `view.fold()` on a folded region returns `False` and moves no selection — caret inside it, or spanning it — and `unfold()` answers a list of Regions, not a bool. Measured with no find panel open. |
 | Can a PDF tab scroll horizontally, and how far? | **The furthest x is `layout_extent − viewport_extent + 17`** — 4 px even at fit-width, where the arithmetic says none — and where nothing scrolls sideways Sublime does not clamp x at all. The `[panel]` half is open in §8d. |
@@ -1636,6 +1519,26 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] RB-12, the fold on the build (§10; the review's C3-6): big20k, or another long document with an outline -- the stall at the outline's arrival, and at a title tightening step if one comes (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213)? | **No stall at the arrival** (SD-4b's runs, before the drawn window: `_deliver_outline` 2.9-3.2 s and a 7.5-8.2 s stall). big20k-outline (big20k with 20,000 named-destination entries) from C: through the WSL mutool 1.23.10, SD-4b's road (the walk skipped, the worker's read): `_deliver_outline` 11.6-13.1 ms in all (install 1.0-1.3 ms, apply_phantoms 9.5-9.9 ms) at +30.3-30.5 s; around it the tick's gaps 45-60 ms (its floor ~40 ms) and pings at most 52 ms, 4/4; the segment's only hold over 100 ms is the landing (341-355 ms tick, 315-333 ms ping). No title tightening step came (0 TIGHTEN calls). With the Windows mutool 1.28.5 the outline comes with the open (install 1.0-1.2 ms, apply 66-68 ms inside a 339-345 ms landing). pgfmanual's 1,182 entries always come with the open's walk (install 0.1-0.2 ms, apply 7-8 ms; the worst hold in its segment 68-109 ms tick, none at the arrival). PLAN's X-FOLD-RETITLE. Record: `~/.claude-scratch/pdfpane/vfy45/answers.md` (the rig's runs `20261211-*-rb12-*`, `-rb12w-`; `-110512-rb12w-` void, a bare WSL `mutool_path`). |
 | [dev rig] Sideways to the band, through the join, and the join's refit (§26): the PDF at zoom 2.0 HIDDEN behind the .tex in its group, scrolled fully right, a LEFT-column line (the RQ6b fixture's main.tex line 20); then hidden again at x 0, a RIGHT-column line (line 70): the band whole in sight after the join, when the refit comes, and whether `Place.landed` (the box's "Place.band") is kept (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213)? | **Yes, both arms, 4/4 -- and the refit comes BEFORE the reveal; nothing refits after the landing**, so neither of the box's two roads (the old width at the reveal, SW9's; the new extent with the old layout, SW10's) occurs: keep/restore_anchor at +0 ms of the join (J1: x 1584 -> 491, the layout 3335 -> 1525 px), and the reveal ~120 ms later already sees viewport 846 and layout 1525. J1: band 143.7-745.7, view x 144: 601.7 of 602 px in sight (0.3 px = Sublime's integer x), its start at the pane's left edge, a third down (0.333), held to +7 s. J2: no refit (the hidden PDF kept 846 px); band 770.3-1372.3, view x 526: its end at the right edge (0.3 px), 0.334, held. `Place.landed` kept to the end (count = destinations). PLAN, *Forward search scrolls sideways to the band*. Record: `~/.claude-scratch/pdfpane/vfy45/answers.md` (the rig's runs `20261211-*-join-*`; `-104444-` void, the job's own gate). |
 | Your eye on the fresh-open clips (§14): the wait (the top sheet blank, the wheel), one clean jump, RL-1's arms no longer snapping back, a key in a rebuild's bytes window, and FS-4 (the `.tex`'s silent bar with keep_focus)? | **Moot on master (his words, 2026-12-11: "moot", then "if they aren't relevant on master, you can drop them").** There is no wait any more: on 0cc60fc every fresh open is whole at on_ready and no rebuild shows a bytes window (dev rig Batches 4+5, `~/.claude-scratch/pdfpane/vfy45/answers.md`: R-f2, R-f3, R7b, RG1/RG2; the Answered row *Fresh-open landings (BUILD), what is left*). So the jump lands once at on_ready (the store only None, then the target), and RL-1's cause -- a late repair from a rebuild's bytes window restoring the poll's anchor -- no longer occurs (R-f2's RL-1 arms 16/16 on 0cc60fc). FS-4's premise is gone too: a forward search now joins a hidden PDF beside the `.tex` (*The join, every route*, e5c2038) and writes its line on the `.tex` as well (`pdfpane_forward`, his "ok, b" 2026-11-23). |
+| [dev rig] `${file}` is the PDF (§1): a build system run with a PdfPane tab focused, which nothing guards -- should anything (0cc60fc, 2026-12-11, 4215 + 4213)? | **`${file}` is the PDF's full path**: a real ctrl+b, the build set by `set_build_system`, the exec panel `FILE=C:\…\files\verify.pdf;NAME=verify.pdf;BASE=verify;PATH=C:\…\files;EXT=pdf`. A clean tab's PDF untouched (size, sha256, mtime). **With a pending mark ctrl+b writes the mark first**: Sublime's `save_all_on_build` (default true) saves the tab, *PdfPane: wrote 1 mark into verify.pdf*, 116,061 -> 117,023 bytes, the tab clean, then the build runs. No guard: your decision, 2026-12-11 (*"it saves by default. I know that. So if save before building is enabled, ctrl b should save. That's Sublime"*; PLAN, *What a save of a PDF tab does now*). PdfPane ships no build system: ctrl+b in a PDF tab is a save plus a build of whatever build system is selected; whether "Automatic" saves before saying "No Build System" is unmeasured. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124800-f1-4215`, `-131539-f1-4213`). |
+| [dev rig] `places.json` deleted from the cache directory while a tab is open (§3; 0cc60fc, 2026-12-11, 4215 + 4213)? | **Nothing breaks; the file comes back at the next close**: deleted with verify.pdf open on p. 20, 10 wheel notches, still absent 3 s later (places are written only at a tab's close and at exit), the remembered page still 20 in memory; at verify.pdf's close the file is back with both entries (other.pdf 5, verify.pdf 20); no traceback, no *could not* line; reopened, the tab lands on p. 20. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124800-f1-4215`, `-131539-f1-4213`). |
+| [dev rig] `Example.sublime-keymap`'s single-key bindings in a User keymap: do they stay confined to PDF tabs (§3; 0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Yes**: in a PDF tab j +151 px and k back, + and - zoom 0.6 <-> 0.75, / the find panel, n match 47 -> 48, g Go to page, o the outline, i twice the page appearance twice, r reload; in a Split View clone j, k, +, - act in the clone and g opens the prompt; in a text tab every key types itself (`jk/nNgoriI+-`), no PdfPane command, no panel. **Found: `shift+n` never fires in a PDF tab** on Windows (4215 + 4213): no command at all, while the same binding spelled `"N"` runs `pdf_pane_find_next {forward: false}` (45 -> 44); `shift+i` likely the same, unmeasured. A fix to the Example keymap is pending (PLAN, *Keymaps*). Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124945-f2-4215`, `-125609-f2-4215` with the `"N"` control, `-131655-f2-4213`). |
+| [dev rig] Escape clears the highlights again (§3; restored 2026-09-12): with the focus in the tab, with nothing highlighted, with the panel open and the focus in the tab, and with the focus in the panel (0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes, every arm** (the tab focused by a left press right of the paper, `pdf_pane_press`): panel closed, escape runs `pdf_pane_find_clear`, the search gone; nothing highlighted, no command at all, nothing of ours; panel open and the focus in the tab, escape 1 `pdf_pane_find_clear` with the panel kept, escape 2 `hide_panel {cancel: true}`; the focus in the panel, one escape (`hide_panel {cancel: true}`) does both. Optional shots: `~/.claude-scratch/pdfpane/vhA/runs/20261211-123723-a1-4215/62-88c-before.png` and `66-88c-after1.png`. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-123723-a1-4215`, three arms also `-123154-a1-4215`, `-130803-a1-4213`). |
+| [dev rig] Copy an accented word off `verify.pdf`'s OT1 page 9 (§6): Word, Sentence, Paragraph, *All text on this page*, then Extract text (0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes, all 12 copies right**: Word gives *Größe*, *Füßen*, *Gänse*, *Über*, *naïve*, *café*, *François*, *Se˜nor*, *ˆıle*; Sentence *Die Größe der Maße in Füßen.*; Paragraph and *All text on this page* (372 characters) the same words; never *Gr¨oße*; the bar echoes each (*PdfPane: copied “Größe”*, *copied 93 characters*); Extract text reads page 9 the same. *Se˜nor* and *ˆıle* stand, as you decided. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-130532-f3-4215`, `-131834-f3-4213`; `-125138-f3-4215` void for café's aim; the extracts `vhA/evidence/119-extract-*.txt`). |
+| [dev rig] `"auto"`, the settings half (§8b; `"color_scheme": "auto"` in the rig's Preferences, no OS switch; 0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes**: the tab's own settings read `"auto"`, `light_color_scheme` *Packages/User/PdfPane/Pages fcfdfd 333333.hidden-color-scheme* and `dark_color_scheme` *Packages/User/PdfPane/Pages 303841 d8dee9.hidden-color-scheme*, the only two files there; Auto resolved to Mariana (the system style dark), and the tab's own `style()` reads background #303841, foreground #d8dee9, the dark one. The OS switch stays yours (§8b). Optional shot: `~/.claude-scratch/pdfpane/vhA/runs/20261211-130532-f3-4215/15-191-auto.png`. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-130532-f3-4215`, `-131834-f3-4213`). |
+| [dev rig] The panel switcher lists no `pdfpane_scheme` panel (§8b; 0cc60fc, 2026-12-11, 4215 + 4213)? | **None listed**: the switcher is the status bar icon's RIGHT click (its left click toggles the side bar); its menu, read by the rig: Console, Find, Find in Files, Replace, Output: PdfPane Status (Status run once as the positive control); `window.panels()` at the same moment: console, find, find_in_files, output.PdfPane Status, output.find_results, replace. No shot: the frames do not catch the popup. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-123723-a1-4215`, `-130803-a1-4213`). |
+| [dev rig] ctrl+h while a held line is up, the measurable half (§8c): both lines readable and the held one not wiped, `pdfpane_sync` and `pdfpane_find` (0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes**: the held line put up by the Viewer's own writer (*PdfPane: reading the text...*, `hold=True`, as Copy's read writes it), then a real ctrl+h: at +1 s `pdfpane_sync` reads *PdfPane: reading the text...* and `pdfpane_find` *PdfPane: this is a reader; nothing to replace*, the find panel open; at +7.5 s ctrl+h's line is gone (its 6 s), the held one still up. The real route (Copy ▸ All text on this page, then ctrl+h) cannot catch a held line with the Windows mutool: *reading page 10...* was held 50 ms, the rig's ctrl+h came 126 ms after the menu's Enter and met *copied N characters*, both readable. Your eye on the two shots: §8c. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-123154-a1-4215`, `-123723-a1-4215`, `-130803-a1-4213`). |
+| [dev rig] left and right scroll the page (§8c): across and never down, stopping at the edge, nothing said (0cc60fc, 2026-12-11, 4215 ×3 + 4213)? | **Yes**: zoomed to 156 % (layout 2609 px, viewport 1751) right moves 263 px a press (0.15 × 1751), x 425 -> 688 -> 862 and then stays 862 for 6 more presses; left 862 -> 599 -> 336 -> 73 -> 0, then stays 0; y 33226 throughout; no status line from the keys, nothing printed. **The box's "at fit-width there are about 4 px" was false**: at fit-width the layout (1718 px) is narrower than the viewport (1751), so there are 0 px and both keys move nothing (PLAN corrected). Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124051-a3-4215`, `-125815-a3-4215`, `-130151-a3-4215`, `-131034-a3-4213`). |
+| [dev rig] `ctrl+home` and `ctrl+end` straight after a wheel (§8c): the view stays where you wheeled; the `pre` line, a `stray` landing, no `act` (0cc60fc, 2026-12-11, 4215 ×3 + 4213)? | **Yes, every arm**: the find panel open with 'the', the tab focused by a press, 3 wheel notches, then the key 82-144 ms after the wheel's log line; ctrl+home and ctrl+end, each with the default poll and with `poll_ms` 2000: the trace's *pre move_to: ... the reader is at (0.0, Y)* with Y the wheeled y, then *landing ...: stray -- an empty selection*, no `act`, and the view still at the wheeled y (the wheel 25742 -> 25904 and 25788 -> 25950). PLAN's "not yet chords the rig may send" is stale: the dev rig sends them. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124051-a3-4215`, `-125815-a3-4215`, `-130151-a3-4215`, `-131034-a3-4213`). |
+| [dev rig] alt+f3 from incremental find's input and from Find in Files' inputs (§8c): nothing of PdfPane's runs there, the trace's *find_all_under: in a find-family input that is not the query field, left alone* (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Answered as the tab's, as your Q1 (2026-10-17, *kept*) decided; the box's wording predated it**: alt+f3 in incremental find's input (ctrl+i from the find field) and in Find in Files' find and *Where* inputs arrives as the WINDOW command `find_all_under` (on_window_command, no on_text_command), whose view is the tab in front; the trace says *find_all_under: answered with a replacement*, `pdf_pane_find_first_window` runs (`act first`), and the find panel shows. From Find in Files PdfPane searched the find field's query over the PDF (*PdfPane: no match for 'def'*). The *left alone* line belongs to the text route, which no measured key takes. Re-asked 2026-12-11 after the run (PLAN, *And two more, out of the same notes*, 6). Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-123154-a1-4215`, `-123723-a1-4215`, `-123928-a2-4215`, `-130803-a1-4213`, `-130941-a2-4213`). |
+| [dev rig] Find in Files is never taken away, the measurable half (§8c): opened from a PDF tab, *Where* typed, a code tab clicked, the PDF tab clicked back (0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes**: `active_panel()` find_in_files, *Where* still `vhawhere`, no line on the bar, no *swapped for find* in the trace. The control in the same run: incremental find over code.py, then the PDF tab: *incremental_find was up when this tab became the target: swapped for find*, and the bar's *PdfPane: that panel cannot search a PDF page; the find panel took its place*. Your eye on the shot: §8c. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-123928-a2-4215`, `-130941-a2-4213`). |
+| [dev rig] ctrl+i in the find field: what came back (§8c; your note *"inside the find panel it opens the original again"*; 0cc60fc, 2026-12-11, 4215 + 4213)? | **Sublime's own incremental find panel**, not PdfPane's prompt: with the focus in `find:input` ctrl+i is Sublime's binding (PdfPane's ctrl+i context fails in a widget); `active_panel()` right after reads `incremental_find`, the focus in `incremental_find:input`. **And it costs the search**: the shared find text is emptied (`on_modified` of the find field with "", `findui.typed`, `act research` on an empty query), so the highlights go and the find field reads "" afterwards. An answer, no pass or fail; it contradicts the premise of your 2026-09-23 call (PLAN, *Decided by him, 2026-09-23*, 3). The Find log: `vhA/evidence/256-findlog-*.txt`; shot `~/.claude-scratch/pdfpane/vhA/runs/20261211-123723-a1-4215/80-256-after-ctrl-i.png`. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-123154-a1-4215`, `-123723-a1-4215`, `-130803-a1-4213`). |
+| [dev rig] Does `on_modified` fire once per change for the changes that are not a typed letter (§8d): a select-all then a letter, a paste, ctrl+z in the field, the history arrows (0cc60fc, 2026-12-11, 4215 ×3 + 4213)? | **Once per change, except ctrl+z: twice**: select-all + a letter 1 `buffer modified in` line, 1 `findui.typed`, 1 landing (*research -- right after a keystroke*); a paste the same; ctrl+z undoing that paste 2 modified, 2 typed (both reading the field's 'a'), 1 landing; typed letters 1 each (the baseline). The history arrows ↑, ↑, ↓ changed nothing (0 modified, 0 landings): no recall came, with two earlier Enter searches, and whether ↑/↓ is Sublime's history key there was not established. No fallback line anywhere. An IME commit stays yours (§8d). Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124258-a4-4215`, `-130009-a4-4215`, `-130345-a4-4215`, `-131201-a4-4213`). |
+| [dev rig] A keystroke between the field activating and the next tick (§8d): Find ▸ Find… from the menu and typing at once; does the query come out as typed (0cc60fc, 2026-12-11, 4215 ×3 + 4213)? | **Yes, 3/3 each arm**: Enter then a text step (the first letter 128 ms after Enter) gives *zebra*; one burst alt+i, Enter, q, u, a, r, t, z gives *quartz* (show_panel 03.702, the field activated 03.706, PdfPane's re-show 03.714, the first letter 03.731); ctrl+f and *word* in one burst give *word*. The window the box fears (activation to the re-show, ~8 ms) is shorter than the rig's fastest keys (30 ms apart), or a hand's. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124258-a4-4215`, `-130009-a4-4215`, `-130345-a4-4215`, `-131201-a4-4213`). |
+| [dev rig] Does typing in a reversed find panel search backward (§8d; a User binding `show_panel {"panel": "find", "reverse": true}`; 0cc60fc, 2026-12-11, 4215 ×3 + 4213)? | **No, forward, like the plain panel**: from p. 10 the opening ran PdfPane's calibration (*landing ...: prev -- the sentinel*, `act prev`, the old query walked back); typing *page* gave 4 *landing ...: research -- right after a keystroke* lines and `act research`, ending on p. 14 (y 31049), where the plain panel's typing ends. The box's *"PdfPane arms no typed signal for such a panel"*: the rig read it false from those 4 keystroke landings; they are `findui.typed`'s, and rule 1, the typed signal, is set `arm=not reverse` in `_panel_opening` (read, not run), so for rule 1 the box's sentence holds (PLAN, *The typed signal*). Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124258-a4-4215`, `-130009-a4-4215`, `-130345-a4-4215`, `-131201-a4-4213`). |
+| [dev rig] The fallback, forced (§8g): the bar's sentence with the build, the decoys gone, the panel closed with the highlights up; ctrl+f and ctrl+i the prompt, F3 the search that was up, alt+f3 the prompt's from the first page; the console's sentence, evidence and trace (0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes**: `fall_back(v, "a test")` called by the rig (the box's console line was not run as written: its `import PdfPane.findui` names a module that is `PdfPane.core.findui` at 0cc60fc), with 'the' searched and the panel open: the bar *PdfPane: Sublime's find panel behaved in a way build 4215 on Windows was not measured for; this tab uses PdfPane's find prompt* (4213 on 4213), the decoy line gone, the panel closed at once with the search up (match 47 of 91); F3 match 48; ctrl+f and ctrl+i the prompt (*Find in PDF*); alt+f3 with the prompt's 'page' from p. 40 lands on p. 1, match 1 of 126; the console the same sentence, *The evidence: a test. What led to it, oldest first:* and the trace. Seen too: Escape in the prompt clears the search. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-125417-b1-4215`, `-124439-b1-4215` partly void, `-131314-b1-4213`). |
+| [dev rig] Status names it (§8g): after the forced fallback, *PdfPane: Status*'s `find UI` line, the reason and the evidence (0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes**: `find UI  Sublime's find panel`, then *but verify.pdf uses PdfPane's find prompt: Sublime's find panel behaved in a way build 4215 on Windows was not measured for*, then *its evidence: a test*. With the prompt open Status refuses (*PdfPane: Status would close the input box that is open -- ...*), so the rig closed it first. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-125417-b1-4215`, `-131314-b1-4213`; `vhA/evidence/466-status-*.txt`). |
+| [dev rig] And back (§8g): *PdfPane: Try the native find panel again*; the panel on the next ctrl+f, the entry in a tab that never fell back, a new Status (0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes**: in the fallen tab the row is listed; Enter: *PdfPane: this tab uses Sublime's find panel again*; ctrl+f opens Sublime's find panel; a new Status reads `find UI  Sublime's find panel` with nothing under it. **The box's "in a tab that never fell back the entry is greyed" was false**: there `is_enabled` and `is_visible` are False and the palette HIDES the row (the full caption typed lists nothing; shots `~/.claude-scratch/pdfpane/vhA/runs/20261211-125417-b1-4215/87-472-palette-other-tab.png` against `97-472-palette-fallen-tab.png`). Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124439-b1-4215`, `-125417-b1-4215`, `-131314-b1-4213`; `vhA/evidence/472-status-*.txt`). |
+| [dev rig] Vintage, what is left (§8h): the bar's whole line and Status with Vintage on; Sublime's panel with it ignored again (0cc60fc, 2026-12-11, 4215 + 4213)? | **Yes**: with Vintage out of `ignored_packages` (`vim_package` 'Vintage') ctrl+f opens the prompt and the bar's whole line is *PdfPane: Vintage is on, whose n, N and / search the buffer themselves; this tab uses PdfPane's find prompt*; Status: `find UI  PdfPane's find prompt, in every PDF tab: Vintage is on, whose n, N and / search the buffer themselves`. Vintage ignored again (`vim_package` None): ctrl+f in a tab opened after (later.pdf) opens Sublime's find panel (`find:input`), in the old tab too. Record: `~/.claude-scratch/pdfpane/vhA/answers.md` (runs `20261211-124630-b2-4215`, `-131438-b2-4213`; `vhA/evidence/480-status-*.txt`). |
 | A document over the save-rescue limit says so instead of pretending (§3)? | **Moot: there is no limit any more.** The save net's (C), commit 2 (2026-10-31) took `RESCUE_LIMIT`, the snapshot and `put_back` out; every save of a PDF tab is diverted, whatever the PDF's size (`docs/PLAN.md`, the save net v3.14, *(C), commit 2*; `test_wiring` pins `RESCUE_LIMIT` gone). |
 | Find's fallback prompt (§3): does ctrl+f show the old query selected, typing replace it, and alt+r keep what stands there (the dev rig, 0648453, 2026-11-06, 4215 + 4213, 3/3, the prompt forced with `findui.fall_back`)? | **Yes**: `V.select_panel_text` selects the query at an open and at ctrl+f; "the" open, alt+r, x gives "x"; a typed "the", alt+r, x gives "thex". The mode's caption is not seen while the prompt stays up (X-PROMPT-MODE, declared). `docs/PLAN.md`, *Input panels (the rig, 4215, 2026-11-06)*; record `~/.claude-scratch/pdfpane/native-open/rig/README.txt`, *Master 0648453: panels*. |
 | [dev rig] ctrl+h in a PDF tab, re-checked (§8c): the find panel, and "PdfPane: this is a reader; nothing to replace" still on the bar after the park, for some six seconds (95c58db, 2026-11-22, 4215)? | **Yes**: set at ctrl+h (08:20:37.957), on the bar with the find panel open, erased at ctrl+h + 6.006 s; ctrl+h opens Sublime's find panel (`find:input`) also from Find All's list (R9, d69c443, 2026-11-15). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Find line inferences (95c58db)*, "ctrl+h race", and *R9*. |
