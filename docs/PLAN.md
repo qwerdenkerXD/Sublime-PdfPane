@@ -161,7 +161,9 @@ wake, a re-attach.
   wheeled since its last tick) and its adopt family (an orphan's survivor, a closed keyed view's survivor with and
   without a pair); status_probe's PIN of the preview exposure. The clone inventory follows (`carry_out` T -> P).
   The landing_probe L14 row of master passed on a garbage point: the clone's `point_left` read
-  `[0, 0.98, 0.55]` off its unlaid rows.
+  `[0, 0.98, 0.55]` off its unlaid rows. Two rows follow the rule: native_probe row 61 (c) (a clone now carries its
+  own `pdf_pane_anchor`) and boot_probe's search-carried route (its tab is read by a tick before the reload: a view
+  never laid with no stored place leaves nothing).
 
 **His answers to the design's questions (2026-12-11), no behaviour change:**
 - **Q-A** (a fresh open -- the tab closed, the PDF opened again -- keeps only the page, places.json): "that's how
@@ -198,6 +200,10 @@ written by the slow beat within ~0.7 s).
   place laid at `_loaded` with no resume point to take can be undone by an adoption captured before it.
 - A crash: a Sublime crash restores the last auto-save's pair (written ~31 s after launch, ~35 s after tabs opened
   or closed, 0.5 s after a save, at view closes -- R3), a plugin-host crash the last rest (`carry_out` does not run).
+- X-RELOAD-UNLAID: a plugin reload of a view never laid with no stored place (a fresh open's wait, PdfPane's
+  placement still owed to nothing) leaves no resume point -- `handoff_pair`'s skip is the design's for every place,
+  not only a clone -- so it lands by its page key or `place_x`; master wrote its viewport y (design 3: a view that is
+  no reading records nothing).
 - Not in this build: the 502 focus half (the clone active after the restart) -- unmeasured with PdfPane off.
 
 ## PdfPane: Status and PdfPane: Report a bug, in place of the self-check and the diagnostics  *(built 2026-12-11, branch `status-report`)*
