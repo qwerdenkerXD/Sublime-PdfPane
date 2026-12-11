@@ -40,12 +40,14 @@ the panel's window, or the tab's buffer (0.4).
 
 UI thread only.
 
-One thing here rests on a fact nobody measured: Row.start and Row.end are
+One thing here rests on a platform fact: Row.start and Row.end are
 Python code-point offsets, and the outline's region adds them to the
-point the row was written at. If Sublime counted a character outside the
-BMP (U+1D400's math letters) as two, an outline on a row holding one
-before the match would sit one character late per such letter. The rig
-has not been asked (docs/VERIFY.md's Find All boxes).
+point the row was written at. That holds because Sublime counts a
+character outside the BMP (U+1D400's math letters) as ONE point, as
+Python does -- measured on the dev rig 2026-12-11 (4215 + 4213; this
+arithmetic in a real view landed on the match with 1, 3 and 0 such
+letters before it, though in a scratch view, not a drawn outline on a
+PDF; docs/VERIFY.md's Answered, 'A match after a math letter').
 """
 
 import html

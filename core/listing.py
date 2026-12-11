@@ -38,9 +38,10 @@ Row = collections.namedtuple(
     "Row", "page ordinal width_pt rects text start end")
 Row.__doc__ = """One match as a list keeps it. `start` and `end` are Python
 code-point offsets into `text`: core/matches.py turns them into the
-outline's region, and whether Sublime's points count a character outside
-the BMP (U+1D400's math letters) as one is unmeasured -- the one place
-this data depends on it."""
+outline's region, which is right because Sublime's points count a
+character outside the BMP (U+1D400's math letters) as one, as Python does
+(measured on the dev rig 2026-12-11; docs/VERIFY.md's Answered) -- the one
+place this data depends on it."""
 
 Identity = collections.namedtuple(
     "Identity", "buffer path claim built viewer doc_gen search_gen query "

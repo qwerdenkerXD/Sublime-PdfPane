@@ -6196,8 +6196,11 @@ file), C-L14, C-L15, C-L16, C-L17, C-L18, C-L20, C-L21, C-L23, C-L24.
 facts); R1's answers (VERIFY §20); the "no eof" / "unread" wording as the attempt's finding (the coordinator's call);
 C-L8 (class 2, not class 3 -- the review's re-check: every pdfunite merge of hyperref documents failed to print, and
 a repaired file with marks printed without them) is FIXED by his decision: the print copy is written whole on mutool's
-refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20, R1 ([dev rig]); R2 answered on the
-dev rig 2026-12-08 (VERIFY *Answered*).
+refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20, R1 ([dev rig]: the "no eof" and
+"unread" save lines, the worst and the common combination); the repaired save line answered on the dev rig 2026-12-11
+(f80dbad, 4215 + 4213: 110 characters with 1 mark, 116 with 2, on the bar ~0.1 s after ctrl+s, no box, the tab dirty;
+the page line 65 + STOPPED 108 + the 2-mark line 116 fit, ending at ~x 1450 of 1920; VERIFY *Answered*, record
+`~/.claude-scratch/pdfpane/vfy2/answers.md`, 5); R2 answered on the dev rig 2026-12-08 (VERIFY *Answered*).
 
 **R2 (2026-12-08; settled 2026-12-09 by quiet ctrl+s, below):** one box per save, no retry
 (the triage at 71d631e, 4215, two runs): every ctrl+s on a repaired PDF with marks shows Sublime's "Unable to save
@@ -6230,6 +6233,14 @@ on a refused save: File ▸ Save reaches no command hook; Save All's `on_window_
 ignores `quiet` (measured); and a decoy write that would keep the box away (route B) loses the mark on a close's Yes
 (measured: the tab closes with no box, the mark gone -- V310-9's loss), and a close's Yes cannot be told from File ▸
 Save at the pre.
+**The dot-only case, answered on the dev rig (2026-12-11, f80dbad, 4 runs 4215 + 1 4213, with in-run controls):** a
+read-only PDF whose only change is the dot gets NO box under quiet ctrl+s, because the save never reaches the file:
+`pdf_pane_refuse_save` diverts it (138 B to a temp file, the PDF never opened for writing) and says "r.pdf already
+holds all of this -- nothing to write" (the better undo's no-write save); the tab clean, the PDF's sha unchanged and
+still read-only; a plain `save` and a writable copy do the same. The box watcher was shown able to see the box: a
+read-only .txt's plain save brought "File is write-protected" and "Unable to save", its `save {"quiet": true}` none
+(the file left dirty). VERIFY's recipe was wrong: a highlight and *Discard* leave the tab CLEAN at f80dbad (7/7); the
+dot-only state is *Discard*, then ctrl+z twice. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 2 (runs `vfy2/runs/*-dot-*`).
 
 **Review (2026-11-25, `~/.claude-scratch/pdfpane/eof/review.md`): land after the fix round.** Its own probes (real
 mutool, pdfunite and pdflatex; `eof/review-probes/`): a real pdflatex build with a 36 s pause holds QUIET at 28.9 s and
@@ -10663,7 +10674,11 @@ What a save of a PDF tab does now:
     before a byte is appended; size and mtime stay the cheap first gate, the hash decides, so the append is checked
     end to end and R30 (b)'s mtime premise is no longer what holds it (TestW1's copy of another head, same size and
     mtime: refused, nothing appended). MEASURED on the rig from the plugin host (R3-3-time): 0.12 s at 50 MB quiet,
-    up to 0.23 s loaded; 0.5–0.95 s at 200 MB, on the UI thread with the rest of W1.
+    up to 0.23 s loaded; 0.5–0.95 s at 200 MB, on the UI thread with the rest of W1. **Live, answered on the dev rig
+    (2026-12-11, f80dbad, 4215 x2 + 4213, VERIFY *Answered*):** two W1 saves of a 50 MiB PDF with a render between
+    them (WSL mutool 1.23.10 pinned for the C: PDF), 6/6: each frame's `h0` equal to Windows' sha through the held
+    handle and to `_held_head_sha`; a plain `open()` sha after save 1 matches save 2's `h0` prefix; both wrote, no
+    box. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 3.
   - **Step 14, W1:** a drive-letter PDF in wsl mode whose tool path is under `/mnt/<letter>/` is flushed on a
     WSL-local copy and its tail appended on a deny-write handle (`savenet.hold_for_append`), one tail rule for the
     flush and the Save As copy: W1-H3's script (traps first, the guarded `mktemp`, `cat | tee | sha256sum` with a
@@ -10762,7 +10777,12 @@ run's Enter came 5 s after *PdfPane: Reload*, the marks read again, and writing 
 after Reload (~60 ms) was not: the panel's commit found the layout but not the marks (`marks_verified` False, the
 read not landed), `resolve` found nothing, and the bar said *that note was removed or hidden -- your text is in the
 console* of a note that was in the file (3/3 on 4215, 3/3 on 4213) -- class 1, a lying line. Its fix grew, through
-three review rounds, into one rule: *Marks not known* below. Live check: VERIFY §10b, *Enter right after Reload*.
+three review rounds, into one rule: *Marks not known* below. Live check answered on the dev rig (2026-12-11, f80dbad,
+4215 + 4213, 6/6 with and without the reload's read planted 3 s late; VERIFY *Answered*): the first Enter, 38-98 ms
+after Reload, says "marks are still being read -- press Enter again in a moment" and the panel closes and comes back
+with the text, the caret at its end; the second, ~5 s later, writes the edit ("note written -- ctrl+s to keep it", 1
+pending, the PDF unchanged); never "removed or hidden" (record `~/.claude-scratch/pdfpane/vfy2/answers.md`, 1). Whether that close and return reads
+as a blink is his eye (VERIFY §10b).
 Record: `~/.claude-scratch/pdfpane/triage-1208/findings.md` (b) (tri-b 20261208-215328, -220517); the vfy run:
 `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, R40.
 
@@ -12561,10 +12581,13 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     F3 lands on p. 900; 200 Downs, none lost); Q-LC on the build (a link's double-click opens the
     `.tex` once, nothing selected; F1 and F2 declared); RT14's live scheme switch in a results tab
     (the underline follows at once, the markers stay dim).
+  - **Answered on the dev rig** (2026-12-11, on f80dbad, 4215 + 4213; `docs/VERIFY.md`'s Answered; record
+    `~/.claude-scratch/pdfpane/vfy2/answers.md`, 4): a match after a math letter -- Sublime counts U+1D400 as ONE point, as Python
+    does, so Row.start / Row.end need no conversion: `list_rows`' region arithmetic in a real view lands on the
+    match with 1, 3 and 0 math letters before it. Caveat: in a scratch view, not a drawn Find All outline on a PDF.
   - **Open** (`docs/VERIFY.md` §13 has a box for each): R8 (Windows' mutool and synctex costs, with
     native tools); RT14's live scheme switch in the panel; rule 0.7's RW
-    arms not reached (RW4, an elevated Sublime; FAT, exFAT, SMB and OneDrive); a match
-    after a math letter; and his eye.
+    arms not reached (RW4, an elevated Sublime; FAT, exFAT, SMB and OneDrive); and his eye.
 - **The text worker's parses no longer stall the UI (parse-stall, built 2026-11-16 on
   branch `parse-stall`; his "as recommended", 2026-11-15).** R7i's class-2 stall: on
   pgfmanual the worker's parses held Sublime's UI callbacks 50-140 ms each, ~2 per index

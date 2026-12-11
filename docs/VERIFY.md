@@ -34,7 +34,7 @@ left, each answerable by a run of that rig (`../PdfPane-Rig`, frozen since
 2026-10-14) on its clean profile once its next build step (stage 1b) is in.
 Its first batch (2026-10-10) answered five, narrowed two, and found that a PDF
 tab never wears a project's scheme. Boxes marked [dev rig] are the dev rig's
-(`../PdfPane-DevRig`), the small rig agents drive while building: 19 are
+(`../PdfPane-DevRig`), the small rig agents drive while building: 16 are
 open, and Copy ▸ Image's jobs ran on it.
 Skip them in a sitting; a run that settles one moves it to
 *Answered* like any tick. Section 2 is gone from this list: it was a design
@@ -687,17 +687,20 @@ object in the file (`docs/PLAN.md`, the 2026-10-24 entry). The headless half
 is `savenet_probe.py` rows 141–202, `tests/test_savenet.py` and
 `tests/test_renderer.py`'s one-run flush. The dev rig drives the boxes
 marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
-(2026-12-08, *Answered*); its cause 2 is fixed since, and checked by the box
-*Enter right after Reload* below.
+(2026-12-08, *Answered*); its cause 2 is fixed since, and the fix answered on
+the dev rig (2026-12-11, *Answered*: 'Enter right after Reload'); what is left
+of it is your eye, the box below.
 
-- [ ] [dev rig] **Enter right after Reload** (R40 cause 2, branch
-      `triage-fix`, row 12081). A saved note's panel open, text typed,
-      *PdfPane: Reload*, then Enter at once (within ~100 ms, before the marks
-      are read again); then Enter again a few seconds later. **Looks like:**
-      the first Enter: the bar says *<name>'s marks are still being read --
-      press Enter again in a moment*, and the panel comes back holding your
-      text, the caret at its end; the second writes the edit (*note written
-      -- ctrl+s to keep it*). Never *that note was removed or hidden*.
+- [ ] **Enter right after Reload, by your eye** (the rig's answer,
+      *Answered*): the first Enter, before the marks are read again, closes
+      the note panel and it comes back at once with your text, the caret at
+      its end, under *<name>'s marks are still being read -- press Enter
+      again in a moment*. The shot:
+      `~/.claude-scratch/pdfpane/vfy2/shots/r40p-4215-b-after-enter1-bottom.png`
+      (the rig's runs, `~/.claude-scratch/pdfpane/vfy2/runs/*-r40p-*` and
+      `*-r40u-*`, the frames `29-after-enter1.png` / `28-after-enter1.png`).
+      **Tell me** whether that brief close and return reads as a blink -- and
+      whether it bothers you.
 - [ ] **Undo on a tab PdfPane could not open** (PLAN, *Marks not known*, his
       list 3). A PDF tab with a saved highlight and a second view of it
       (*File ▸ New View into File*); replace the PDF with a text file, then
@@ -714,10 +717,10 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
       several seconds, the tab still dirty. *File ▸ Save* still shows
       Sublime's box (declared). A healthy PDF's ctrl+s saves as before.
       A read-only PDF WITH a highlight is refused before any save starts
-      (the status bar says why; no box can come). [dev rig] Only the
-      dot-only case is open: a read-only PDF, a highlight, *Discard*, then
-      ctrl+s -- does Sublime's *write-protected* box still come under quiet
-      (unmeasured; nothing is written either way)?
+      (the status bar says why; no box can come). The dot-only case is
+      answered on the dev rig (*Answered*: no box -- a read-only PDF, a
+      highlight, *Discard*, ctrl+z twice, then ctrl+s; *Discard* alone leaves
+      the tab clean).
 - [ ] **A PDF that turned into a password PDF** (item P, his list 11). An
       open PDF tab with no unsaved mark; replace the file by a
       password-protected copy of it (`mutool clean -E aes-256 -U pw in.pdf
@@ -745,9 +748,6 @@ marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
       tab already has raise a box or read the file again (the review's §5 and
       F8 1)? (The 2026-10-24 runs restored a clean tab: their second mark did
       not take.)
-- [ ] [dev rig] **W1 and 15e, what is left: 14b** (R3-3's arm; R30 (a)–(h) and
-      row 214 are answered, *Answered*): two W1 saves with a render in between,
-      and Windows' sha of the head equal to the frame's `h0` each time.
 - [ ] **W1 at 200 MB, by your eye:** the frames of a 200 MB W1 save
       (`~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, RECHECK 8ac7926
       (d): the rig's runs 20261025-142944-, -143118-, -143250-r30d-200,
@@ -987,11 +987,6 @@ that appears on a few dozen pages, then Find All.
       beside a normal one) and our own saves on FAT, exFAT, SMB and OneDrive.
       *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
       (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
-- [ ] [dev rig] **A match after a math letter** (U+1D400 and its kin, outside
-      the BMP) earlier on its line: is the row's outline on the match, or one
-      character late per such letter?
-      *Note, 2026-12-08:* not reached in the dev rig's round at b7c44c3
-      (`~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
 
 ## 14. Fresh-open landings — new, 2026-11-17
 
@@ -1119,23 +1114,23 @@ committed `tests/fixtures/eof/` files, or made by the job), never his. **The lin
 value in the job's settings read: `pdfpane_disk`, `pdfpane_save` and `pdfpane` (the page line). He says how much of
 each line shows on the bar, alone and combined.
 
-- [ ] [dev rig] **R1, what is left: the lines whose text changed since the run, and "unread"** (QUIET, STOPPED
-      and the three load lines answered on the dev rig 2026-11-25, *Answered*). The counts are for a file called
-      `thesis.pdf`. Alone: the repaired save line (a generated pdfunite output, a mark, ctrl+s; 110 since
-      2026-12-08, which names Save As -- §29; the run saw its old 93); the "no eof" save line (a mark, then
-      `luatex-midbuild.pdf` copied over the PDF, ctrl+s; 107, 2 marks 109; the run saw its old 103 / 105); the
-      "unread" save line (a mark, the PDF replaced and held open exclusively by another program, then **Save As**;
-      102, 2 marks 104; never reached: the run's ctrl+s recipe gave the "held" line, from ctrl+s's check before the
+- [ ] [dev rig] **R1, what is left: the "no eof" and "unread" save lines, and both combinations with them** (QUIET,
+      STOPPED and the three load lines answered on the dev rig 2026-11-25, the repaired save line on 2026-12-11,
+      *Answered*). The counts are for a file called `thesis.pdf`. Alone: the "no eof" save line (a mark, then
+      `luatex-midbuild.pdf` copied over the PDF, ctrl+s; 107, 2 marks 109; the 2026-11-25 run saw its old 103 /
+      105); the "unread" save line (a mark, the PDF replaced and held open exclusively by another program, then **Save As**;
+      102, 2 marks 104; never reached: the 2026-11-25 run's ctrl+s recipe gave the "held" line, from ctrl+s's check before the
       save). Combined, again with today's "no eof" text: the worst, the no-`%%EOF` file + 2 marks + a planted
-      `_stopped_at` + ctrl+s (the page line + 83 + 109 + 108; the run's had ~48 characters to spare at
+      `_stopped_at` + ctrl+s (the page line + 83 + 109 + 108; the 2026-11-25 run's had ~48 characters to spare at
       `thesis.pdf`), and the common, 1 mark, then the LuaTeX leftover copied over the PDF, ctrl+s, wait 35 s
       (107 + 131). **Working:** each line is on the bar from its start, whole at `thesis.pdf`.
 - [ ] **R1's lengths, by your eye** (the rig's answer, *Answered*): at a 10-character name every held line and
       both combinations show whole, but a long name cuts the worst combination -- with
       `dissertation-final-v2.pdf` (25 characters) the save line ends "... does not end with %" at the window's edge,
       and Sublime's own Tab Size and syntax cells are pushed off already at 10. The bar crops:
-      `~/.claude-scratch/pdfpane/eof/rig/shots/`, the clips `~/.claude-scratch/pdfpane/eof/rig/clips/`. **Tell me**
-      whether any line should be shorter -- your call.
+      `~/.claude-scratch/pdfpane/eof/rig/shots/`, the clips `~/.claude-scratch/pdfpane/eof/rig/clips/`; the
+      repaired save line's (110, 2 marks 116, and with STOPPED; 2026-12-11) `~/.claude-scratch/pdfpane/vfy2/shots/`.
+      **Tell me** whether any line should be shorter -- your call.
 
 ## 21. The page appearance — new, 2026-11-29
 
@@ -1618,7 +1613,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | The tool map's reopen, the rig arms RP1-RP5 (b7c44c3, 2026-12-08, 4215 + 4213)? | RP1 **yes**: four tabs reopened, each at its old index and page (a hidden tab at index 2 of 4, a .tex and PDF pair, a second window), every window's selections and keyboard as before, +0 to +16 s; RP2 **yes**: the new main.pdf joins the pair, main.tex keeps the keyboard; RP3 **yes**: the clone's API close without the scratch asks "Save Changes?", the reopen's closes ask nothing, the mark carried; RP4 **the premise is false**: inside `close(cb)` the view is in no `window.views()` and no `sublime.windows()`' views (`is_valid()` still True there, False a tick later); RP5 **partly**: the panel stays up and its Enter lands in the new tab, but the keyboard leaves the panel at the reopen and typing goes to the new PDF view until a click into the panel (4/4 on each build; a plain box alone does not). **Settled by the triage** (71d631e, 4215 + 4213): Sublime's own -- on the real route (the palette by keys, with or without a reopen) the palette itself takes the keyboard from an open note or find panel, and with PdfPane off (a plain input panel, the find panel on a .txt) it does the same on both builds; declared under his "no guard against Sublime behavior" (PLAN's *The tool map's palette and reopen*; tri-a 20261208-214509, -220101; tri-off 20261208-215854, -220012, -220950, -221138, -221303, -221528; `~/.claude-scratch/pdfpane/triage-1208/findings.md` (a)). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (rp-reopen 20261208-032004, -032211; rp3 -032609, -032754; rp5 -032940, rp5b -033318, rp5e -033735, 4213 rp5 -033901). |
 | [dev rig] B4, R7: a project with a PDF tab, opened mid-session (b7c44c3, 2026-12-08, 4215)? | **Yes**, 3 of 3: the project's new window shows PdfPane's pages (the PDF keyed, its page lines, the page line on the bar), never the PDF's bytes. The workspace was hand-written, not saved by Sublime. Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (b4 20261208-035935, -040439, -040532). |
 | [dev rig] B5, a persistent failure (a complete file that will not open), 10 activations (b7c44c3, 2026-12-08, 4215)? | **Yes**, 3 of 3: a junk PDF complete by the rule, copied over a dirty marked tab, then *PdfPane: Reload*: one console line ("reload of … failed: …"), the bar "changed on disk and could not be read", the tab keeps its pages and its mark; then 10 activations: 0 tool calls, no further line. The line says "reload … failed", not the box's "could not open". Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (b5r 20261208-041051, -041234, -041417). |
-| [dev rig] The note panel gives your text back (R40), causes 2 and 3 (b7c44c3, 2026-12-08, 4215; cause 1 recorded at 931130e)? | Cause 3 **yes**, 3 of 3: after another program's edit, Enter says "that note was changed or replaced by another program -- your text is in the console", no panel, nothing written, both texts in the console (on a dirty tab the change is only flagged and Enter writes the edit; ctrl+s then asks Reload, nothing overwritten). Cause 2 (Enter after *PdfPane: Reload*) **differs**, 3 of 3: the panel stays up holding the text, and Enter writes it as an unwritten edit ("note written -- ctrl+s to keep it"); no panel comes back. **Settled by the triage** (71d631e, 4215 + 4213): that Enter came 5 s after the Reload, and writing is right there; Enter right after Reload said "removed or hidden" of a note in the file (3/3 each build), class 1, fixed on `triage-fix` (row 12081; PLAN's 2026-10-24 entry, *R40 cause 2, settled*) -- its live check is §10b's box *Enter right after Reload* (tri-b 20261208-215328, -220517; `~/.claude-scratch/pdfpane/triage-1208/findings.md` (b)). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (r40 20261208-040929, -043001, -043228; r40c3 -041600, -043123, -043349; r40d -042832). |
+| [dev rig] The note panel gives your text back (R40), causes 2 and 3 (b7c44c3, 2026-12-08, 4215; cause 1 recorded at 931130e)? | Cause 3 **yes**, 3 of 3: after another program's edit, Enter says "that note was changed or replaced by another program -- your text is in the console", no panel, nothing written, both texts in the console (on a dirty tab the change is only flagged and Enter writes the edit; ctrl+s then asks Reload, nothing overwritten). Cause 2 (Enter after *PdfPane: Reload*) **differs**, 3 of 3: the panel stays up holding the text, and Enter writes it as an unwritten edit ("note written -- ctrl+s to keep it"); no panel comes back. **Settled by the triage** (71d631e, 4215 + 4213): that Enter came 5 s after the Reload, and writing is right there; Enter right after Reload said "removed or hidden" of a note in the file (3/3 each build), class 1, fixed on `triage-fix` (row 12081; PLAN's 2026-10-24 entry, *R40 cause 2, settled*) -- its live check, §10b's *Enter right after Reload*, answered on the dev rig 2026-12-11 (its row below) (tri-b 20261208-215328, -220517; `~/.claude-scratch/pdfpane/triage-1208/findings.md` (b)). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (r40 20261208-040929, -043001, -043228; r40c3 -041600, -043123, -043349; r40d -042832). |
 | [dev rig] RS-4: a pgfmanual recompile that changes its count (b7c44c3, 2026-12-08, 4215 + 4213, recorded)? | **Yes**: the page line through the read, then the final line on the bar for 183 ms (4213: 209 ms), then the page line. The read took ~0.2-0.3 s, not the box's 1.2-1.6 s (a C: copy with the Windows mutool). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (rs 20261208-041705, -041955). |
 | [dev rig] RS-5: a pgfmanual recompile that keeps its count (b7c44c3, 2026-12-08, 4215 + 4213, 2 rebuilds each, recorded)? | **Yes**: the page line re-set to the same text, no loading line, no final line, no picture change on the bar (on 4215 none in the page box either). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (rs2 20261208-042246, -042539). |
 | [dev rig] R-PS2, a question: 200 `view.size()` calls in a UI callback, the worker idle against looping `pdftext.parse_json` (b7c44c3, 2026-12-08, 4215 + 4213, 3 rounds of 20)? | **Far over 2: `sublime_api` releases the GIL.** Idle ~0.2 ms; parsing with the courtesy off 250-309 ms medians (~1,300×); as built (`YIELD_SLEEP` 1e-4) 0.97-1.31 ms (~5-6×). **The cause, the triage** (71d631e, 4215 + 4213): one GIL wait per short callback -- the worker runs to its next courtesy check (`YIELD_EVERY`, 1 ms), then sleeps 0.53 ms; 200 calls 0.25 ms idle, 1.16-1.58 ms as built; about 1 ms a callback, class 3, declared in PLAN's parse-stall item with its fix direction (tri-e 20261208-215553, -220716; `~/.claude-scratch/pdfpane/triage-1208/findings.md` (e)). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md` (ps 20261208-043542, -043835). |
@@ -1648,6 +1643,11 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] RZ's measurements (find-all v3.18 §12; f7ea55d = master's 7d74631, 2026-11-16, 4215 + 4213)? | **Yes, with one finding, fixed since**: on a fresh reopen of verify and big the extent is whole at on_ready and the view at the remembered page; the locked PDF prompts, then lands; 5a `.tex | results | PDF` with the keyboard in the PDF, kept by the next follows; 5b `results | PDF`; 5c laid out at its final width; 5d the hidden PDF collapses the pair; two presses during a ~2 s load land once on the second row (a ≥ 3 s load not reached); two frozen tabs back to back: the second says `not ready yet`; a declined locked tab is focused and asked; a deep landing stays on screen through pane-width changes. **But** pgfmanual's fresh reopen did not land (its extent at on_ready a prefix): fixed by *Fresh-open landings* (§14, its R8). Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Reopen (f7ea55d)*. |
 | [dev rig] Fresh-open landings on the build, all but R-f2, R-f3, R7b, R9's refit and RG1/RG2 (50c402a, 2026-11-17, 3 × 4215 + 2 × 4213)? | **Yes**: R1 forward lines at or after the landing (fig 5/5, hidden 5/5, figbig 5/5, main 15/15), y held 3 s; R2 the page routes land (pgfmanual p. 900, fig p. 56, v70big p. 50, scan150, figbig); R3 the store never 1 or a wrong page (75/75, 45/45); R4 a hidden tab lands; R5 the wheel in the wait: the landing wins; R6 PgDn x2 in the wait lands two on; R7 ctrl+= and Down in the wait land at 125 %; R8 Find All's reopen: one jump, band and line at the landing; R9 minimized lands (the refit after the restore not sampled to 10 s); R10 and R-f1 posted inside a bytes window: kept (883, 882 at 125 %) -- real keys never entered one; RL-1 20/20 on p. 10; 0 restores on a shorter extent; controls unchanged, nothing owed after a settled on_ready. Record: `~/.claude-scratch/pdfpane/find-all/rig/README.txt`, *Fresh-open landings (50c402a)*. |
 | [dev rig] R1, do the held lines fit: QUIET, STOPPED and the three load lines (eof-core 1ee9e7b, landed as a912fd9..9c3dd68 with docs 39babec, 2026-11-25, 4215, 4213 pixel-identical)? | **Yes, whole on the bar from their start** at `thesis.pdf`: QUIET 131 (30.9 s after the replacement), STOPPED 108, the repaired load line 46, no-`%%EOF` + repaired 74, no-`%%EOF` 83 (each with the page line). The save lines the run saw were rewritten after it (repaired 93 → 110, "no eof" 103/105 → 107/109), and the "unread" one was never reached (ctrl+s's check gives "held"; "denied" for a deny-read ACE, both whole): the box's leftover. The worst combination is cut at a 25-character name (your eye). Record: `~/.claude-scratch/pdfpane/eof/rig/README.txt`. |
+| [dev rig] Enter right after Reload (R40 cause 2, its fix *Marks not known*): a saved note's panel, text typed, *PdfPane: Reload*, Enter at once, then Enter again a few seconds later (f80dbad, 2026-12-11, 4215 + 4213, 6 runs: 3 with the reload's read planted 3 s late, 3 unplanted)? | **Yes, 6/6**: the first Enter, 38-98 ms after Reload, says "marks are still being read -- press Enter again in a moment", the panel closes and comes back holding the text, the caret at its end; the second, ~5 s later, says "note written -- ctrl+s to keep it", the tab dirty with 1 pending, the PDF's sha unchanged; never "removed or hidden". The panel's brief close and return is your eye. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 1; the runs `vfy2/runs/*-r40p-*`, `*-r40u-*`. |
+| [dev rig] Quiet ctrl+s, the dot-only case: a read-only PDF whose only change is the dot -- does Sublime's *write-protected* box come (f80dbad, 2026-12-11, 4 runs 4215 + 1 4213, with in-run controls)? | **No box comes**: ctrl+s runs `pdf_pane_refuse_save`, the bar says "r.pdf already holds all of this -- nothing to write", the save is diverted (138 B to a temp file, r.pdf never opened for writing), the tab clean, the PDF's sha unchanged and still read-only; a plain `save` and the writable control the same. The box watcher could see the box: a read-only .txt's plain save brought "File is write-protected" and "Unable to save"; its `save {"quiet": true}` no box, the file left dirty. The box's recipe was wrong: a highlight and *Discard* leave the tab CLEAN at f80dbad (7/7); the dot-only state needs *Discard*, then ctrl+z twice. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 2. |
+| [dev rig] W1 and 15e, 14b (R3-3's arm): two W1 saves with a render in between, Windows' sha of the head equal to the frame's `h0` each time (f80dbad, 2026-12-11, 4215 x2 + 4213, a 50 MiB PDF, WSL mutool 1.23.10 pinned for the C: PDF)? | **Yes, 6/6 saves**: a render between the saves (2 `mutool draw` spawns); each frame's `h0` equals the probe's Windows sha through the held handle and `_held_head_sha`; a fourth source, a plain `open()` sha after save 1, matches save 2's `h0` prefix; both saves wrote, no box. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 3. |
+| [dev rig] A match after a math letter (U+1D400, outside the BMP) earlier on its line: is the row's outline on the match, or one character late per such letter (f80dbad, 2026-12-11, 4215 x2 + 4213)? | **On the match**: Sublime counts U+1D400 as ONE point (`find('the')` in "𝐀x the" = 3, the Python index; UTF-16 would give 4), and `list_rows`' region arithmetic in a real view lands on "the" with 1, 3 and 0 math letters before it (regions [19,22] [42,45] [65,68], size 73 = the Python count). **Caveat:** the arithmetic was copied into a scratch view, not a drawn Find All outline on a PDF; no outline was seen. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 4. |
+| [dev rig] R1, the repaired save line: a generated pdfunite output as `thesis.pdf`, 1 mark, then 2, ctrl+s; and with STOPPED (f80dbad, 2026-12-11, 4215 x2 + 4213, Windows mutool)? | **Yes, whole on the bar** on both builds: 1 mark 110 characters, on the bar ~0.1 s after ctrl+s, no box, the tab dirty; 2 marks 116; the combination seen -- the page line 65 + STOPPED 108 + the 2-mark line 116 -- fits, ending at ~x 1450 of 1920. The "no eof" and "unread" lines and the worst and common combinations were not run: the box's leftover. Record: `~/.claude-scratch/pdfpane/vfy2/answers.md`, 5; the bar crops `vfy2/shots/`. |
 
 ## Standing platform facts
 
