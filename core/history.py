@@ -37,6 +37,11 @@ import copy
 import hashlib
 import json
 
+try:
+    from . import keys              # inside the package
+except ImportError:
+    import keys                     # the headless suite imports us bare
+
 # -- the snapshot form and its one equality (3.2) -------------------------
 
 def canon(x):
@@ -969,7 +974,8 @@ REDO_NOTE_CLAUSES = {
     "relink+restore": "put back into {X} with its later text on the next "
                       "save",
 }
-HINTS = {UNDO: "ctrl+y to redo", REDO: "ctrl+z to undo"}
+#: Formatted at the read with this platform's keys (keys.name).
+HINTS = {UNDO: "{redo} to redo", REDO: "{undo} to undo"}
 NOTE_CONTINUES = "(the note continues; hover or click it)"
 
 STEP_KINDS = ("add", "remove", "note")
@@ -1003,7 +1009,8 @@ def move_line(direction, step_kind, kind, effect, name, unsure=False,
             clause = REDO_NOTE_CLAUSES.get(effect, clause)
     line = "PdfPane: %s -- %s -- %s" % (
         head.format(K=kind_word(kind)), clause.format(X=name),
-        HINTS[direction])
+        HINTS[direction].format(redo=keys.name(keys.REDO),
+                                undo=keys.name(keys.UNDO)))
     return line + (" " + NOTE_CONTINUES if continues else "")
 
 
@@ -1142,18 +1149,18 @@ def start_line(pending):
 # Discard's (6).
 def discard_dialog(n):
     return ("Discard %d unsaved change(s)?\n\nThe document is not touched. "
-            "ctrl+z brings back what still fits it." % n)
+            "%s brings back what still fits it." % (n, keys.name(keys.UNDO)))
 
 
 def discard_line(n, name):
-    return ("PdfPane: discarded %d unsaved change(s) -- ctrl+z brings back "
-            "what still fits %s" % (n, name))
+    return ("PdfPane: discarded %d unsaved change(s) -- %s brings back "
+            "what still fits %s" % (n, keys.name(keys.UNDO), name))
 
 
 def discard_undo_line(back, of, name):
     if back == of:
-        return ("PdfPane: brought back %d unsaved change(s) -- ctrl+y to "
-                "discard them again" % back)
+        return ("PdfPane: brought back %d unsaved change(s) -- %s to "
+                "discard them again" % (back, keys.name(keys.REDO)))
     return ("PdfPane: brought back %d of %d -- the others no longer fit %s; "
             "the console lists them" % (back, of, name))
 
@@ -1164,7 +1171,7 @@ def discard_redo_line(n, name):
 
 # The hover heads (8.2): what an unsaved change says on hover.
 HOVER_HEADS = {
-    "add": "{K} -- not saved yet, ctrl+s to keep it",
+    "add": "{K} -- not saved yet, {save} to keep it",
     "remove": "{K} -- will be REMOVED on save",
     "note": "{K} -- edited note, not saved yet",
     "restore": "{K} -- its earlier text goes back on save",
@@ -1176,7 +1183,7 @@ HOVER_HEADS = {
 
 
 def hover_head(effect, kind):
-    return HOVER_HEADS[effect].format(K=kind)
+    return HOVER_HEADS[effect].format(K=kind, save=keys.name(keys.SAVE))
 
 
 # The save's line (4.6).

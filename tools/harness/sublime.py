@@ -150,7 +150,28 @@ def index_resources():
                      for name in sorted(names))
     _indexed[:] = found
 def version(): return "4213"            # the floor (MIN_BUILD)
-def platform(): return "linux"
+#: What platform() answers: "linux", unless on_platform says otherwise.
+_PLATFORM = ["linux"]
+def platform(): return _PLATFORM[0]
+
+
+import contextlib as _contextlib
+import sys as _platform_sys
+
+
+@_contextlib.contextmanager
+def on_platform(name):
+    """sys.platform and platform() together, as Sublime on `name` answers
+    them: win32 -> "windows", darwin -> "osx", linux -> "linux" (xplat-fix
+    part 1, section 0). Every platform read PdfPane makes reads one of the
+    two at call time; tests/platforms.py is the suite's twin."""
+    real, said = _platform_sys.platform, _PLATFORM[0]
+    _platform_sys.platform = name
+    _PLATFORM[0] = {"win32": "windows", "darwin": "osx"}.get(name, "linux")
+    try:
+        yield
+    finally:
+        _platform_sys.platform, _PLATFORM[0] = real, said
 _cache = []
 def cache_path():
     """Sublime's cache folder, one per probe run: made on first use and

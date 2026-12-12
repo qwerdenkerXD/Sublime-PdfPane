@@ -862,14 +862,16 @@ class TestNoteBreaks(unittest.TestCase):
         phrase anywhere in the command, so it passed with one of them
         stripped."""
         source = self.note_command()
-        captions = [line for line in source.splitlines()
-                    if "caption = " in line or "% annot.kind.lower()" in line
-                    or "Note" in line and ":" in line]
-        mentions = source.count("shift+enter")
-        self.assertGreaterEqual(
-            mentions, 2,
-            "both captions have to say it -- found %d mention(s) in:\n%s"
-            % (mentions, "\n".join(captions[:6])))
+        # The key is keys.name's (xplat-fix part 1, section A: one writer of
+        # a key's name), written into one fragment both captions carry.
+        self.assertIn("brk = '(%s for a line break):' % keys.name("
+                      "keys.LINE_BREAK)", source)
+        captions = [caption for caption in (
+            "'Note %s' % brk", "'Note on this %s %s' % (annot.kind.lower(), "
+            "brk)") if caption in source]
+        self.assertEqual(
+            len(captions), 2,
+            "both captions have to say it -- found %r" % (captions,))
 
     def test_the_escaping_experiment_is_gone(self):
         """It worked, and it was a notation invented for a widget that did
@@ -5599,6 +5601,8 @@ STATE = {
                 "RELINK_CAUSES": "constant"},
     # The find line's count wording (count design rev 2, section 2).
     "listing": {"_COUNT_FORMS": "constant", "_CAP_NOTES": "constant"},
+    # The keys a line names (core/keys.py): the one table, read only.
+    "keys": {"_NAMES": "constant"},
     "printing": {"READER_STATE": "constant", "_instance": "restart",
                  "_job": "restart", "_last_stamp": "restart",
                  "_running_folder": "restart"},

@@ -318,9 +318,10 @@ Inside a PdfPane tab:
 
 macOS uses `super+` in place of `ctrl+`, except back and forward, which are
 `ctrl+super+left` / `ctrl+super+right` there, and finding from the first
-page, which is `ctrl+super+g`, Sublime's Find All Under key on a Mac. The
+page, which is `ctrl+super+g`, Sublime's Find All Under key on a Mac, and
+`ctrl+h`, which is `super+alt+f` there. The
 panel's toggles are Sublime's own keys there, `super+alt+r` / `c` / `w`,
-and so are the prompt's (below). `cmd+g`, Sublime's Find Next on a Mac, is
+and so are the prompt's (below). `super+g`, Sublime's Find Next on a Mac, is
 Go to page in a PDF tab; `f3` and `shift+f3` walk the matches there too.
 Every binding is gated on being
 inside a PdfPane tab, or a Split View of one (the `setting.pdf_pane_view`

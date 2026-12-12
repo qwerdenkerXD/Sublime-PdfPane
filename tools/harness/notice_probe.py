@@ -779,6 +779,21 @@ check("T20'' (d) (c) on Windows: the status names the PDF; off Windows "
                  "console (ctrl+`)"] and "the R-TEXT text" in said.getvalue(),
       repr(posted))
 
+# K4 (xplat-fix part 1, section A), plumbing only: the console's key is
+# Sublime's own ctrl+` on every platform (its OSX keymap's ctrl+backquote).
+posted = []
+sublime.status_message = posted.append
+try:
+    with sublime.on_platform("darwin"), \
+            contextlib.redirect_stdout(io.StringIO()):
+        V.report_no_backend(os.path.join(TMP, "c-c.pdf"))
+        V.report_no_backend()
+finally:
+    sublime.status_message = real_status
+check("K4 (macOS) the console's key: ctrl+` (plumbing only)",
+      len(posted) == 2 and all(line.endswith("see the console (ctrl+`)")
+                               for line in posted), repr(posted))
+
 shutil.rmtree(TMP, ignore_errors=True)  # its files, as toolmap_probe's
 print("\n%d failing" % len(FAIL))
 for label in FAIL:

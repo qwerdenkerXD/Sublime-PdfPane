@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "core"))
 
 import history as H
+from platforms import on_platform
 from history import (GONE, UNDO, REDO, History, Facts, intent_t, read_t,
                      snap_t, linked, unlinked, unknown)
 
@@ -782,6 +783,41 @@ class H7Form(unittest.TestCase):
         self.assertEqual(H.differing_keys(a, b), [("Rect", True)])
         c = cap(5, "y")
         self.assertEqual(H.differing_keys(a, c), [("Contents", False)])
+
+class H9PlatformKeys(unittest.TestCase):
+    """K4 (xplat-fix part 1, section A): the history's lines name this
+    platform's keys (keys.name), on macOS super+, elsewhere as before."""
+
+    TEXTS = {
+        "linux": ("ctrl+y to redo", "ctrl+z to undo",
+                  "Discard 2 unsaved change(s)?\n\nThe document is not "
+                  "touched. ctrl+z brings back what still fits it.",
+                  "PdfPane: discarded 2 unsaved change(s) -- ctrl+z brings "
+                  "back what still fits a.pdf",
+                  "PdfPane: brought back 2 unsaved change(s) -- ctrl+y to "
+                  "discard them again",
+                  "Highlight -- not saved yet, ctrl+s to keep it"),
+        "darwin": ("super+y to redo", "super+z to undo",
+                   "Discard 2 unsaved change(s)?\n\nThe document is not "
+                   "touched. super+z brings back what still fits it.",
+                   "PdfPane: discarded 2 unsaved change(s) -- super+z brings "
+                   "back what still fits a.pdf",
+                   "PdfPane: brought back 2 unsaved change(s) -- super+y to "
+                   "discard them again",
+                   "Highlight -- not saved yet, super+s to keep it"),
+    }
+
+    def test_each_site_under_each_platform(self):
+        for platform, texts in self.TEXTS.items():
+            with on_platform(platform), self.subTest(platform=platform):
+                undo = H.move_line(UNDO, "add", "Highlight", "add", "a.pdf")
+                redo = H.move_line(REDO, "add", "Highlight", "add", "a.pdf")
+                self.assertTrue(undo.endswith(" -- " + texts[0]), undo)
+                self.assertTrue(redo.endswith(" -- " + texts[1]), redo)
+                self.assertEqual(H.discard_dialog(2), texts[2])
+                self.assertEqual(H.discard_line(2, "a.pdf"), texts[3])
+                self.assertEqual(H.discard_undo_line(2, 2, "a.pdf"), texts[4])
+                self.assertEqual(H.hover_head("add", "Highlight"), texts[5])
 
 
 if __name__ == "__main__":

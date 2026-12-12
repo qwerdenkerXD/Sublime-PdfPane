@@ -30,6 +30,7 @@ from . import clipboard
 from . import declined
 from . import findpdf
 from . import findui
+from . import keys
 from . import printing
 from . import renderer as R
 from . import viewer as V
@@ -372,7 +373,8 @@ def _viewer_lines(view, viewer, settings):
                   "  text and choose \"Open the source of this line\".",
                   "  It resolves to the nearest line of text, so blank",
                   "  paper, margins and figures do nothing.",
-                  "  (Example.sublime-mousemap has ctrl+right-click for",
+                  "  (Example.sublime-mousemap has %s for"
+                  % keys.name(keys.SOURCE_CLICK),
                   "  the same thing in one step.)"]
     elif viewer.index_state in ("building", "absent", "failed"):
         # It answers per page, on the pages with line boxes, which is what

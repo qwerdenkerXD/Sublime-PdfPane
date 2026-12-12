@@ -4838,6 +4838,26 @@ check("the prompt's modes are the window's one options state",
 P.PdfPaneFindToggleCommand(asked[-1][5]).run(None, flag="regex")
 check("and toggling back clears it",
       asked[-1][0] == "Find in PDF  (alt+r/c/w):", "%r" % (asked[-1][0],))
+# K4 (xplat-fix part 1, section A): the caption and the modes report name
+# this platform's keys -- on macOS super+alt+, as its keymap binds them.
+with sublime.on_platform("darwin"):
+    P.PdfPaneFindToggleCommand(asked[-1][5]).run(None, flag="regex")
+    mac_on = asked[-1][0]
+    P.PdfPaneFindToggleCommand(asked[-1][5]).run(None, flag="regex")
+    mac_off = asked[-1][0]
+    mac_report = F.options_report(window).splitlines()
+linux_report = F.options_report(window).splitlines()
+check("K4 (macOS) the caption names super+alt+r/c/w",
+      mac_on == "Find in PDF [regex]  (super+alt+r/c/w):"
+      and mac_off == "Find in PDF  (super+alt+r/c/w):", repr((mac_on, mac_off)))
+check("K4 (macOS) the modes report names super+alt+r, +c and +w",
+      "  read them. In the prompt they are super+alt+r, super+alt+c and "
+      "super+alt+w," in mac_report and "  before a key was pressed, and "
+      "super+alt+r could not clear it." in mac_report, repr(mac_report))
+check("K4 (Linux) the modes report names alt+r, alt+c and alt+w",
+      "  read them. In the prompt they are alt+r, alt+c and alt+w,"
+      in linux_report and "  before a key was pressed, and alt+r could not "
+      "clear it." in linux_report, repr(linux_report))
 widget = asked[-1][5]
 done = asked[-1][2]
 cancel = asked[-1][4]

@@ -2773,6 +2773,23 @@ def _():
           "PdfPane: c6 read back.pdf is being read back -- press ctrl+z "
           "again in a moment" in STATUS and not (unwritten(view) and not view.is_dirty()),
           repr((STATUS[-1:], unwritten(view), view.is_dirty())))
+    # K4 (xplat-fix part 1, section A): ctrl+y's own "again" (no row pinned
+    # it), and on macOS super+z / super+y, the keys OSX's keymap binds.
+    said = {}
+    for platform in ("linux", "darwin"):
+        with sublime.on_platform(platform):
+            for command in (P.PdfPaneUndoMarkCommand, P.PdfPaneRedoMarkCommand):
+                del STATUS[:]
+                command(other).run(None)
+                said[platform, command.__name__] = STATUS[-1:]
+    again = "PdfPane: c6 read back.pdf is being read back -- press %s again " \
+        "in a moment"
+    check("row 64 (e) K4: ctrl+y mid-read names ctrl+y; on macOS super+z and "
+          "super+y",
+          said["linux", "PdfPaneRedoMarkCommand"] == [again % "ctrl+y"]
+          and said["darwin", "PdfPaneUndoMarkCommand"] == [again % "super+z"]
+          and said["darwin", "PdfPaneRedoMarkCommand"] == [again % "super+y"],
+          repr(said))
     del STATUS[:]
     x, y = word_point(viewer, 0)
     P.PdfPaneRemoveHereCommand(other).run(None, {"x": x, "y": y - other.y})
@@ -5896,6 +5913,73 @@ def _():
                   and (after[0] != before[0]) == moved,
                   repr((ran, before, after, flash, seen, below)))
             run_for(200)
+
+
+@row(128)
+def _():
+    # K4 (xplat-fix part 1, section A): the bar lines that name a key name
+    # this platform's (keys.name) -- on macOS super+, as OSX's keymap binds
+    # them; elsewhere as before. Each line is driven through its own route
+    # under each platform: ctrl+s and ctrl+shift+s with a stale disk-changed
+    # setting (press again), a highlight, Remove of a saved note, a note
+    # added and a note written (and the note panel's caption, plumbing
+    # only: Sublime's own shift+enter on every platform). Revert: name()
+    # always the Windows form -> every darwin arm red.
+    expected = {
+        "darwin": {"save": "PdfPane: press super+s again",
+                   "save as": "PdfPane: press super+shift+s again",
+                   "highlight": "PdfPane: highlighted word -- super+s to keep "
+                                "it, or \"Discard unsaved marks\"",
+                   "remove": "PdfPane: text will be removed -- super+s to do "
+                             "it, super+z to keep it",
+                   "added": "PdfPane: note added -- super+s to keep it",
+                   "written": "PdfPane: note written -- super+s to keep it",
+                   "caption": "Note (shift+enter for a line break):"},
+        "linux": {"save": "PdfPane: press ctrl+s again",
+                  "save as": "PdfPane: press ctrl+shift+s again",
+                  "highlight": "PdfPane: highlighted word -- ctrl+s to keep "
+                               "it, or \"Discard unsaved marks\"",
+                  "remove": "PdfPane: text will be removed -- ctrl+s to do "
+                            "it, ctrl+z to keep it",
+                  "added": "PdfPane: note added -- ctrl+s to keep it",
+                  "written": "PdfPane: note written -- ctrl+s to keep it",
+                  "caption": "Note (shift+enter for a line break):"}}
+    for platform in ("darwin", "linux"):
+        fresh()
+        tag = "row 128 K4 (%s)" % platform
+        path = copy_of("k4 keys %s.pdf" % platform, SMALL)
+        saved_notes(path, ["alpha", "beta"])
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        got = {}
+        with sublime.on_platform(platform):
+            # A stale disk-changed setting, no marks: press the key again.
+            for arm, args in (("save", {}), ("save as", {"as": True})):
+                view.settings().set("pdf_pane_disk_changed", True)
+                del STATUS[:]
+                P.PdfPaneSaveAskCommand(view).run(None, **args)
+                got[arm] = STATUS[-1] if STATUS else None
+            viewer._highlight_done(0, ("word", ELSEWHERE), None)
+            got["highlight"] = view.get_status("pdfpane_sync")
+            viewer.remove_annotation(record_of(viewer, "alpha"))
+            got["remove"] = view.get_status("pdfpane_sync")
+            del PANELS.shown[:]
+            open_note(view, viewer)
+            got["caption"] = PANELS.shown[-1] if PANELS.shown else None
+            del STATUS[:]
+            PANELS.answer("gamma")
+            sublime.drain()
+            got["added"] = STATUS[-1] if STATUS else None
+            open_note(view, viewer, annot=record_of(viewer, "beta"))
+            del STATUS[:]
+            PANELS.answer("beta, edited")
+            sublime.drain()
+            got["written"] = STATUS[-1] if STATUS else None
+        for arm, text in expected[platform].items():
+            check("%s: %s%s" % (tag, arm, " (plumbing only)"
+                                if arm == "caption" else ""),
+                  got.get(arm) == text, repr(got.get(arm)))
+        run_for(300)
 
 
 # ------------------------------------------------------------------------ run

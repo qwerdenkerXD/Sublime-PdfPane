@@ -895,6 +895,11 @@ def listing(folder):
 
 
 # --- a failed marks write stops the job
+#: The two texts as this platform (linux) formats them: keys.name's ctrl+s.
+MARKS_FAILED = PR.MARKS_FAILED.format(save="ctrl+s")
+MARKS_WORDS = PR.MARKS_WORDS.format(save="ctrl+s")
+
+
 class NoWrite(FakeBackend):
     def apply_annotations(self, *a, **k):
         raise R.RendererError("the disk said no")
@@ -910,18 +915,36 @@ with quiet():
     job = PR._job
     wait_job(job)
 check("T19 a failed marks write, the browser already open: the status line, "
-      "nothing drawn", window.status[-1:] == [PR.MARKS_FAILED]
+      "nothing drawn", window.status[-1:] == [MARKS_FAILED]
       and len(BROWSER.opened) == 1
       and not [c for c in backend.calls if isinstance(c, tuple)],
       repr(window.status[-1:]))
 check("T19 ... the page says so and ends failed, never to print",
       job_state(job)["state"] == "failed"
-      and job_state(job)["reason"] == PR.MARKS_WORDS, repr(job_state(job)))
+      and job_state(job)["reason"] == MARKS_WORDS, repr(job_state(job)))
 check("T19 ... and the folder is a failed job's: the page, its state, the "
       "marker", listing(job.folder) == [
           "pdfpane-print.json", "print.html", "state.js"],
       repr(listing(job.folder)))
 check("T19 and the tab's marks are still pending", len(viewer.pending) == 1)
+
+# K4 (xplat-fix part 1, section A): on macOS the same lines name super+s.
+reset()
+backend = NoWrite()
+view, viewer = pdf_tab(window, backend=backend, pages=2)
+viewer.pending = [V.PendingMark("add", R.PageAnnotation(
+    0, "Highlight", [(10.0, 10.0, 50.0, 20.0)], ""))]
+with sublime.on_platform("darwin"), quiet():
+    html_print(view)
+    job = PR._job
+    wait_job(job)
+check("K4 (macOS) a failed marks write: the line and the page name super+s",
+      window.status[-1:] == [
+          "PdfPane: could not add your unsaved marks to the print -- save "
+          "(super+s) and print again"]
+      and job_state(job)["reason"] == "your unsaved marks could not be "
+      "added -- save (super+s) and print again",
+      repr((window.status[-1:], job_state(job))))
 
 
 # --- R2-1 t12: a marks write that timed out stops the job as any failure
@@ -942,8 +965,8 @@ with quiet():
     job = PR._job
     wait_job(job)
 check("R2-1 t12 a timed-out marks write: master's status line and page, the "
-      "marks still pending", window.status[-1:] == [PR.MARKS_FAILED]
-      and job_state(job)["reason"] == PR.MARKS_WORDS
+      "marks still pending", window.status[-1:] == [MARKS_FAILED]
+      and job_state(job)["reason"] == MARKS_WORDS
       and len(viewer.pending) == 1, repr((window.status[-1:],
                                           job_state(job))))
 

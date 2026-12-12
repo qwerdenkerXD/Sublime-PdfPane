@@ -16,9 +16,7 @@
 //
 // It is NOT shipped active, because Sublime binds ctrl+shift+button1 to
 // "add to selection and extend" and PdfPane does not take a gesture from
-// you inside someone else's file type. Inside a PdfPane tab you do not need
-// a mouse map either: ctrl+shift+j arms one click, and then a click on any
-// highlighted line opens its source.
+// you inside someone else's file type.
 //
 // NEEDS BUILD 4151 OR NEWER for the "context" below: mousemaps did not
 // support a context key before it ("API: Added support for the "context"

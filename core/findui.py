@@ -28,6 +28,7 @@ import traceback
 
 from . import host as sublime
 from . import decoys
+from . import keys
 from . import matches
 from . import pdftext
 from . import viewer as V
@@ -775,14 +776,17 @@ def options_report(window):
              "  In Sublime's find panel these are read from where its own",
              "  find lands on the page line holding the search: every",
              "  landing reads them, and opening the panel runs one find to",
-             "  read them. In the prompt they are alt+r, alt+c and alt+w,",
+             "  read them. In the prompt they are %s, %s and %s,"
+             % (keys.name(keys.REGEX), keys.name(keys.CASE),
+                keys.name(keys.WORD)),
              "  and the caption says which are on.",
              "",
              "  There used to be a fallback that read these out of the",
              "  window's and the widget's settings. It was removed: it",
              "  never answered, and then it answered WRONG -- something on",
              "  the window said regex, so the prompt opened claiming regex",
-             "  before a key was pressed, and alt+r could not clear it."]
+             "  before a key was pressed, and %s could not clear it."
+             % keys.name(keys.REGEX)]
     return "\n".join(lines)
 
 
@@ -2487,13 +2491,12 @@ class Prompt:
         # (_input_panel_over_find).
         self.opening = False
 
-    # Key, flag, and the word for it. One table, so the caption, the
-    # legend and the toggle command cannot drift apart.
-    # Key, flag, and the short word the label uses. Short because the
-    # label is one line and every character of it widens the prompt.
-    MODES = (("alt+r", "regex", "regex"),
-             ("alt+c", "case", "case"),
-             ("alt+w", "whole_word", "word"))
+    # Flag, and the short word the label uses. Short because the label is
+    # one line and every character of it widens the prompt. The keys are
+    # keys.name's (TOGGLES), so the label names this platform's.
+    MODES = (("regex", "regex"),
+             ("case", "case"),
+             ("whole_word", "word"))
 
     def caption(self):
         """The prompt's label. One line, and short.
@@ -2511,10 +2514,10 @@ class Prompt:
         answer that.
         """
         flags = options(self.window)
-        on = [word for _key, flag, word in self.MODES
-              if getattr(flags, flag)]
-        return "Find in PDF%s  (alt+r/c/w):" % (
-            (" [%s]" % ", ".join(on)) if on else "")
+        on = [word for flag, word in self.MODES if getattr(flags, flag)]
+        return "Find in PDF%s  (%s):" % (
+            (" [%s]" % ", ".join(on)) if on else "",
+            keys.name(keys.TOGGLES))
 
     def open(self, view, viewer, text=None, typing=False):
         """The prompt up on `text`, or the search there is. Selected, so that

@@ -62,6 +62,7 @@ from . import host as sublime
 from . import overlay
 from . import declined
 from . import history
+from . import keys
 from . import listing
 from . import pdftext
 from . import clipboard
@@ -3531,14 +3532,16 @@ def report_no_backend(path=None):
         # (c) on Windows (R-TEXT): the PDF is named, the console says the
         # places looked in and what to do.
         sublime.status_message(
-            "PdfPane: no PDF renderer for %s -- see the console (ctrl+`)"
-            % os.path.basename(path))
+            "PdfPane: no PDF renderer for %s -- see the console (%s)"
+            % (os.path.basename(path), keys.name(keys.CONSOLE)))
     elif short:
         sublime.status_message(
-            "PdfPane: no PDF renderer -- %s; see the console (ctrl+`)" % short)
+            "PdfPane: no PDF renderer -- %s; see the console (%s)"
+            % (short, keys.name(keys.CONSOLE)))
     else:
         sublime.status_message(
-            "PdfPane: no PDF renderer found -- see the console (ctrl+`)")
+            "PdfPane: no PDF renderer found -- see the console (%s)"
+            % keys.name(keys.CONSOLE))
     again = ("\n" + R.look_again()) if R.look_again_said(trouble) else ""
     print("PdfPane: no PDF renderer found.\n" + (error or "") +
           again + "\n\nTo stop PdfPane taking over .pdf tabs, run "
@@ -11149,8 +11152,9 @@ class Viewer:
                                  HIGHLIGHT_COLOUR)
         self.add_pending(annot)
         self._set_sync_status(
-            "PdfPane: highlighted %s -- ctrl+s to keep it, or "
-            "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it"))
+            "PdfPane: highlighted %s -- %s to keep it, or "
+            "\"Discard unsaved marks\"" % (text if len(text) < 30 else "it",
+                                          keys.name(keys.SAVE)))
         self._names_save(("s:" + annot.serial, "add"))
 
     def copy_unit_at(self, x, y, unit):
@@ -11729,8 +11733,9 @@ class Viewer:
                 return "replies"
         self._act("remove", [(mid, e.shown, history.GONE)])
         self._set_sync_status(
-            "PdfPane: %s will be removed -- ctrl+s to do it, ctrl+z to "
-            "keep it" % annot.kind.lower())
+            "PdfPane: %s will be removed -- %s to do it, %s to "
+            "keep it" % (annot.kind.lower(), keys.name(keys.SAVE),
+                         keys.name(keys.UNDO)))
         self.mark_line_gen = self.sync_status_gen
         self._names_save((mid, "remove"))
         return "queued"

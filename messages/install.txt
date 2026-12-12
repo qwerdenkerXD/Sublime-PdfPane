@@ -77,13 +77,13 @@ schemes; a strongly coloured paper (Solarized Dark) pulls dark colours
 toward its own. Invert is the plain inversion most readers do; auto is
 readable on a dark colour scheme and original on a light one.
 
-Searching uses Sublime's own find panel: ctrl+f in a PDF tab, then type,
-and Find, Find Prev, Find All and the regex, case and whole-word toggles
-work over the page, as do enter, shift+enter and f3. The matches are
-highlighted on the page, and links in the PDF are clickable. Search needs
-the MuPDF backend: Poppler ships no structured-text output, so on Poppler
-pages render normally and search says so rather than quietly finding
-nothing. The same is true of clickable links.
+Searching uses Sublime's own find panel: ctrl+f (super+f on a Mac) in a PDF
+tab, then type, and Find, Find Prev, Find All and the regex, case and
+whole-word toggles work over the page, as do enter, shift+enter and f3. The
+matches are highlighted on the page, and links in the PDF are clickable.
+Search needs the MuPDF backend: Poppler ships no structured-text output, so
+on Poppler pages render normally and search says so rather than quietly
+finding nothing. The same is true of clickable links.
 
 Each PDF tab wears a colour scheme made from yours, which PdfPane writes
 into Packages/User/PdfPane/: it hides what the find panel leaves on the

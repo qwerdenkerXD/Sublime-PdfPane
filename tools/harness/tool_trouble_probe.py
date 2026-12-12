@@ -1456,6 +1456,17 @@ def _():
                           "  usable here    True" in tab
                           and any("Inverse search is ready" in l
                                   for l in tab), repr(tab[-12:]))
+                    # K4 (xplat-fix part 1, section A): the gesture is
+                    # Example.sublime-mousemap's; on macOS it has none of
+                    # ctrl+right-click (keys.name's SOURCE_CLICK).
+                    with sublime.on_platform("darwin"):
+                        mac = S.synctex_lines(view)
+                    check("tt19 %s: K4 the gesture's line, ctrl+right-click; "
+                          "on macOS a right-click gesture" % label,
+                          "  (Example.sublime-mousemap has ctrl+right-click "
+                          "for" in tab and "  (Example.sublime-mousemap has "
+                          "a right-click gesture for" in mac,
+                          repr([l for l in tab + mac if "mousemap" in l]))
             finally:
                 V.find_tool = real_find_tool
                 MP.done_closing(viewer)

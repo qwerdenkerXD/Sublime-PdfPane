@@ -40,6 +40,7 @@ import sublime_plugin
 from . import host as sublime
 from . import declined
 from . import findui
+from . import keys
 from . import printout
 from . import renderer as R
 from . import viewer as V
@@ -88,14 +89,16 @@ RANGE_CAPTION = ("Print pages (Enter for all %d -- about %d MB on disk, more "
 NO_SPACE = "PdfPane: not enough space in %s to prepare %s (about %d MB)"
 KEPT_CHANGING = ("PdfPane: the PDF kept changing while it was copied -- "
                  "print again when the build is done")
+#: MARKS_FAILED and MARKS_WORDS are templates: {save} is this platform's
+#: key (keys.name), formatted where they are raised.
 MARKS_FAILED = ("PdfPane: could not add your unsaved marks to the print -- "
-                "save (ctrl+s) and print again")
+                "save ({save}) and print again")
 NOT_ALLOWED = ("PdfPane: this PDF does not allow printing -- \"PdfPane: "
                "Open in external viewer\" may")
 # What the page says for those, after "PdfPane could not prepare these
 # pages: " (printout.FAILED_TEXT).
 NOT_ALLOWED_WORDS = "this PDF does not allow printing"
-MARKS_WORDS = ("your unsaved marks could not be added -- save (ctrl+s) and "
+MARKS_WORDS = ("your unsaved marks could not be added -- save ({save}) and "
                "print again")
 # A Poppler tab's print with marks (R-TOOLSAVE, the review's print
 # finding): no save can write them either, so no "save and print again";
@@ -824,7 +827,9 @@ class Job:
                 print("PdfPane: the unsaved marks could not be written "
                       "into the print copy:")
                 traceback.print_exc()
-                raise _Refused(MARKS_FAILED, MARKS_WORDS)
+                save = keys.name(keys.SAVE)
+                raise _Refused(MARKS_FAILED.format(save=save),
+                               MARKS_WORDS.format(save=save))
             self.chain = getattr(done, "saved_to", None) or self.chain
             # What no longer fits the file was not added to the copy, and
             # the console says which (review F8 4; master said it too). Not

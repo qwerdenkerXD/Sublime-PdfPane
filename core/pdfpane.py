@@ -25,6 +25,7 @@ from . import renderer as R
 from . import pdftext
 from . import declined
 from . import history
+from . import keys
 from . import listing
 from . import savenet
 from . import printing
@@ -2008,8 +2009,8 @@ class PdfPaneSaveAskCommand(sublime_plugin.TextCommand):
                 V.set_save_status(view, reason, os.path.basename(path))
                 return
             sublime.status_message(
-                "PdfPane: press %s again" % ("ctrl+shift+s" if save_as
-                                             else "ctrl+s"))
+                "PdfPane: press %s again" % keys.name(
+                    keys.SAVE_AS if save_as else keys.SAVE))
             return
         marks = V.unwritten(view)
         # A tab dirty with nothing to write gets the same Reload ask (B10):
@@ -7658,7 +7659,8 @@ class PdfPaneUndoMarkCommand(PdfPaneBase):
     def run(self, edit):
         if V.reading_back(self.tab()):
             # None mid-save, mid-read; the key is the one to press again.
-            return V.say_reading_back(self.tab(), again="press ctrl+z again")
+            return V.say_reading_back(
+                self.tab(), again="press %s again" % keys.name(keys.UNDO))
         self.move(history.UNDO)
 
     def move(self, direction):
@@ -7691,7 +7693,8 @@ class PdfPaneRedoMarkCommand(PdfPaneUndoMarkCommand):
     def run(self, edit):
         if V.reading_back(self.tab()):
             # None mid-save, mid-read; the key is the one to press again.
-            return V.say_reading_back(self.tab(), again="press ctrl+y again")
+            return V.say_reading_back(
+                self.tab(), again="press %s again" % keys.name(keys.REDO))
         self.move(history.REDO)
 
 
@@ -7869,9 +7872,9 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         # moment it was edited; and escaping the breaks as \n, which is a
         # notation the reader has to be taught and would have made a literal
         # backslash-n impossible to type.
-        caption = ("Note (shift+enter for a line break):" if annot is None
-                   else "Note on this %s (shift+enter for a line break):"
-                        % annot.kind.lower())
+        brk = "(%s for a line break):" % keys.name(keys.LINE_BREAK)
+        caption = ("Note %s" % brk if annot is None
+                   else "Note on this %s %s" % (annot.kind.lower(), brk))
 
         handle = getattr(self.view, "buffer", None)
         buffer = handle() if handle is not None else None
@@ -7949,7 +7952,8 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
             if annot is None:
                 now.note_at(page, x_pt, y_pt, text)
                 return sublime.status_message(
-                    "PdfPane: note added -- ctrl+s to keep it")
+                    "PdfPane: note added -- %s to keep it"
+                    % keys.name(keys.SAVE))
             # The mark, by its identity now (M10): its serial while pending,
             # else the record it was booked as when written; its number in
             # the file. Not found -- removed, undone, orphaned, hidden, or
@@ -8036,8 +8040,9 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                     "PdfPane: the note is back to what is saved -- nothing "
                     "left to write")
             sublime.status_message(
-                "PdfPane: note %s -- ctrl+s to keep it"
-                % ("cleared" if not text else "written"))
+                "PdfPane: note %s -- %s to keep it"
+                % ("cleared" if not text else "written",
+                   keys.name(keys.SAVE)))
 
         def ask(window, initial):
             # keep_text: should PdfPane reload while it is open, what he
