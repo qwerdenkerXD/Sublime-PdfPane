@@ -88,7 +88,11 @@ finding nothing. The same is true of clickable links.
 
 Each PDF tab wears a colour scheme made from yours, which PdfPane writes
 into Packages/User/PdfPane/: it hides what the find panel leaves on the
-page. PdfPane never deletes those files.
+page. When PdfPane is removed while it runs -- by Package Control, or by
+deleting the package Package Control installed -- PdfPane deletes them.
+Disabled first, installed with git or by hand, running from a folder or
+link of yours in Packages, or removed while Sublime is closed, they stay:
+delete that folder yourself.
 
 If you write LaTeX, build with -synctex=1 and the two directions work:
 a right-click on a line of the .tex offers "Show this line in main.pdf",

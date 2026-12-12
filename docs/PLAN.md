@@ -106,6 +106,87 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Removing PdfPane: clean tabs closed, unsaved marks kept in a note, the generated files deleted  *(built 2026-12-12, branch `remove-cleanup`)*
+
+The design is rev 4.2, `~/.claude-scratch/pdfpane/remove-cleanup/design.md` (attacked twice, spec-checked,
+calibrated twice with the real Package Control 4.2.8: `cal/answers.md`, `cal2/answers.md`; its §10 settles every
+finding). His decisions it rests on (2026-12-12): the generated scheme files are deleted at a removal; a dirty tab
+keeps **"A note in the tab (Recommended)"** -- its text and one status line, no box; the removal logic exists only
+for a Package Control install ("if it works, our code doesn't need to work without package control"); no install
+handler; "WSL is Windows only, everything else cross-platform".
+
+**Telling a removal apart** (`boot.py`, §3). Two facts taken at import: `MANAGED_AT_LOAD` (ROOT carries
+`package-metadata.json`, a folder's file or the zip's member; any exception reads unmanaged, so boot always imports)
+and `REMOVE_AT_LOAD` (a remove event already set is stale). At the unload `_removal(vouched)` answers the route:
+`"event"` (Package Control's fresh remove event) or `"nowhere"` (`package_nowhere()`: no folder in Packages and no
+zip in Installed Packages -- a hand delete, or an unload after the event cleared), never for a vouched reload, an
+unmanaged install (Package Control is not even imported then), or with `pre_upgrade` set. `pc_event` is the one
+Package Control touchpoint: the import in a try, any failure "not a removal".
+
+**The unload at a removal** (§3's order): `host.removed` = the route on the generation's host; each live Viewer's
+mirror written; the plan per buffer while core is live (clean / kept / stuck, each one's words composed now); no
+hand-over, a waiting one dropped; today's detach; core's unloads; then `_removal_pass`, each step on its own:
+1. the print sweep, `sweep_now(keep_latest=False, take=False)` (no new instance lock);
+2. clean buffers closed, the views without `pdf_pane_path` first, then the keyed ones (a keyed view first hands the
+   tab to its clone and says a late line: attack 2's data-1), each close judged by `close()`'s return (RC-1: a
+   window's last view still reads valid), every view left re-checked clean before each close (one that now reads
+   dirty keeps the rest, with a kept tab's words); `close()` refusing leaves the buffer detached as today; then Find
+   All's results tabs;
+3. a Report a bug tab still scratch made normal;
+4. kept (dirty) buffers: caption `"<pdf> (PdfPane removed)"`, the mark `pdf_pane_removed`, the context menu off,
+   the note as the buffer text through a keyed view (read-only lifted around `pdf_pane_replace`), and one bar line;
+   N is the mirror, summed over the buffer's keyed views; "changes" for a dirty tab with nothing to write (D7); an
+   orphan clone with neither key nor mirror gets "They cannot come back. Close this tab without saving."; no core:
+   caption, mark and line, no note;
+5. stuck buffers (C15, the coordinator's call, his to overrule): the record naming the PDF, `retarget("")`, then the
+   caption (K-CAP), `SAVE_OPEN` kept; `say_stuck`'s cause plus "and PdfPane has since been removed" on every view and
+   printed in full. This departs from S-3/S-4/S-6 for a removal only; his §18 decision stands for reloads;
+6. PdfPane's seven panels destroyed in every window;
+7. every PdfPane status key erased (the twelve W13 proves core sets), but the lines of 4 and 5;
+8. scheme keys naming a generated file erased on every view, transient view and output panel (with the `"auto"`
+   PdfPane put beside two of them), then the files deleted by name only, `Pages <6|8 hex> <6|8 hex>.hidden-color-scheme`,
+   the folder only if empty;
+9. Package Control's route only: PdfPane's four cache files and their `.tmp`s deleted, the folder only if empty; on
+   the hand route they are kept and `save_places` runs (Package Control reinstalls at the next start);
+10. one console summary naming every closed tab's kept Save As copy and every kept or stuck tab; on the hand route
+    one status line, "PdfPane removed -- see the console".
+
+**Core's half.** `host.removed` words the late lines ("PdfPane was removed meanwhile -- nothing changed", and the
+note panel's "... your note text is in the console"); `save_places` writes nothing on the event route (it is the one
+writer, called by `shutdown` and by each Viewer's close, which comes first -- so the skip sits in `save_places`, not
+only in `shutdown` as §2.3 words it); five listener hooks return at once while it is set: `on_activated`,
+`on_activated_async`, `on_deactivated`, `on_deactivated_async`, `on_close_buffer` (keyed to `removed`, never to
+`retired`, so a start that raised keeps its activations). An `on_activated_async` entered before the unload (Package
+Control's panel closing re-activates the tab, cal2 A) runs on after it, harmless by G-7. The reinstall's K6: a kept
+tab he saved as a file of his loses every `pdf_pane_*` key, with one line ("thesis.pdf's 3 marks were in a tab saved
+as notes.txt while PdfPane was removed -- they are not in notes.txt"); a kept tab given back loses its mark.
+
+**Readings within the design** (each named here so he can overrule it): the seventh panel, findui's
+`pdfpane_regex`, is destroyed too (§1's I9 lists six); a tab's `color_scheme: "auto"` goes with the two generated
+files it came with, so a kept tab shows his scheme, not Sublime's default pair; a kept or stuck tab's note is written
+only while it is nameless, and its context menu goes with the stuck tab's too; a stuck tab with no core gets the
+marks line when its mirror holds marks, else the plain one.
+
+**Rows** (`tools/harness/boot_probe.py`, the 48 `rm-*` rows on both unload orders, each with its named revert red;
+the harness parts of §5a first: `pdf_pane_replace` writes its text unless read-only, close() dispatches its events in
+the measured order, windows with their own ids and panels, a zip install served to the real loader's
+`PackagePathFinder`, a stub `package_control`). 5a.1 and 5a.3 are on for the removal rows only: the older rows' save
+model reads the buffer as seven page lines, and dispatch their own close events. `host-failed-start` gains "an
+activation after the failed start runs as today". `test_wiring.TestTheRemoval` pins boot's copies to core's names.
+
+**Declared** (class 3 or unreachable, one line each, from the design): a closed project's workspace holding a PdfPane
+tab, a crash within ~35 s, Select Color Scheme open during the removal, and a synced `Packages/User` on another
+machine: "Unable to find" boxes (§2.2); on the hand route his clean PDF tabs are still closed, their pages
+remembered (§2.3); a print job cancelled in the unload and still running keeps its folder (§2.4); a PdfPane input
+panel left up answers "removed meanwhile -- nothing changed" (§2.5); a save in flight at a Package Control removal
+is unreachable (cal S) -- **void if save-async ever lands on master**; a tab stuck before the removal is reached only
+by another package's Python-side reload inside a PdfPane modal (§2.1(c2)); a managed folder deleted file by file may
+read as present (ds-2(c)); his folder or link over the Package Control zip reads unmanaged and gets today's detach
+(ds-2(d)); a channel rename of PdfPane would run the pass (detect-4); removed while Sublime is closed or while
+PdfPane is disabled: unfixable, nothing of ours runs (§2.7, the README says so). macOS and Linux on a real Sublime are
+unmeasured (T3, VERIFY §33); RC-6/C2 (Package Control's syntax reset on a view with ~5,000 phantoms crashed Sublime)
+is an open thread outside this design.
+
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 
 **What and why.** PdfPane goes to Package Control for Windows, macOS and Linux; off Windows several texts were

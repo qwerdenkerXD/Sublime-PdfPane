@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**120 boxes are open. The 40 marked [dev rig] are the dev rig's, not yours.** The
+**130 boxes are open. The 47 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 80 boxes** — 31 for your eye (or feel),
-11 for your hands or your own setup, 8 decisions, 12 on another platform
+*Answered* like any tick. **Yours: 83 boxes** — 32 for your eye (or feel),
+11 for your hands or your own setup, 9 decisions, 13 on another platform
 (marked *(macOS)* or *(Linux)*) and 18 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -1105,6 +1105,50 @@ Windows rows are the dev rig's.
       <D>'s mutool (the Windows mutool could not be started; slower saves of large PDFs)"; restart the rig's Sublime:
       no box (noted). The exact WinError text, in the rig's UI language, is recorded as the fixture's reference.
       Cleanup: `icacls <copy> /remove:d "%USERNAME%"`, then delete the copy.
+
+## 33. Removing PdfPane — new, 2026-12-12
+
+PLAN, *Removing PdfPane*. The headless half is boot_probe's 48 `rm-*` rows. Every rig arm installs PdfPane from a
+`file:///` repository holding a `git archive` of the commit, through the REAL Package Control 4.2.8 (vendored in
+`~/.claude-scratch/pdfpane/remove-cleanup/vendor/`), with the design's rules for every arm (§9.3): the managed gate
+(`MANAGED_AT_LOAD` True, `REMOVE_AT_LOAD` False before acting), the two-way member check at each install, the
+calibrated palette queries, and every PdfPane tab's phantom count before each Package Control command. The named
+load: `pgfmanual.pdf` at page 400 with its Split View clone in a second group (the keyed view first in window order),
+`verify.pdf` at page 37, `outline.pdf`, `marks.pdf` with 2 marks not yet saved, one `.tex` view.
+
+- [ ] [dev rig] **Remove (RC-3), on 4215 and 4213.** **Working:** the clean tabs and the clone close, no view carries
+      `pdf_pane_path` after the unload, no "meanwhile" line; `marks.pdf` stays nameless, read-only and dirty, its text
+      the note with N = 2, one bar line; every `Pages *.hidden-color-scheme` gone and no view names one, no box, no
+      "Unable to find" or "Error loading colour scheme" in the console; `Cache/PdfPane` gone after Package Control's
+      delete; no `pdfpane-print-*`, no instance lock; the console summary printed and no status line of ours; no
+      view's `context_menu` or scheme key on a closed or kept view, no `findpdf` thread; `_detach_all` plus
+      `_removal_pass` together under 2 s from the remove event (Package Control's syntax reset reported apart).
+- [ ] [dev rig] **Disable and Enable.** **Working:** nothing closed, no scheme file deleted, every tab given back on
+      Enable, and `places.json`'s entries equal each tab's place before the command.
+- [ ] [dev rig] **Upgrade place** (1.0.1 through Upgrade Package; the query calibrated in the first run, `run_` naming
+      `upgrade_package`). The clone parked past page 10,000, a second tab hidden at page 250. **Working:** each view
+      back at its own place, the hidden tab draws its pages when shown, nothing closed, the managed gate holds.
+- [ ] [dev rig] **RC-9: reinstall in the same session** through Install Package. **Working:** the kept tab's marks and
+      page lines back, and `places.json` equal to the places before the removal for the kept tabs. If not, he is
+      asked (the note is his decision; no silent fallback).
+- [ ] [dev rig] **RC-9b: remove with the dirty tab, restart with hot exit "always", then Install Package.**
+      **Working:** the mark and the page lines back. If not, he is asked.
+- [ ] [dev rig] **Upgrade** (1.0.1): detach and give-back only, nothing closed.
+- [ ] [dev rig] **Hand delete**: `verify.pdf` at page 37, `install_missing: true`; delete the installed zip, then
+      restart. **Working:** the clean tabs closed, every scheme file deleted, exactly one status line ("PdfPane
+      removed -- see the console"), the cache files still there, `host.removed == "nowhere"`; after the restart
+      Package Control reinstalls from the local repository and `verify.pdf` opens at page 37 (a control: master keeps
+      the cache too).
+- [ ] **Your eye on the Remove arm's frames** (RC-7, one build). **Looks like:** the clean PDF tabs and the clone
+      vanish within about a second of Package Control's "Removing package" line; `marks.pdf (PdfPane removed)` stays,
+      showing the note legibly, with its one bar line; no box comes; the remaining views wear your scheme's colours.
+      **Tell me** what you saw.
+- [ ] **(macOS) One removal by your eye** (T3): Package Control: Remove Package with one clean PDF tab and one with an
+      unsaved mark. **Looks like:** the clean tab closes, the other stays as *"(PdfPane removed)"* showing its note,
+      and `Packages/User/PdfPane/` is gone. It also gates the README's hand-delete paragraph, which ships for Windows
+      only until then.
+- [ ] **Your call: a Linux Sublime under WSLg** (its own config folder) for the Linux half of these checks
+      (T3), or leave Linux unmeasured.
 
 ## 7. Before release (M5), and only then
 

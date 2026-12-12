@@ -1127,7 +1127,7 @@ while one runs *File ▸ Cancel Printing* does too. The pages are written to
 your temp folder (`~/Downloads` on Linux when it exists, as Sublime does).
 No timer: the next print removes every earlier one's pages but the last
 finished print's, closing Sublime does the same, and the next start removes
-them all — so at most one finished print's pages stay on disk until the next
+them all, as a removal of PdfPane does — so at most one finished print's pages stay on disk until the next
 start, the decrypted pages of a protected PDF included. A browser tab or
 dialog still open on an older print loses its pages when a newer one starts.
 Two Sublimes sharing the temp folder never remove each other's prints while
@@ -1452,13 +1452,18 @@ hidden line — the match highlight, the selection, the caret, the text — in
 your background. The files are in `Packages/User/PdfPane/`, one per pair of
 background and foreground colours and named by them: `Pages 303841
 d8dee9.hidden-color-scheme` is Mariana's. *UI: Select Color Scheme* does not
-list them. PdfPane never deletes one. If you delete them yourself while
-Sublime is closed, the next start shows three *"Error loading colour scheme
-… Unable to find …"* boxes, and then PdfPane writes the folder again and
-your tabs end in their scheme. Deleted while Sublime runs,
-they are not written again until the next start: until then opening a PDF
-brings three such boxes and every later switch to a PDF tab one more, and the
-pages sit on a white background.
+list them. When PdfPane is removed while it runs (by Package Control, or by
+deleting the package Package Control installed), PdfPane deletes them, after
+taking them off every open tab. Disabled first, installed with git or by hand,
+running from a folder or link of yours in `Packages`, or removed while Sublime
+is closed, they stay: delete the folder yourself. A PDF tab that a session or a
+project still remembers then shows *"Error loading colour scheme … Unable to
+find …"* boxes once when it comes back. If you delete them while PdfPane is
+installed and Sublime is closed, the next start shows three such boxes, and
+then PdfPane writes the folder again. Deleted while Sublime runs, they are not
+written again until the next start: until then opening a PDF brings three such
+boxes and every later switch to a PDF tab one more, and the pages sit on a
+white background.
 
 ## Developing
 
@@ -1480,6 +1485,44 @@ Through Package Control: **Package Control: Install Package**, then
 
 Manually: clone into your Packages directory
 (*Preferences > Browse Packages…*) as `PdfPane`.
+
+## Removing PdfPane
+
+Remove it with **Package Control: Remove Package** while PdfPane is enabled.
+PdfPane then:
+
+- closes its PDF tabs;
+- deletes the colour-scheme files it wrote in `Packages/User/PdfPane/`, and its
+  records in Sublime's cache folder (`PdfPane/`: your remembered pages and
+  choices).
+
+Package Control deletes the package.
+
+A tab with marks you have not saved stays open, showing what it holds: install
+PdfPane again and they come back, or close the tab to discard them. A PDF tab
+in a project that was not open when you removed PdfPane comes back as plain
+text named at its PDF: close it without saving.
+
+Your own settings stay, so a reinstall finds them:
+`Packages/User/PdfPane.sublime-settings`, `Packages/User/PdfPane
+Pages.sublime-settings`, and any PdfPane keys you copied into your key
+bindings. Delete them yourself for a complete removal. Annotated copies
+PdfPane kept in your TEMP folder (`pdfpane-saveas-….pdf`) are yours, and stay.
+
+On Windows, if you delete `PdfPane.sublime-package` from `Installed Packages`
+while Sublime runs, PdfPane notices. It closes its tabs and deletes its
+colour-scheme files as above, but keeps its records (your remembered pages and
+choices). Package Control installs PdfPane again when Sublime next starts,
+unless you also take it out of `installed_packages` in `Package
+Control.sublime-settings`.
+
+Disabled first, installed with git or by hand, or running from a folder or
+link of yours in `Packages`: PdfPane does not run its removal, so none of the
+above happens. Its tabs stay as *"(PdfPane is off)"*, which a reinstall gives
+back with their marks. Delete `Packages/User/PdfPane/` and the cache folder's
+`PdfPane/` yourself. Removed while Sublime is closed: the same, and a PDF tab
+your session remembers comes back as plain text named at its PDF — close it
+without saving.
 
 ## License
 
