@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**139 boxes are open. The 66 marked [dev rig] are the dev rig's, not yours.** The
+**136 boxes are open. The 63 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -230,18 +230,10 @@ where only your own setup can.
 ### 8f. A second window
 
 The box that opened this section is answered (box 25, landed 2026-10-15), and the dev rig ran its lines again on
-HEAD, recorded (0b1bf5e, 2026-12-11, vhF): see *Answered*. Left: the drag between windows, and your eye on the clips.
+HEAD, recorded (0b1bf5e, 2026-12-11, vhF): see *Answered*; the drag between windows too (47c7a68, 2026-12-12, vhG). Left: your eye on the clips.
 "Redraw" below means the pages visibly repaint; it shows only with the page appearance "scheme", "readable" or
 "invert".
 
-- [ ] [dev rig] **A PDF tab dragged to another window, and out into a new one** (the
-      rig needs a drag between windows first, with RQ-W's second-window allowance).
-      *Do:* a window whose project names a colour scheme, and a second window without
-      one; drag the PDF tab from the second window into the first, then drag it out of
-      its window onto the desktop. **Working:** each time the tab arrives in its old
-      window's colours and changes to its new window's (the project's, then
-      Preferences') a moment later, without a click; nothing has measured how long that
-      moment is (M8), so record it. **Log:** none expected; copy any `PdfPane:` line.
 - [ ] **Your eye, on 8f's clips** (the dev rig ran the lines on 0b1bf5e, 2026-12-11, vhF; the clips are in
       `PdfPane-DevRig/runs/`: f2 `20261211-221824-f2/clip-221937.400-221942.500.mp4`, (b) `20261211-222559-f3i/
       clip-222727.500-222729.600.mp4`, (c)(ii) `20261211-222940-f3ii/clip-223145.100-223146.000.mp4`, the new scheme
@@ -271,23 +263,14 @@ HEAD, recorded (0b1bf5e, 2026-12-11, vhF): see *Answered*. Left: the drag betwee
 
 Clones of one PDF, made with File ▸ Split View (4213's name; build 4200
 called it New View into File). The restart and the clone boxes of one window
-were answered on the dev rig on 2026-12-11 (*Answered*); what is left needs
-a second window.
+were answered on the dev rig on 2026-12-11, and a clone in a second window on
+2026-12-12 (*Answered*). Left: your decision below.
 
 - [ ] **Clones in two windows: does it matter to you?** (a decision; PLAN, *"Only the
       owner reads landings"*, records it as unconfirmed). Clones in two windows, each
       with its own find panel and query: the window that searched last owns the hidden
       line; in the other, F3, enter or a keystroke in its field takes it back, and only
       its buttons do nothing until then. Tell me whether that ever matters to you.
-- [ ] [dev rig] **A clone in a second window: find and Back** (with RQ-W's
-      second-window allowance). Move a clone to a second window and scroll it far
-      from the tab.
-      There, search with ctrl+f, press enter and F3, then follow a link and
-      press alt+left. **Working:** each step moves the view in the second
-      window, its status bar names its own page, the tab stays where it was,
-      and Back returns to the page the link left. **Log:** no traceback.
-      Not run on 2026-12-11 (batch vhB): it needs a click into a second
-      window, which the rig's click guard does not allow.
 
 ## 9. Printing — new, 2026-10-15
 
@@ -420,7 +403,10 @@ of it is your eye, the box below.
       nothing was written there*, the tab still on the PDF, modified.
 - [ ] [dev rig] **A dragged tab** (R28). Drag a PDF tab with a Split View clone to
       another group, then save from each view. **Looks like:** no box but
-      Sublime's own, and the mark written once.
+      Sublime's own, and the mark written once. *FAILS on 47c7a68 (dev rig 2026-12-12,
+      3/3, `~/.claude-scratch/pdfpane/vhG/answers.md`):* the clone adopts the document
+      during the move and the mark is written ZERO times -- class 1, being fixed (PLAN:
+      the R45 note, 2026-12-12); re-run on the fix.
 - [ ] [dev rig] **W1 at 200 MB, recorded on HEAD.** The frames the old box named
       (`~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, RECHECK 8ac7926 (d),
       2026-10-25) are of a save that no longer looks like that: a 200 MB W1 save is
@@ -433,7 +419,9 @@ of it is your eye, the box below.
 - [ ] [dev rig] **R45** (with R28's dragged tab; needs a drag between windows and
       RQ-W's second-window allowance): drag a keyed tab that has a clone to another
       window -- does PdfPane's `on_pre_close` fire, and does the tab live on? (15f's
-      rig half is answered, *Answered*.)
+      rig half is answered, *Answered*.) *Measured 2026-12-12 (vhG, 3/3):* no
+      on_pre_close fires and the tab lives on, but it loses its Viewer to the clone as in
+      R28 (class 1, being fixed); re-run on the fix.
 - [ ] **ST-1's clone, by your eye** (Batch 5's rig arms answered, *Answered*):
       in ST2 the Save As pointer "... from an earlier Save As is still kept in
       %TEMP%\..." is on the TAB's bar only, not on its Split View clone's (the
@@ -653,17 +641,8 @@ View*). A press on a link belongs to the one view on screen whose own
 geometry holds it: each group's selected sheets and its active view. The
 headless half is `native_probe.py` rows 85-91.
 
-- [ ] [dev rig] **The links-fix rig question left** (a question, no pass or
-      fail; LF-1, RQ-ORDER, RQ-CM, RQ-IMG, RQ-MM and RQ-T are answered,
-      `docs/PLAN.md`).
-      RQ-W (s9): P' in a second window, the first focused: does the first
-      click reach the phantom, which window's front view runs the command,
-      and does any of window 1's selected sheets hold window 2's point? (The
-      rig's click guard allows only its main window today.)
-      *Note, 2026-12-11:* still open after the dev rig's VERIFY triage
-      Batches 4 and 5 on 0cc60fc, which skipped it: a click into the rig's
-      second window needs a rig change first
-      (`~/.claude-scratch/pdfpane/vfy45/answers.md`).
+No box left: RQ-W was the last, answered on the dev rig 2026-12-12 (*Answered*).
+
 
 ## 16. A PDF of another WSL distribution — new, 2026-11-23
 
@@ -1359,6 +1338,9 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] The restart spot (§32), design R2/R5/R6/R7: box 502 with the build on every exit route, a narrower window, the clone's pair at rest, the write invisible (8f2744e, 2026-12-11, 4215, 4213 on (a), (c), (g))? | **Yes, except R2 (f)'s x**: tab 11766 -> 11766 and clone 21892 -> 21892 by ✕, File ▸ Exit, twice untouched, wheeled mid-page, hot exit off, a project's reopen (master: 11766 -> 11298); a clone hidden at the restart and zoomed past fit comes back at the wrong x, declared X-HIDDEN-CLONE-X; the narrower window within X-WIDTH-SKEW; the pair agrees 60/60; no change on screen at 30 recorded writes. PLAN, *The restart spot*. Record: `~/.claude-scratch/pdfpane/vhE/answers.md`. |
 | [dev rig] §8e, two PDF tabs with the find panel open: the toggle from the other tab, side by side, show_panel at a tab switch, a tab closed in front (0b1bf5e, 2026-12-11, 4215 ×3 + 4213; the close 4215 ×2 recorded)? | **Yes, each.** The Case toggle pressed with the keyboard in the other tab only updates Sublime's counter (no `research`, the focus and the query stay, space scrolls); from the field it searches that tab anew; back in the first, F3 finds there; no `…` left. Side by side: every click BESIDE the paper leaves the focus in the tab clicked (32/32, two groups and two selected sheets); a click ON the paper focuses nothing, PLAN's 2.0 item (his "Defer to 2.0", 2026-12-07). The switch's re-show reaches both hooks: `on_window_command saw show_panel` and `on_post_window_command saw show_panel`. ctrl+w on the tab in front (focus in the tab or the field): the panel ends once on the next tab, the focus in it, no flicker of the field. Record: `~/.claude-scratch/pdfpane/vhF/answers.md`. |
 | [dev rig] §8f, the scheme picker on HEAD: over a project window, Esc after a rest, Enter in both layouts, the first rest on a scheme never used, Esc with an "auto" reader (0b1bf5e, 2026-12-11, 4215 ×2 each, recorded)? | **Yes, each, by the reads and frames.** The PDF tab keeps the project's pair throughout (no restyle, no file, no `PdfPane:` line); unfocused, its surroundings tint per hovered entry, never the entry's colour -- Sublime's (PdfPane off the same on a pinned text view). Esc after a rest: colours +314-324 ms, paper +1.10-1.13 s later, one repaint; back in 108-118 ms; the second window follows 1.28 s later; a quick Esc leaves Sublime on the entry (its preview comes 280-325 ms after the Esc). Enter: (a) no change; (b) Mariana's colours around Breakers' paper 1.18-1.21 s, then Monokai in one repaint, never the dark paper; (c) (i) 1.15 s then Breakers, no repaint, (ii) a 50-66 ms blink, no repaint. A never-used scheme: its paper 0.22-0.25 s later than a known one's (1.27-1.32 s vs 1.05-1.07 s). The "auto" reader: colours back in 69-80 ms, Breakers' paper 1.24-1.25 s, one repaint. Every repaint passes through a blank page of the new paper for 84-163 ms (the eye box). Record: `~/.claude-scratch/pdfpane/vhF/answers.md`. |
+| [dev rig] §8f, a PDF tab dragged to another window and out into a new one (47c7a68, 2026-12-12, 4215 ×2 + 4213, recorded)? | **Yes.** Torn out of a project window (Monokai) into a new one: its old colours for 311-321 ms on the first tear-off, 73-130 ms later (M8), then the new window's; dropped into the project window's tab bar it wears Monokai from its first frame (the box expected the old colours first: better). No `PdfPane:` line; the Viewer survives every move. Each colour change then showed a blank page of the new paper for 132-322 ms (before 59e5c66's one-step swap). The two windows by the rig's simple way: one F11 window behind, the second by Sublime's own tear-off. Record: `~/.claude-scratch/pdfpane/vhG/answers.md`. |
+| [dev rig] §8i, a clone in a second window: find and Back (47c7a68, 2026-12-12, 4215 ×2 + 4213)? | **Yes, identical each run.** The tab on p. 3, its clone torn off to a new window at p. 40: typing "without" → p. 4 (1 of 3), Enter p. 5, F3 p. 9, F3 p. 4; a link on p. 15 → p. 7, alt+left back to p. 15 at the exact y; the clone's bar names its own page at each step; the tab stays on p. 3; no traceback. Record: `~/.claude-scratch/pdfpane/vhG/answers.md`. |
+| [dev rig] §15, RQ-W: P' in a second window, the first focused -- does the first click reach the phantom, which window's front view runs the command, does a window-1 sheet hold window 2's point (47c7a68, 2026-12-12, 4215 ×2 + 4213, 12 clicks)? | **The first click follows the link; the command runs in the CLICKED view (window 2); a window-1 sheet can hold the point by geometry but is never asked.** PLAN, *Links in side by side and Split View*. Record: `~/.claude-scratch/pdfpane/rqw/answers.md`. |
 | [dev rig] Deleted with Sublime closed (§8j): `Packages/User/PdfPane/` deleted, then Sublime started with a PDF tab restored; does *"Unable to find"* appear first, does the tab come back in its scheme, is the folder written again (0cc60fc, 2026-12-11, 4215 + 4213)? | **It appears first, as three modal boxes**: at the window's first activation Sublime shows *"Error loading colour scheme Packages/User/PdfPane/Pages 303841 d8dee9.hidden-color-scheme: Unable to find …"* [OK] three times, one after the other, and the console fills with more than 50 such error lines around PdfPane's own *"Sublime has not listed … after 5 s"*. After the boxes the folder is written again and the tab is in its scheme (#303841, p. 12 kept). The boxes are inferred to be Sublime's own error for a missing scheme (unmeasured with PdfPane off). README's *"harmless while Sublime is closed"* was false and is corrected; declared in PLAN (class 3, the main session's call; an existence check at activation is not built). Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 546; shots `vhB/shots/546-console-*.png`, `vhB/runs/20261211-141536-e2r-4215/08-546-restored-first.png`. |
 | [dev rig] Deleted while Sublime runs (§8j): the folder deleted, then a PDF opened; what does the tab draw against the scheme, and does the console say *"Unable to find"* (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Modal boxes, and white**: Sublime's *"Error loading colour scheme … Unable to find …"* box three times at the open, then once at every later activation of a PDF tab (6 in a run), and the same text as console error lines; both tabs, the new one and the one already open, draw on white (`style()` background #ffffff against Mariana's #303841), the hidden line's caret visible at the right of the page line; the folder stays absent until the next start. Inferred to be Sublime's own error for a missing scheme (unmeasured with PdfPane off); README corrected, declared in PLAN (class 3, the main session's call; an existence check at activation is not built). Optional shots: `vhB/runs/20261211-140242-e3-4215/{25-553-b-open,36-console-553}.png`. Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 553. |
 | [dev rig] Undo on a tab PdfPane could not open (§10b; your list 3): ctrl+z and *Edit ▸ Undo* there, and is the Edit menu's *Undo* row enabled (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Both say** *PdfPane: x.pdf is not open in this tab -- not undone; PdfPane: Reload tries again*, word for word; the row reads *Undo Pdf Pane Replace* and is **enabled** (read with `GetMenuState` on the open menu; the control, a new text view's *Undo*, reads greyed). Nothing visual left. Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 698. |

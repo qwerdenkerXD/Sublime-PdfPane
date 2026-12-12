@@ -11034,7 +11034,13 @@ file"), so a mark on a PDF with junk before its header is refused as a failed wr
 `on_pre_close` stops moments later (F6, accepted); the close routes not measured -- the tab menu's Close Other Tabs and
 Close Tabs to the Right, Quick Switch, `close_file` or `close_all` from another package -- rely on `on_pre_close`
 firing only for a close that goes ahead (F3); a tab dragged to another window, with a clone (R45, his hands: if a drag
-fired `on_pre_close` and the view lived on, its Viewer is closed there today, tick or not); and another package
+fired `on_pre_close` and the view lived on, its Viewer is closed there today, tick or not -- **measured 2026-12-12 on
+the dev rig (vhG, 47c7a68, 3/3 each; `~/.claude-scratch/pdfpane/vhG/answers.md`): no drag fires on_pre_close, yet a keyed
+tab WITH A CLONE dragged to another group (R28) or out to a window and back (R45) loses its Viewer: for ~46 ms it is in no
+window's views while Sublime activates the clone, and on_activated's adopt_survivor takes it for closed; the clone adopts
+the document and the marks, the tab stays "loading" for good, ctrl+s from either view writes nothing and both bars say
+the marks are kept elsewhere. Class 1, being fixed (design `~/.claude-scratch/pdfpane/drag-adopt/design.md`). Without
+a clone nothing is lost (15/15)**); and another package
 whose `on_pre_close` raises before PdfPane's skips PdfPane's hand-over, since 4213's `run_view_callbacks` catches
 nothing (PdfPane's own steps are guarded so that it never does that to the others). Added by 15a: a PDF rewritten
 again and again (a running `latexmk -pvc`), or one whose identity
@@ -13325,8 +13331,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     (RQ-T); A2, the opposite order's case, is right as built (RQ-IMG); no static order
     is right for both, and the order matters only with stale geometry (the panes on screen
     do not overlap, inferred from the rig's geometry; the attack's model fuzz: 0 wrong of 3000). A4, a clone in another window: if the command
-    runs in the other window's front view, that window's sheets are asked (RQ-W, master's
-    risk widened). The context menu reads the press in `self.view`, not by this rule
+    runs in the other window's front view, that window's sheets are asked -- its premise
+    never occurs: RQ-W (below) measured the command in the CLICKED window's view. The context menu reads the press in `self.view`, not by this rule
     (RQ-CM). An image sheet focused beside a PDF may run no command at all (RQ-IMG).
   - **Tests:** `native_probe.py` rows 85-91 (a new `press_in`: the `subl:` command in the
     window's front view, then the PRESSED view's buffer's on_navigate), revert-checked:
@@ -13351,8 +13357,16 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     line above is answered. RQ-IMG: with an image sheet in front, Sublime runs the
     `subl:` command nowhere (no active view, `is_enabled` never called) and on_navigate
     carries no position, so the press can only focus P and click 2 follows, on both pins:
-    Sublime's behaviour, no guard. Not measured: RQ-W (the rig clicks only into its own
-    main window; VERIFY §15).
+    Sublime's behaviour, no guard.
+  - **Measured on the dev rig, RQ-W (47c7a68, 2026-12-12, 4215 ×2 + 4213, 12 clicks; the rig's
+    new `"unfocused": true` click, his D1; record `~/.claude-scratch/pdfpane/rqw/answers.md`).**
+    P' (a torn-off clone) in window 2, F11 behind; window 1 captioned, in front and focused
+    (arms: the tab alone; tab | another file, the other focused). The first click reaches
+    the phantom: Sublime activates P' at +14-22 ms, `pdf_pane_page_click` is enabled IN P'
+    (its window already active) at +24-33 ms, the link is followed at +30-44 ms, on_navigate
+    at +43-53 ms; window 2 ends in front with the keyboard in P'. A window-1 sheet does
+    hold window 2's point by geometry (placed so on purpose), but `clicked()` asks only the
+    command view's window, so it is never asked. The tab in window 1 never moves.
   - **Measured on the dev rig, RQ-MM and RQ-T (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213;
     `docs/VERIFY.md`'s Answered; record `~/.claude-scratch/pdfpane/vfy45/answers.md`).**
     RQ-MM: the Example mousemap's ctrl+right-click FIRES on an unfocused selected P' (P
