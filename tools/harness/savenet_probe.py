@@ -2027,6 +2027,7 @@ def reset():
             pass
     V.VIEWERS.clear()
     V._SHARED.clear()
+    getattr(V, "MOVING", {}).clear()
     V._ticking = False
     for table in ("_diverted", "_saving_as", "_closing",
                   "_holds"):
@@ -34325,6 +34326,226 @@ def record_of_any(viewer, contents):
             return annot
     return R.PageAnnotation(0, "Text", [(100.0, 100.0, 118.0, 118.0)],
                             contents, (1.0, 1.0, 0.0), obj=999)
+
+
+def drag(view, target, group=0, during=(), stale=False):
+    """A mouse drag of `view` by its tab -- to another group (vhG R28), out
+    into a new window and back (R45), or past other tabs in its own group
+    (movecal f2) -- as measured on 4215 and 4213 (vhG 36 moves, movecal 27,
+    every one paired): on_pre_move at the drop, the view listed there; then
+    no window lists it, and Sublime activates the group's previously active
+    view inside that gap (`during`); in the gap the view answers is_valid()
+    True, window() None, its buffer_id() and settings unchanged (movecal
+    C1); it is listed again in `target` before its own on_activated and
+    on_post_move. No on_pre_close, no on_close. Other threads never see the
+    gap (C3), so `during` holds only what Sublime runs on its UI thread.
+    `stale`: on_post_move never comes (never seen; a model of a leak)."""
+    pre = getattr(L, "on_pre_move", None)
+    if pre is not None:
+        pre(view)
+    view.win.views_.remove(view)
+    view.win = None
+    for step in during:
+        step()
+    view.win = target
+    view.group = group
+    target.views_.append(view)
+    target.active = view
+    hook(view, "on_activated")
+    post = getattr(L, "on_post_move", None)
+    if post is not None and not stale:
+        post(view)
+
+
+def lines_of(*views):
+    return {v.id(): {k: s for k, s in v.status.items()
+                     if k.startswith("pdfpane")} for v in views}
+
+
+def drag_saves_once(number, arm, view, heir, path, before):
+    """After a drag: ctrl+s from the tab writes its mark once, a second
+    mark ctrl+s'd from the clone once, both clean."""
+    ctrl_s(view)
+    run_for(2500)
+    first = annots(path)
+    held = V.for_view(view) or V.for_view(heir)
+    if held is not None:
+        mark(held)
+    run_for(500)
+    ctrl_s(heir)
+    run_for(2500)
+    check("row %d %s: ctrl+s from the tab writes the mark once, a second "
+          "mark from the clone once, both clean" % (number, arm),
+          first == before + 1 and annots(path) == before + 2
+          and is_pdf(path) and not view.is_dirty(),
+          "%d -> %d -> %d dirty=%s" % (before, first, annots(path),
+                                       view.is_dirty()))
+
+
+DRAG_ARMS = [("(a) R28 to group 1, the clone activated in the gap",),
+             ("(b) R45 torn off to a new window and back",),
+             ("(c) f2 reordered in its group, the clone activated in the "
+              "gap",),
+             ("(d) a kept tab (no Viewer), the clone activated in the gap",),
+             ("(e) R28 under save_on_focus_lost: the clone activated and "
+              "deactivated in the gap, its queued save run after the move",)]
+
+
+@row(1700, DRAG_ARMS)
+def _(arm):
+    # vhG R28/R45 and movecal f2 (the bug: the clone's activation inside
+    # the drag's gap adopted the tab's document, its Viewer closed, every
+    # save after it writing nothing). Reverts: no on_pre_move; live_views
+    # without MOVING (a)-(e).
+    path = copy_of("drag %s.pdf" % arm[1])
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    WIN.active = view
+    mark(viewer)
+    run_for(500)
+    before = annots(path)
+    activate = lambda: hook(heir, "on_activated")
+    if arm.startswith("(d)"):
+        V._kept(view, path, "planted (the probe): its reload failed")
+        drag(view, WIN, 1, [activate])
+        run_for(1500)
+        check("row 1700 %s: the kept tab stays the tab, the clone a clone, "
+              "no Viewer made, the mark kept in the tab" % arm,
+              view.settings().get("pdf_pane_path") == path
+              and heir.settings().get("pdf_pane_path") is None
+              and not V.VIEWERS and unwritten(view) == 1,
+              "heir_key=%r viewers=%d unwritten=%d" % (
+                  heir.settings().get("pdf_pane_path"), len(V.VIEWERS),
+                  unwritten(view)))
+        return
+    if arm.startswith("(b)"):
+        other = Win()
+
+        def placeholder():
+            # The tear-off's new window and its empty view, made and closed
+            # with their hooks inside the gap (vhG, movecal (i)).
+            new_window = getattr(L, "on_new_window", None)
+            if new_window is not None:
+                new_window(other)
+            empty = View(Buf(), other)
+            hook(empty, "on_pre_close")
+            other.views_.remove(empty)
+            empty.buf.views.remove(empty)
+            empty.valid = False
+            hook(empty, "on_close")
+        drag(view, other, 0, [activate, placeholder])
+        run_for(300)
+        drag(view, WIN, 0, [])          # back: W1 lists it at once
+    elif arm.startswith("(e)"):
+        # Default's SaveOnFocusLost acts in on_deactivated_async (4213 and
+        # 4215, Default.sublime-package); the async thread's calls wait out
+        # the move (movecal C3), so its save runs after it.
+        FOCUS_LOST[0] = True
+        drag(view, WIN, 1, [activate, lambda: deactivate(heir)])
+        run_queued()
+        run_for(2500)
+        now = V.for_view(view)
+        check("row 1700 %s: the tab keeps its Viewer, the clone stays a "
+              "clone, the focus-lost save writes the mark once, clean" % arm,
+              now is viewer and not viewer._closed
+              and heir.settings().get("pdf_pane_path") is None
+              and annots(path) == before + 1 and not view.is_dirty(),
+              "same=%s closed=%s heir_key=%r %d -> %d dirty=%s" % (
+                  now is viewer, viewer._closed,
+                  heir.settings().get("pdf_pane_path"), before,
+                  annots(path), view.is_dirty()))
+        return
+    else:
+        drag(view, WIN, 1 if arm.startswith("(a)") else 0, [activate])
+    run_for(1500)
+    now = V.for_view(view)
+    check("row 1700 %s: the tab keeps its Viewer and its mark, the clone "
+          "stays a clone (unkeyed, no Viewer of its own), one Viewer" % arm,
+          now is viewer and not viewer._closed
+          and heir.settings().get("pdf_pane_path") is None
+          and V.for_view(heir) is None and len(V.VIEWERS) == 1
+          and len(viewer.pending) == 1 and not getattr(V, "MOVING", {}),
+          "same=%s closed=%s heir_key=%r heir_viewer=%s viewers=%d pending=%s"
+          " moving=%r" % (now is viewer, viewer._closed,
+                          heir.settings().get("pdf_pane_path"),
+                          V.for_view(heir) is not None, len(V.VIEWERS),
+                          len(now.pending) if now else None,
+                          list(getattr(V, "MOVING", {}))))
+    said = lines_of(view, heir)
+    check("row 1700 %s: no line says loading, not open or Reload" % arm,
+          not any(("loading" in s or "not open" in s or "Reload" in s)
+                  for lines in said.values() for s in lines.values()),
+          repr(said))
+    drag_saves_once(1700, arm, view, heir, path, before)
+
+
+CLOSE_ARMS = [("(a) a drag, then Close Selected (gone)", False, False),
+              ("(b) a drag, then Close Selected (lingering)", True, False),
+              ("(c) a stale bracket, then Close Selected (gone)", False, True),
+              ("(d) a stale bracket, then ctrl+w", None, True),
+              ("(e) a stale bracket, then Close Selected, the tab invalid "
+               "with its settings still readable", "invalid", True)]
+
+
+@row(1702, CLOSE_ARMS)
+def _(arm, lingering, stale):
+    # What must still adopt (the closes after a move): a hookless close
+    # after a drag, and after a bracket whose on_post_move never came
+    # (never seen: 63/63 paired) -- a MOVING entry counts only while its
+    # view is_valid(); a ctrl+w hands over as row 215. Reverts: the
+    # is_valid() bound (e).
+    path = copy_of("drag close %s.pdf" % arm[1])
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    WIN.active = view
+    mark(viewer)
+    run_for(500)
+    before = annots(path)
+    drag(view, WIN, 1, [lambda: hook(heir, "on_activated")], stale=stale)
+    run_for(300)
+    if lingering is None:
+        close(view, answer="nein")
+    elif lingering == "invalid":
+        # The CLOSE-SELECTED pilot's window: is_valid() False by 100 ms,
+        # its settings read empty only by +215 ms.
+        hookless_close(view, "nein", lingering=True)
+        view.valid = False
+        hook(heir, "on_activated")
+    else:
+        hookless_close(view, "nein", lingering)
+        hook(heir, "on_activated")
+    ok, said = adopted_ok(heir, path, 1)
+    check("row 1702 %s: the clone adopted with the mark, the old Viewer "
+          "closed" % arm, ok and viewer._closed, "%s closed=%s" % (
+              said, viewer._closed))
+    ctrl_s(heir)
+    run_for(2500)
+    check("row 1702 %s: ctrl+s writes the mark once" % arm,
+          annots(path) == before + 1 and not heir.is_dirty(),
+          "%d -> %d dirty=%s" % (before, annots(path), heir.is_dirty()))
+
+
+@row(1701)
+def _():
+    # The clone dragged to group 1, the tab staying and activated inside
+    # the clone's gap (vhG's pilot, 4215: +12 ms): the clone keeps its
+    # Place (its Back), the tab its Viewer. A guard: master passes.
+    path = copy_of("drag clone.pdf")
+    view, viewer = open_tab(path)
+    heir = clone(view)
+    run_for(500)
+    place = viewer.place(heir)
+    place.back = ["planted"]
+    drag(heir, WIN, 1, [lambda: hook(view, "on_activated")])
+    run_for(1500)
+    check("row 1701: the clone keeps its Place and its Back, the tab its "
+          "Viewer",
+          viewer.places.get(heir.id()) is place and place.back == ["planted"]
+          and V.for_view(view) is viewer and not viewer._closed
+          and heir.settings().get("pdf_pane_path") is None,
+          "same_place=%s back=%r closed=%s" % (
+              viewer.places.get(heir.id()) is place, place.back,
+              viewer._closed))
 
 
 # The rows of the read-back machinery, dormant under F1: each runs under
