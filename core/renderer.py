@@ -1839,6 +1839,43 @@ _CANDIDATE_DIRS = {
 }
 
 
+def _native_search():
+    """Where this system's own search (find_tool, distro None) looks, as far
+    as its answer can be trusted: (the PATH, the folders), in find_tool's
+    order. Read at call time. A macOS login shell is asked too, but its
+    "none" cannot be trusted yet (a timeout or a banner line reads as none),
+    so no text names it: one leaving it out says only what is true
+    (xplat-fix part 1, section 0)."""
+    folders = [] if sys.platform == "win32" else \
+        list(_CANDIDATE_DIRS.get(sys.platform, []))
+    return "the PATH Sublime started with", folders
+
+
+def _listed(items, word):
+    """"a", "a and b", "a, b and c" (`word` "and" or "or")."""
+    if len(items) < 2:
+        return "".join(items)
+    return "%s %s %s" % (", ".join(items[:-1]), word, items[-1])
+
+
+def native_search_order():
+    """The native search's order, as "search X", "searched on X" and
+    "Searched: X" say it: "the PATH Sublime started with, then /usr/local/bin,
+    /usr/bin and /bin"; the PATH alone on Windows."""
+    path, folders = _native_search()
+    return "%s, then %s" % (path, _listed(folders, "and")) if folders \
+        else path
+
+
+def native_absent(names):
+    """"no <names> on ..." of the native search: `names` "mutool" or
+    "mutool or pdftoppm"."""
+    path, folders = _native_search()
+    if not folders:
+        return "no %s on %s" % (names, path)
+    return "no %s on %s or in %s" % (names, path, _listed(folders, "or"))
+
+
 def _version_of(name, argv, timeout=20, report=None, seen=None):
     """Probe `argv -v`; return the version string, or None if it isn't the
     tool. With `report`, a list, a probe that FAILED -- timed out, killed,
@@ -2207,20 +2244,19 @@ def override_line(name, path, why, kind="refused"):
         why = "%swhich could not be started (%s)" % (
             "a path inside WSL, " if is_wsl_override(str(path)) else "", why)
     if kind in ("refused", "unstartable"):
-        # On Windows "auto" may well go on to the other side's tool (the
-        # tool map's R-AUTO: a wrong entry counts as absent), so the line
-        # promises nothing about a fallback there.
-        # The remedy names the palette command there (R-TEXT's "entry
+        # The remedy names the palette command on every OS (R-TEXT's "entry
         # wrong": "Fix or clear <setting> (PdfPane: Choose the tools...)"),
         # for the tools it chooses: mutool and synctex, never Poppler's (his
-        # "Leave it out"; the re-review's R2-1).
-        if sys.platform != "win32":
-            never = "; PdfPane will not fall back to a different %s" % name
-        else:
-            never = " (%s)" % CHOOSE_TOOLS if name in ("mutool", "synctex") \
-                else ""
-        return ("PdfPane: %s, %s. Fix or clear that setting%s."
-                % (subject, why, never))
+        # "Leave it out"; the re-review's R2-1). On Windows "auto" may well
+        # go on to the other side's tool (the tool map's R-AUTO: a wrong
+        # entry counts as absent), so the line promises nothing about a
+        # fallback there; elsewhere there is no other side.
+        choose = " (%s)" % CHOOSE_TOOLS if name in ("mutool", "synctex") \
+            else ""
+        never = "" if sys.platform == "win32" else \
+            "; PdfPane will not fall back to a different %s" % name
+        return ("PdfPane: %s, %s. Fix or clear that setting%s%s."
+                % (subject, why, choose, never))
     return "PdfPane: %s, %s." % (subject, why)
 
 
@@ -9353,6 +9389,15 @@ FOUND, ABSENT, UNAVAILABLE, ENTRY_WRONG, UNUSABLE, FAILED, NOT_LOOKED = (
 #: The place name of Windows' own side, and of the default distribution
 #: before it has named itself.
 WINDOWS, DEFAULT_DISTRO = "Windows", "WSL's default distribution"
+
+
+def native_place():
+    """This system's own side as a text names it: "Windows", "macOS",
+    "Linux". Read at call time. Texts compare a place with this, never with
+    WINDOWS: a WSL distribution may be called "Linux"."""
+    if sys.platform == "win32":
+        return WINDOWS
+    return "macOS" if sys.platform == "darwin" else "Linux"
 
 
 def _backends(preference):

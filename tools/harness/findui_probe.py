@@ -4854,6 +4854,24 @@ check("K4 (macOS) the modes report names super+alt+r, +c and +w",
       "  read them. In the prompt they are super+alt+r, super+alt+c and "
       "super+alt+w," in mac_report and "  before a key was pressed, and "
       "super+alt+r could not clear it." in mac_report, repr(mac_report))
+# S3 (xplat-fix part 1, section 0): the system's name the probe report
+# gives is renderer's native_place -- one writer of the place names. The
+# fake sets sublime.platform() too, and the pin proves the one source.
+named = {}
+for platform in ("win32", "darwin", "linux"):
+    with sublime.on_platform(platform):
+        named[platform] = (F._os_name(), F.R.native_place())
+real_place = F.R.native_place
+F.R.native_place = lambda: "a place only native_place names"
+try:
+    pinned = F._os_name()
+finally:
+    F.R.native_place = real_place
+check("S3 _os_name() is native_place() under each platform, and is read "
+      "from it",
+      named == {"win32": ("Windows", "Windows"), "darwin": ("macOS", "macOS"),
+                "linux": ("Linux", "Linux")}
+      and pinned == "a place only native_place names", repr((named, pinned)))
 check("K4 (Linux) the modes report names alt+r, alt+c and alt+w",
       "  read them. In the prompt they are alt+r, alt+c and alt+w,"
       in linux_report and "  before a key was pressed, and alt+r could not "

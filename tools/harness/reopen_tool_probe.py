@@ -1511,6 +1511,97 @@ def _():
         fresh_world()
 
 
+@row("XP-V1")
+def _():
+    """V1 (xplat-fix part 1, section B): PdfPane: Choose the tools…'s Clear
+    row and the line its write says name this system's own search in its
+    order (renderer's native_search_order) -- the PATH Sublime started
+    with, then Linux's or macOS's folders; on Windows the PATH alone.
+    Revert: "the PATH" off Windows (linux and darwin red)."""
+    fresh_world()
+    path = pdf_file("c-xpv1.pdf")
+    order = {
+        "linux": "the PATH Sublime started with, then /usr/local/bin, "
+                 "/usr/bin and /bin",
+        "darwin": "the PATH Sublime started with, then /opt/homebrew/bin, "
+                  "/usr/local/bin, /opt/local/bin and /usr/bin",
+        "win32": "the PATH Sublime started with"}
+    try:
+        for platform, searched in order.items():
+            where = "Windows PDFs" if platform == "win32" else "these PDFs"
+            with sublime.on_platform(platform):
+                V.settings().set("mutool_path", "/x/mutool")
+                rows = P.choose_rows(path)
+                said = V.write_tool_choice(path, "mutool", "")[0]
+            clear = [caption for caption, act, tool in rows
+                     if act == "clear" and tool == "mutool"]
+            check("XP-V1 (%s) the Clear row and the write line name the "
+                  "search's order" % platform,
+                  clear == ["Clear mutool_path (/x/mutool) -- search %s"
+                            % searched]
+                  and said == "mutool_path is cleared, so mutool for %s is "
+                  "searched on %s" % (where, searched), repr((clear, said)))
+    finally:
+        V.settings().erase("mutool_path")
+        fresh_world()
+
+
+@row("XP-T1")
+def _():
+    """T1 (xplat-fix part 1, section C): PdfPane: Choose the tools… from any
+    view of a PDF. With no renderer there is no PdfPane tab, so the command
+    the remedies name must work from the declined view the open leaves in
+    front: its location's rows (no "Use" row: nothing is published), and a
+    typed path checked and written to mutool_path. A view that is not a PDF
+    in front: the new refusal. Revert: the old run (the declined arm red:
+    "works on a PDF's tab")."""
+    fresh_world(native=None)
+    win = window()
+    real_probe = V.probe_tool_entry
+    try:
+        probe_answers({})
+        path = pdf_file("c-xpt1.pdf")
+        declined_view = PdfView()
+        declined_view.file_name = lambda: path
+        win.groups.setdefault(0, [])
+        win.selected.setdefault(0, set())
+        win.add(declined_view, 0, select=True)
+        STATUS[:] = []
+        items, choose = palette(win, declined_view)
+        check("XP-T1 a declined view of c-xpt1.pdf in front, no Viewer: its "
+              "location's rows, no Use row",
+              V.for_view(declined_view) is None and items == [
+                  "Browse for mutool for Windows PDFs…",
+                  "Enter the path of mutool for Windows PDFs…",
+                  "Browse for synctex for Windows PDFs…",
+                  "Enter the path of synctex for Windows PDFs…"],
+              repr((items, lines())))
+        if items:
+            choose("Enter the path of mutool")
+            with windows():
+                win.input.callbacks[0]("C:\\Tools\\mutool.exe")
+                sublime.drain()
+                wait(lambda: not P._TOOL_CHECKS, 3)
+                sublime.drain()
+        check("XP-T1 ... a typed path checked and written to mutool_path",
+              V.settings().get("mutool_path") == "C:\\Tools\\mutool.exe",
+              repr((V.settings().get("mutool_path"), lines())))
+        text = text_view(win, name="notes.txt")
+        win.focused = text
+        win._front = text
+        STATUS[:] = []
+        items, _choose = palette(win, text)
+        check("XP-T1 a view that is not a PDF in front: the refusal names "
+              "what the command accepts",
+              items == [] and lines() == [
+                  "PdfPane: Choose the tools… works with a PDF in front -- "
+                  "open one first"], repr((items, lines())))
+    finally:
+        V.probe_tool_entry = real_probe
+        V.settings().erase("mutool_path")
+        fresh_world()
+
+
 @row("R14")
 def _():
     """W3, W9c: a hand edit after the pick's write and before its run

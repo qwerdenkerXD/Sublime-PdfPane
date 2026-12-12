@@ -2668,8 +2668,13 @@ def synctex_binary_lines(state):
         lines.append("  NOT FOUND. Install TeX Live or MiKTeX, or set %s."
                      % synctex_setting(state=state))
         if state.key == R.NATIVE:
-            lines.append("  Searched: PATH, the platform's usual directories, "
-                         "and (on Windows) wsl.exe.")
+            # What the search asked, in its order (renderer's one search
+            # source); on Windows then WSL's default distribution, when
+            # there is one to ask.
+            lines.append("  Searched: %s." % (
+                "the PATH Sublime started with, then WSL's default "
+                "distribution, if there is one" if sys.platform == "win32"
+                else R.native_search_order()))
     elif kind == "probing":
         lines.append("  being looked up")
     elif kind == "unasked":
@@ -21377,12 +21382,12 @@ def place_phrase(key, place):
 
 
 def search_phrase(key, place, tool):
-    """Where a cleared entry's place looks for `tool`."""
+    """Where a cleared entry's place looks for `tool`: a distribution's
+    PATH, else this system's own search in its order (renderer's
+    native_search_order)."""
     if key != R.NATIVE:
         return "%s's PATH" % place
-    if sys.platform == "win32":
-        return "the PATH Sublime started with"
-    return "the PATH"
+    return R.native_search_order()
 
 
 def tool_entry(key, place, tool):

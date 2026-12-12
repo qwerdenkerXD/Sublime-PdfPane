@@ -697,8 +697,8 @@ def the_setting():
               and "-synctex=1" in no_data[1], repr(no_data))
     check("P-3 the Searched line is this system's alone",
           V.synctex_binary_lines(V.location_of(native_pdf))[1:]
-          == ["  Searched: PATH, the platform's usual directories, and (on "
-              "Windows) wsl.exe."]
+          == ["  Searched: the PATH Sublime started with, then "
+              "/usr/local/bin, /usr/bin and /bin."]
           and V.synctex_binary_lines(V.location_of(debian_pdf))[1:] == [])
 
 

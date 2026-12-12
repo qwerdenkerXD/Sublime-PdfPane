@@ -1224,7 +1224,13 @@ def choose_rows(path):
 
 
 class PdfPaneChooseToolsCommand(sublime_plugin.WindowCommand):
-    """PdfPane: Choose the tools… for the PDF in front (see above)."""
+    """PdfPane: Choose the tools… for the PDF in front (see above): a
+    PdfPane tab's PDF, else the front view's file when it is a PDF -- a
+    declined view, one given back to Sublime, an Open as Text view -- so
+    the remedy that names this command works where it is said, with no
+    renderer and so no PdfPane tab (xplat-fix part 1, T1). The rows need
+    only the location; with no tab there is no "Use" row (backend_for is
+    None) and no pick box (no PdfPane tab of the place)."""
 
     def run(self):
         window = self.window
@@ -1232,10 +1238,13 @@ class PdfPaneChooseToolsCommand(sublime_plugin.WindowCommand):
         tab = V.tab_of(front) if front is not None else None
         path = tab.settings().get("pdf_pane_path") if tab is not None \
             else None
+        if not path and front is not None:
+            name = front.file_name() or ""
+            path = name if name.lower().endswith(".pdf") else None
         if not path:
             return sublime.status_message(
-                "PdfPane: Choose the tools… works on a PDF's tab -- open "
-                "one first")
+                "PdfPane: Choose the tools… works with a PDF in front -- "
+                "open one first")
         rows = choose_rows(path)
 
         def chosen(index):

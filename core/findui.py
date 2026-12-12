@@ -31,6 +31,7 @@ from . import decoys
 from . import keys
 from . import matches
 from . import pdftext
+from . import renderer as R
 from . import viewer as V
 
 # Per window, because the prompt is. {window id: Prompt}
@@ -854,8 +855,8 @@ def _build():
 
 
 def _os_name():
-    return {"windows": "Windows", "osx": "macOS", "linux": "Linux"}.get(
-        sublime.platform(), sublime.platform())
+    """This system's name, as renderer's native_place writes it."""
+    return R.native_place()
 
 
 def vim_package():

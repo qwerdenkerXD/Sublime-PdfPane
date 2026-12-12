@@ -50,6 +50,7 @@ from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       png_size, raster_height_cap, run, run_bytes, solid_png,
                       split_pngs, timed_out, translucent_png, win_to_wsl,
                       wsl_to_win)
+from platforms import on_platform
 import renderer
 import pdftext
 from layout import Layout, render_px
@@ -6942,9 +6943,8 @@ class TestToolPaths(unittest.TestCase):
                 with _on(platform_name, release="6.8.0-generic") as \
                         (runs, lines, asked):
                     self.assertIsNone(find_tool("mutool", override_path=path))
-                fix = _FIX_WIN if platform_name == "win32" else (
-                    " Fix or clear that setting; PdfPane will not fall back "
-                    "to a different mutool.")
+                fix = _FIX_WIN if platform_name == "win32" else \
+                    _fix("mutool")
                 self.assertEqual(
                     lines.getvalue(),
                     "PdfPane: mutool_path is set to %r, which does not run "
@@ -6977,8 +6977,14 @@ _NODISTRO = (4294967295,
 _NODISTRO_SAID = ("Es ist keine Distribution mit dem angegebenen Namen "
                   "vorhanden (WSL_E_DISTRO_NOT_FOUND)")
 _TIMEOUT = (-1, b"", b"", "timed out")
-_FIX = (" Fix or clear that setting; PdfPane will not fall back to a "
-        "different %s.")
+def _fix(name):
+    """The remedy of a set path that does not work, off Windows (V2, xplat-
+    fix part 1): the palette command for the tools it chooses (mutool and
+    synctex), then no fallback."""
+    choose = " (PdfPane: Choose the tools\u2026)" \
+        if name in ("mutool", "synctex") else ""
+    return (" Fix or clear that setting%s; PdfPane will not fall back to a "
+            "different %s." % (choose, name))
 
 
 def wsl_absent(name):
@@ -7042,8 +7048,7 @@ class TestToolTrouble(unittest.TestCase):
         the probe's own reasons, so the state is absent and the line ends
         with the remedy."""
         nope, true = "/usr/bin/nope", "/opt/x/true"
-        fix = " Fix or clear that setting; PdfPane will not fall back to a " \
-            "different mutool."
+        fix = _fix("mutool")
         for label, got, path, why, end in (
                 ("A", self._entries("linux", nope), nope,
                  "which does not run as mutool", fix),
@@ -7115,7 +7120,7 @@ class TestToolTrouble(unittest.TestCase):
                              report=report, trouble=trouble)
         native = ("PdfPane: mutool_path is set to '/usr/bin', which could not "
                   "be started (PermissionError: [Errno 13] Permission denied: "
-                  "'/usr/bin')." + _FIX % "mutool")
+                  "'/usr/bin')." + _fix("mutool"))
         self.assertEntry((spec, trouble, report, lines.getvalue()), "mutool",
                          "mutool_path", "/usr/bin", native, "unstartable")
         self.assertEqual(report, ["could not be started"], "failed, as today")
@@ -7216,7 +7221,7 @@ class TestToolTrouble(unittest.TestCase):
         help_text = renderer._INSTALL_HELP_DEFAULT
         nope = {"mutool": "/usr/bin/nope"}
         refused = ("mutool_path is set to '/usr/bin/nope', which does not run "
-                   "as mutool." + _FIX % "mutool")
+                   "as mutool." + _fix("mutool"))
         text, trouble = self._error("linux", overrides=nope)
         self.assertEqual(text, refused + "\n\n" + help_text)
         failed = ("mutool_path is set to '/usr/bin/nope', and PdfPane stopped "
@@ -8785,6 +8790,21 @@ class TestToolTexts(unittest.TestCase):
                  "pdftoppm_path", "C:\\p\\pdftoppm.exe")])
         self.assertIn("Fix or clear pdftoppm_path. ", text)
         self.assertNotIn("Fix or clear pdftoppm_path (", text)
+        # V2 (xplat-fix part 1): off Windows too the palette chooses mutool
+        # and synctex only; a Poppler tool's line names no palette command.
+        with mock.patch.object(sys, "platform", "linux"):
+            lines = {name: renderer.override_line(
+                name, "/p/%s" % name, "which does not run as %s" % name)
+                for name in ("mutool", "synctex", "pdftoppm", "pdfinfo")}
+        for name in ("mutool", "synctex"):
+            self.assertTrue(lines[name].endswith(
+                ". Fix or clear that setting (PdfPane: Choose the tools"
+                "\u2026); PdfPane will not fall back to a different %s."
+                % name), lines[name])
+        for name in ("pdftoppm", "pdfinfo"):
+            self.assertTrue(lines[name].endswith(
+                ". Fix or clear that setting; PdfPane will not fall back to "
+                "a different %s." % name), lines[name])
 
     def resolved(self, plan, answers):
         """renderer.resolve in TestToolMap's faked world (Windows)."""
@@ -8860,22 +8880,75 @@ class TestToolTexts(unittest.TestCase):
         self.assertNotEqual(self.notice("Windows", found.backend,
                                         moved).key, notice.key)
 
-    def test_an_entry_line_names_the_palette_command_on_windows(self):
-        """R-TEXT's "entry wrong" remedy on the entry's own console line:
-        on Windows it names the palette command; elsewhere master's."""
+    def test_an_entry_line_names_the_palette_command_on_every_os(self):
+        """R-TEXT's "entry wrong" remedy on the entry's own console line
+        names the palette command on every OS (V2, xplat-fix part 1); off
+        Windows it keeps its promise of no fallback after it. Revert: the
+        old if/else (the palette on Windows only)."""
         with mock.patch.object(sys, "platform", "win32"):
             line = renderer.override_line("mutool", "C:\\x\\mutool.exe",
                                           "which does not run as mutool")
         self.assertTrue(line.endswith(
             ". Fix or clear that setting (PdfPane: Choose the tools\u2026)."))
-        with mock.patch.object(sys, "platform", "linux"):
-            line = renderer.override_line("mutool", "/x/mutool",
-                                          "which does not run as mutool")
-        self.assertNotIn("Choose the tools", line)
+        for platform_name in ("linux", "darwin"):
+            with mock.patch.object(sys, "platform", platform_name):
+                line = renderer.override_line("mutool", "/x/mutool",
+                                              "which does not run as mutool")
+            self.assertEqual(
+                line, "PdfPane: mutool_path is set to '/x/mutool', which "
+                "does not run as mutool. Fix or clear that setting (PdfPane: "
+                "Choose the tools\u2026); PdfPane will not fall back to a "
+                "different mutool.")
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("sh"),
                      "the scratch scripts run in a POSIX sh")
+class TestNativeSearch(unittest.TestCase):
+    """Section 0 of xplat-fix part 1: the one search source. S1 the
+    table per platform; S2 the DRY pin (both phrases read
+    _CANDIDATE_DIRS); native_place per platform. Revert: the folders
+    dropped (S1 linux and darwin red)."""
+
+    TABLE = {
+        "win32": ("the PATH Sublime started with",
+                  "no mutool on the PATH Sublime started with", "Windows"),
+        "linux": ("the PATH Sublime started with, then /usr/local/bin, "
+                  "/usr/bin and /bin",
+                  "no mutool on the PATH Sublime started with or in "
+                  "/usr/local/bin, /usr/bin or /bin", "Linux"),
+        "darwin": ("the PATH Sublime started with, then /opt/homebrew/bin, "
+                   "/usr/local/bin, /opt/local/bin and /usr/bin",
+                   "no mutool on the PATH Sublime started with or in "
+                   "/opt/homebrew/bin, /usr/local/bin, /opt/local/bin or "
+                   "/usr/bin", "macOS"),
+        # No folders known: as Windows.
+        "freebsd14": ("the PATH Sublime started with",
+                      "no mutool on the PATH Sublime started with", "Linux"),
+    }
+
+    def test_s1_the_table_per_platform(self):
+        for platform_name, (order, absent, place) in self.TABLE.items():
+            with self.subTest(platform=platform_name), \
+                    on_platform(platform_name):
+                self.assertEqual(renderer.native_search_order(), order)
+                self.assertEqual(renderer.native_absent("mutool"), absent)
+                self.assertEqual(renderer.native_place(), place)
+        with on_platform("linux"):
+            self.assertEqual(
+                renderer.native_absent("mutool or pdftoppm"),
+                "no mutool or pdftoppm on the PATH Sublime started with or in "
+                "/usr/local/bin, /usr/bin or /bin")
+
+    def test_s2_both_phrases_read_the_candidate_folders(self):
+        with on_platform("linux"), mock.patch.dict(
+                renderer._CANDIDATE_DIRS, {"linux": ["/x"]}):
+            self.assertEqual(renderer.native_search_order(),
+                             "the PATH Sublime started with, then /x")
+            self.assertEqual(renderer.native_absent("mutool"),
+                             "no mutool on the PATH Sublime started with or "
+                             "in /x")
+
+
 class TestSaveAsScratchScripts(unittest.TestCase):
     """repaired-saveas WS-4: saveas_scratch, saveas_digest and saveas_clear's
     real sh scripts, run by the local sh with no wsl.exe, every

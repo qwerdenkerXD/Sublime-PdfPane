@@ -74,8 +74,13 @@ UNEXPECTED = (4294967295, UNEXPECTED_BYTES, b"", None)
 CUT_U = str(R.wsl_line(UNEXPECTED_BYTES))
 DENIED = (1, b"", b"<3>WSL (3961545 - Relay) ERROR: CreateProcessCommon:881: "
           b"execvpe(/usr/bin) failed: Permission denied\n", None)
-FIX = (" Fix or clear that setting; PdfPane will not fall back to a "
-       "different %s.")
+def fix(name):
+    """A set path's remedy off Windows (V2, xplat-fix part 1): the palette
+    command for the tools it chooses (mutool, synctex), then no fallback."""
+    choose = " (%s)" % R.CHOOSE_TOOLS if name in ("mutool", "synctex") \
+        else ""
+    return (" Fix or clear that setting%s; PdfPane will not fall back to a "
+            "different %s." % (choose, name))
 #: On Windows the remedy promises no fallback (the tool map's R-AUTO).
 FIX_WIN = " Fix or clear that setting (%s)." % R.CHOOSE_TOOLS
 HINT = ("\n\nTo stop PdfPane taking over .pdf tabs, run 'PdfPane: Disable "
@@ -388,18 +393,18 @@ UNUSABLE_LINE = ("ignoring a mutool that failed its JavaScript check: unknown "
                  "command: run")
 
 REFUSED_LINE = ("mutool_path is set to '/usr/bin/nope', which does not run as "
-                "mutool." + FIX % "mutool")
+                "mutool." + fix("mutool"))
 FAILED_LINE = ("mutool_path is set to '/opt/x/mutool', and PdfPane stopped "
                "its probe after 20 s.")
 UNSTARTABLE_LINE = ("mutool_path is set to '/usr/bin', which could not be "
                     "started (PermissionError: [Errno 13] Permission denied: "
-                    "'/usr/bin')." + FIX % "mutool")
+                    "'/usr/bin')." + fix("mutool"))
 WSL_SAID_LINE = ("mutool_path is set to %r, and WSL could not be "
                  "asked for it: %s." % (WSL_NOPE, SAID))
 SEARCH_SAID = ("no %s on PATH answered, and WSL could not be asked for it: "
                "%s.")
 PDFTOPPM_LINE = ("pdftoppm_path is set to '/opt/nope/pdftoppm', which does "
-                 "not run as pdftoppm." + FIX % "pdftoppm")
+                 "not run as pdftoppm." + fix("pdftoppm"))
 
 
 def console(lines, helptext, again):
@@ -603,22 +608,31 @@ def _():
 # The SyncTeX cases: (label, settings, world, the binary's lines, the
 # kind of the refusal or None, _sync_missing_tool's (status, modal)).
 SYNC_REFUSED = ("synctex_path is set to '/usr/bin/nope', which does not run "
-                "as synctex." + FIX % "synctex")
+                "as synctex." + fix("synctex"))
 SYNC_FAILED = ("synctex_path is set to '/opt/x/synctex', and PdfPane stopped "
                "its probe after 20 s.")
 SYNC_WSL = ("synctex_path is set to %r, and WSL could not be "
             "asked for it: %s." % (WSL_NOPE, SAID))
 SYNC_FOLDER = ("synctex_path is set to '/usr/bin', which could not be started "
                "(PermissionError: [Errno 13] Permission denied: '/usr/bin')."
-               + FIX % "synctex")
+               + fix("synctex"))
 WSL_BIN = WSL_NOPE[:-len("\\nope")]
 SYNC_TWIN = ("synctex_path is set to %r, a path inside WSL, which "
              "could not be started (WSL: Permission denied)." % WSL_BIN
              + FIX_WIN)
+#: The search's own order (xplat-fix part 1, V1b): Linux's folders; on
+#: Windows the PATH, then WSL's default distribution if there is one;
+#: macOS's folders (the login shell not named until part 2).
 NOT_FOUND = ["  NOT FOUND. Install TeX Live or MiKTeX, or set "
              "\"synctex_path\".",
-             "  Searched: PATH, the platform's usual directories, and (on "
-             "Windows) wsl.exe."]
+             "  Searched: the PATH Sublime started with, then /usr/local/bin, "
+             "/usr/bin and /bin."]
+NOT_FOUND_WIN = NOT_FOUND[:1] + [
+    "  Searched: the PATH Sublime started with, then WSL's default "
+    "distribution, if there is one."]
+NOT_FOUND_MAC = NOT_FOUND[:1] + [
+    "  Searched: the PATH Sublime started with, then /opt/homebrew/bin, "
+    "/usr/local/bin, /opt/local/bin and /usr/bin."]
 U_SHORT = "PdfPane: synctex was not found -- install it or set \"synctex_path\""
 U_LONG = ("PdfPane cannot do LaTeX synchronisation: the `synctex` program was "
           "not found.\n\nIt ships with TeX Live and MiKTeX. If it is "
@@ -670,10 +684,10 @@ SYNC_CASES = (
     # tool can run there is no failure -- not found.
     ("U, WSL unavailable", {},
      dict(platform="win32", answers={wsl("synctex"): NODISTRO}),
-     NOT_FOUND, None, (U_SHORT, U_LONG)),
+     NOT_FOUND_WIN, None, (U_SHORT, U_LONG)),
     ("U, a file WSL does not have (Q3)", {},
      dict(platform="win32", answers={wsl("synctex"): wsl_absent("synctex")}),
-     NOT_FOUND, None, (U_SHORT, U_LONG)))
+     NOT_FOUND_WIN, None, (U_SHORT, U_LONG)))
 
 
 def synctex_world(kw, env):
@@ -697,6 +711,18 @@ def _():
               got == want
               and (kind is None or not no_old_remedy(text, kind)),
               repr((got, want)))
+    # V1b (xplat-fix part 1): macOS's Searched line names its folders, and
+    # not the login shell (its "none" is not trusted until part 2; faked
+    # here, never run).
+    real_shell = R._run_login_shell
+    R._run_login_shell = lambda *a, **k: ""
+    try:
+        with synctex_world({}, dict(platform="darwin")):
+            got = status_tab()
+    finally:
+        R._run_login_shell = real_shell
+    check("tt6 U absent, macOS: Searched names its folders", got
+          == NOT_FOUND_MAC, repr(got))
 
 
 @row("tt7")
