@@ -262,6 +262,31 @@ def tick(v, times=1, wait=0.0):
             time.sleep(wait)
 
 
+def new_tint(v):
+    """A new scheme on a tab in the scheme appearance, through the real
+    restyle(): the tint moves, the appearance does not. The appearance is
+    put on by hand first (refresh_placeholder, no redraw: what the pages
+    show does not matter here, only which sheets stay). True if restyle
+    acted on a moved tint. Since his decision of 2026-12-12 ("Changing the
+    appearance should behave like changing color schemes": both in one
+    step, no blank) the pages near sight are kept until the new ones land,
+    the previous build's too; before it they were dropped."""
+    if v.appearance != V.SCHEME:
+        v.appearance = V.SCHEME
+        v.refresh_placeholder({"background": "#303841",
+                               "foreground": "#d8dee9"})
+    before = v.tint
+    real_sync, real_shown = V.sync_scheme, V.shown_appearance
+    V.sync_scheme = lambda view: ("#fcfdfd", "#333333")
+    V.shown_appearance = lambda: V.SCHEME
+    try:
+        acted = v.restyle()
+    finally:
+        V.sync_scheme, V.shown_appearance = real_sync, real_shown
+    return (acted and v.appearance == V.SCHEME and before is not None
+            and v.tint != before)
+
+
 def land_held(v, screen, landed, src):
     """`src` over the file with the render held, until the reload landed:
     the page in sight is then the previous build's. The Held."""
@@ -667,19 +692,29 @@ try:
                                      v.disk[0]))
     v.close()
 
-    # -- 8. A tint change while the previous build shows drops it ---------
+    # -- 8. A tint change while the previous build shows keeps it ---------
+    # (his decision 2026-12-12: a new scheme swaps the pages in one step,
+    # as a new appearance does; until then a tint dropped them)
     v, screen, landed = open_at(A, 150)
-    screen.mark_old()
-    del landed[:]
-    replace(B)
-    v.last_stat = 0.0
-    v.poll()
-    settle(lambda: landed, 30.0)
-    sublime.drain()
+    held = land_held(v, screen, landed, B)
+    sight = sorted(v._on_screen())
     had = dict(getattr(v, "previous", {}))
-    v.invalidate()                      # what a new tint does (restyle)
-    check("K13 a change of colour drops the previous build's pixels",
-          not getattr(v, "previous", {}), "had %d" % len(had))
+    tinted = new_tint(v)
+    shown = {p: screen.shown(p)[0] for p in sight}
+    check("K13 a new tint keeps the previous build's pixels near sight: no "
+          "page in sight blank", tinted and had
+          and sorted(getattr(v, "previous", {})) == sorted(had)
+          and all(kind == "old" for kind in shown.values()),
+          "tint moved %s, had %s, kept %s, shown %s" % (
+              tinted, sorted(had), sorted(getattr(v, "previous", {})),
+              shown))
+    held.release()
+    drawn(v)
+    shown = {p: screen.shown(p)[0] for p in sorted(v._on_screen())}
+    check("K13b then each new page lands over its old one: nothing kept",
+          not getattr(v, "previous", {})
+          and all(kind == "new" for kind in shown.values()),
+          "kept %s, shown %s" % (sorted(getattr(v, "previous", {})), shown))
     v.close()
     # ===== rev 2: the attacks' rows (design rev 2, §6) =====================
 
@@ -880,12 +915,17 @@ try:
         tick(v)
         reading = v.disk[0]
         if name == "A2":
-            v.invalidate()                  # restyle's new tint
-            check("A2 a tint during the read drops the kept pages",
-                  reading == "reloading"
-                  and not getattr(v, "previous", {}),
-                  "%s, kept %s" % (reading,
-                                   sorted(getattr(v, "previous", {}))))
+            had = sorted(getattr(v, "previous", {}))
+            tinted = new_tint(v)
+            check("A2 a tint during the read keeps the kept pages, shown "
+                  "(his decision 2026-12-12)", tinted
+                  and reading == "reloading" and had
+                  and sorted(getattr(v, "previous", {})) == had
+                  and screen.shown(page)[0] == "old",
+                  "tint moved %s, %s, had %s, kept %s, shown %s" % (
+                      tinted, reading, had,
+                      sorted(getattr(v, "previous", {})),
+                      screen.shown(page)[0]))
         else:
             v.apply_phantoms()              # an activation's push
             check("RD a push during the read shows the previous build",
@@ -1011,9 +1051,19 @@ try:
             settle(lambda: not v.inflight, 10.0)
             tick(v, 3)
         else:
-            v.invalidate()                  # restyle's new tint
+            # A new tint keeps the page (his decision 2026-12-12), so the
+            # flash stays held and is drawn with the new page, as at a
+            # landing (H7), then goes.
+            tinted = new_tint(v)
+            kept = (v.sheet(page)[1], v.flash is not None)
             held.release()
             drawn(v)
+            check("R10t a new tint keeps the page and its held flash; the "
+                  "flash comes with the new page", tinted
+                  and kept == (PREVIOUS, True) and v.flash is not None
+                  and v.sheet(page)[1] == V.SHEET_RASTER,
+                  "tint moved %s, at the tint %s, then flash %r on %s" % (
+                      tinted, kept, v.flash, v.sheet(page)[1]))
         fire(10 * V.FLASH_MS)
         check("R10 a held flash goes when its page leaves the previous build "
               "(%s)" % way, v.flash is None and not flash_timers(v)

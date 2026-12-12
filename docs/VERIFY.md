@@ -246,8 +246,9 @@ HEAD, recorded (0b1bf5e, 2026-12-11, vhF): see *Answered*. Left: the drag betwee
       `PdfPane-DevRig/runs/`: f2 `20261211-221824-f2/clip-221937.400-221942.500.mp4`, (b) `20261211-222559-f3i/
       clip-222727.500-222729.600.mp4`, (c)(ii) `20261211-222940-f3ii/clip-223145.100-223146.000.mp4`, the new scheme
       `20261211-223210-f4/clip-223301.800-223305.600.mp4`, the "auto" reader `20261211-223358-f5/clip-223503.000-
-      223505.000.mp4`). Each repaint goes through a blank page of the new paper for 84-163 ms (a tint change drops
-      the old pixels: PLAN, *The page appearance*); say whether that reads as one redraw or a flash:
+      223505.000.mp4`). Each repaint there goes through a blank page of the new paper for 84-163 ms; you answered
+      that on 2026-12-12 (both swap in one step, no blank) and a new tint now keeps the old page until the new one
+      lands (PLAN, *The page appearance*), so the blank in these clips is gone. The rest:
       in each line's `record.mkv`, from the first Down to two seconds after the last
       key — the picker over a project window (no flash of a hovered scheme on the PDF
       tab, no caret, no redraw), Esc after a rest (one redraw to Breakers' paper, one
@@ -773,9 +774,10 @@ is left for you is your eye.
 - [ ] [dev rig] **The swap, no blink** (recorded; a flat sheet is read from the frames). *Do:* a PDF tab in sight on Mariana, the setting original. *PdfPane: Select Page
       Appearance*, Down to Scheme, rest a second, then Escape. **Working:** the page goes from white to the tinted
       page directly, about half a second after the key, with no flat sheet of the editor's colour in between; Escape
-      goes back the same way. **Compare:** *UI: Select Color Scheme*, Down one entry with the tab in Scheme: there a
-      flat sheet shows for about half a second before the page (the rig measured 489 ms). **Answers:** any frame of a
-      flat sheet between the two pages on the selector's Down or Escape.
+      goes back the same way. **Compare:** *UI: Select Color Scheme*, Down one entry with the tab in Scheme: the same
+      single swap since your decision of 2026-12-12 (before it a flat sheet showed there for about half a second, the
+      rig measured 489 ms). **Answers:** any frame of a flat sheet between the two pages on the selector's Down or
+      Escape, or on the scheme picker's Down.
 - [ ] [dev rig] **The bar over a broken User file (L12)** (the rig's own User file, never yours; the job
       must dismiss Sublime's parse box). *Do:* add a syntax error to the rig's `Packages/User/PdfPane.sublime-settings`
       (a `"x": }` line), dismiss the parse box, then pick Scheme in the selector. **Working:** the pages take Scheme;

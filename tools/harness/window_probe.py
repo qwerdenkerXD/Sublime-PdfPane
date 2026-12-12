@@ -325,8 +325,9 @@ check("W2 set_zoom at 20,000 pages: <= 1,000 adds, <= 1,000 bodies built",
 tick(v, 3)
 
 # ======================================================================= W3
-# A tint restyle (restyle's tint branch: invalidate, every raster dropped)
-# and the outline's arrival (every title moves): <= 1,000 adds each.
+# A tint restyle (restyle's new-look branch: invalidate(stretch=True), the
+# pages in view kept up, his decision 2026-12-12) and the outline's arrival
+# (every title moves): <= 1,000 adds each.
 
 v.appearance = V.SCHEME                 # the scheme appearance: a tint
 v.refresh_placeholder({"background": "#203040", "foreground": "#e0e0e0"})
@@ -334,7 +335,7 @@ tint = v.tint
 before = dict(API)
 v.refresh_placeholder({"background": "#402030", "foreground": "#f0f0d0"})
 moved = v.tint != tint
-v.invalidate()                          # restyle's tint branch
+v.invalidate(stretch=True)              # restyle's new-look branch
 adds = API["add_phantom"] - before["add_phantom"]
 check("W3 a tint restyle at 20,000 pages: <= 1,000 adds",
       moved and 0 < adds <= 1000, "tint moved %s, adds %d" % (moved, adds))

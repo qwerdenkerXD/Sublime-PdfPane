@@ -706,6 +706,80 @@ LABEL_PREFIX[0] = "[A auto, the OS switch, the activation alone] "
 guarded("auto follows the OS", auto_follows_the_os_by_activation)
 
 
+# ------------------------------- T: a new tint swaps the pages in one step
+#
+# His decision (2026-12-12): "Changing the appearance should behave like
+# changing color schemes" -- both swap in one step, no blank. A scheme
+# change that moves only the TINT (the appearance stays) keeps the pages in
+# view on their old raster until the new one lands, as a new appearance
+# does (invalidate's stretch); before it every raster was dropped and each
+# page in sight showed blank paper of the new colour first (the dev rig,
+# 84-163 ms, vhF). Plant: restyle's tint branch back to a plain
+# invalidate().
+
+def tint_swaps(value, begin, end, route):
+    def run():
+        if route == "os":
+            OS[0] = "dark" if begin == MARIANA else "light"
+            tab, viewer = start_arm(value, "auto")
+        else:
+            tab, viewer = start_arm(value, begin)
+        viewer.invalidate = lambda keep_anchor=True, stretch=False: (
+            PUSHED.append(("invalidate", tab.id())),
+            STRETCHED.append(stretch),
+            V.Viewer.invalidate(viewer, keep_anchor, stretch))
+        viewer.inflight.update(PAGES)
+        viewer.deliver(viewer.generation, viewer.width, viewer.invert,
+                       viewer.tint, PAGES, {p: stamp(viewer) for p in PAGES},
+                       None)
+        old = dict(viewer.cache)
+        before = (viewer.appearance, viewer.tint)
+        viewer._ranges = [(1, 1)]           # p. 2 in sight: pp. 1-3 kept
+        del PUSHED[:], STRETCHED[:]
+        if route == "os":
+            OS[0] = "light" if begin == MARIANA else "dark"
+            tick(5000)
+            listener.on_activated_async(tab)    # only an activation sees it
+            tick(1000)
+        else:
+            prefs_set("color_scheme", end)      # the reader switches scheme
+            tick(5000)
+        check("the appearance stays, the tint moves",
+              viewer.appearance == before[0] and viewer.tint is not None
+              and before[1] is not None and viewer.tint != before[1],
+              repr((before, viewer.appearance, viewer.tint)))
+        check("by one invalidate, keeping the pages in view up (stretch)",
+              [p[0] for p in PUSHED].count("invalidate") == 1
+              and STRETCHED == [True], repr((PUSHED, STRETCHED)))
+        shown = {p: viewer.sheet(p) for p in PAGES}
+        check("pp. 1-3 show their old raster, no page in sight blank",
+              all(shown[p] == (old[p], V.SHEET_STRETCHED) for p in (0, 1, 2)),
+              repr({p: (s[0][-14:], s[1]) for p, s in shown.items()}))
+        check("p. 4, out of sight, goes to the new paper (bounded by the "
+              "viewport, as an appearance change)",
+              shown[3][1] == V.SHEET_PLACEHOLDER, repr(shown[3][1]))
+        check("every page is drawn again", not viewer.cache,
+              repr(sorted(viewer.cache)))
+        new = {p: stamp(viewer) for p in PAGES}
+        viewer.inflight.update(PAGES)
+        viewer.deliver(viewer.generation, viewer.width, viewer.invert,
+                       viewer.tint, PAGES, new, None)
+        check("the new raster lands over the old in one step",
+              all(viewer.sheet(p) == (new[p], V.SHEET_RASTER) for p in PAGES)
+              and not viewer.stale and all(new[p] != old[p] for p in PAGES),
+              repr(sorted(viewer.stale)))
+    LABEL_PREFIX[0] = "[T %s, %s->%s, %s] " % (
+        value, begin.split(".")[0], end.split(".")[0], route)
+    guarded("tint swaps", run)
+
+
+tint_swaps("scheme", MARIANA, BREAKERS, "prefs")
+tint_swaps("scheme", BREAKERS, MARIANA, "prefs")
+tint_swaps("readable", MARIANA, SIXTEEN, "prefs")
+tint_swaps("scheme", MARIANA, BREAKERS, "os")       # the "auto" reader
+OS[0] = "light"
+
+
 LABEL_PREFIX[0] = ""
 print("RESULT: %s" % ("PASS" if not FAIL else "FAIL %d: %s" % (len(FAIL), FAIL)))
 sys.exit(1 if FAIL else 0)

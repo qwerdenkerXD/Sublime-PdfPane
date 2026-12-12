@@ -587,6 +587,39 @@ stretched_row("Mariana", V.SCHEME, V.ORIGINAL)      # a dark page, light next
 stretched_row("Breakers", V.ORIGINAL, V.INVERT)     # a light page, dark next
 
 
+# A new scheme under the same appearance moves only the tint, and since his
+# decision of 2026-12-12 ("Changing the appearance should behave like
+# changing color schemes": both in one step, no blank) it keeps the pages in
+# view up the same way, through the real restyle(): the old raster, with
+# its own render's bands, until the new one lands -- not the new paper's
+# placeholder (before it, every raster was dropped).
+def tint_stretched_row(value, before, after):
+    ident[0] += 1
+    v = viewer("sides", before, ident[0])
+    appear(v, value)
+    run_batch(v, [0])
+    stop(v)
+    url = v.cache.get(0)
+    side = "light" if light(landed_paper(url)) else "dark"
+    tint = v.tint
+    v._ranges = [(0, 0)]
+    bg, fg = SCHEMES[after]
+    v.view._style = {"background": bg, "foreground": fg}
+    acted = v.restyle()
+    src, kind = v.sheet(0)
+    got = palette_name(bands_of(v, 0))
+    check("bands-4 %s, %s -> %s, a new tint: the old raster stays (%s), "
+          "its own render's bands" % (value, before, after, side),
+          acted and v.appearance == value and v.tint != tint
+          and kind == V.SHEET_STRETCHED and src == url and got == side,
+          "%s %s, %s, tint moved %s" % (acted, kind, got, v.tint != tint))
+    v.close()
+
+
+tint_stretched_row(V.SCHEME, "Mariana", "Breakers")     # dark paper, light next
+tint_stretched_row(V.READABLE, "Breakers", "Mariana")
+
+
 # ------------------------------------------------- a page landed again
 #
 # Every appearance change, zoom, refit and reload lands pages again: the new
@@ -637,8 +670,9 @@ def relanding(scheme):
     run_batch(v, [0, 1, 2])
     stop(v)
     landed_again("%s invert, then a zoom" % scheme, v)
-    # An appearance chosen with every raster dropped (a tint or a reload's
-    # path: invalidate without stretch).
+    # An appearance chosen with every raster dropped (invalidate without
+    # stretch: no caller drops them all since a new tint stretches too,
+    # 2026-12-12; kept as the drop's own row).
     appear(v, V.ORIGINAL)
     v.invalidate()
     restart(v)

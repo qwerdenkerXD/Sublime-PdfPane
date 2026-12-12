@@ -3374,7 +3374,8 @@ it, and nothing acts on a point of it.
     A failure of the very file claimed (`claimed`) retires nothing: the kept pages stay, and the reads, open again,
     redraw them;
   - a failed render (the failed sheet replaces it);
-  - a tint change, during the read or after it;
+  - a tint change, during the read or after it (until 2026-12-12: since his decision then a new tint keeps them as a new
+    appearance does, *The page appearance*);
   - scrolled out of sight, the budget, a new Viewer.
   
   While the build writes (`writing`) it stays: the build's end reloads.
@@ -3383,7 +3384,7 @@ it, and nothing acts on a point of it.
   - his unsaved marks are hidden (his answer);
   - the forward flash is held, then drawn with the new raster for its whole 1.4 s. On a bare page `clear_flash`
     leaves it held and arms nothing; `deliver` arms its one FLASH_MS when the page lands (or fails, onto the failed
-    sheet); every other way the page leaves the previous build (evict, `_retire_previous`, a tint, `close`) drops it
+    sheet); every other way the page leaves the previous build (evict, `_retire_previous`, `close`; a tint until 2026-12-12) drops it
     (`_drop_held_flash`). No timer repeats (the coordinator's call within his rule, after the review's F1/F2).
   
   The edge and the header stay; they are the new layout's slot. There is no marker (his answer).
@@ -4937,6 +4938,31 @@ activated; the last press is handled 2.3-2.7 s after the last key at ~32 keys/s.
 
 
 **The rig on HEAD (vhF, 0b1bf5e, 2026-12-11, 4215 ×2, recorded; VERIFY's *Answered*, §8f).** Every line of §8f passes by its reads and frames. A finding for his eye: each repaint of the pages on a scheme change goes through a blank page of the new paper for 84-163 ms (13 of 13 repaints in one run) before the new raster lands. That is the code's choice: `invalidate()` keeps the old raster (`stretch`) for a new size or a new appearance, but drops it for a change of the scheme's tint ("the old pixels are the wrong pixels"). Whether that reads as one redraw or a flash is his (asked 2026-12-12, the clip sent). Also seen: an unfocused PDF tab's surroundings tint with each hovered entry; Sublime's own (PdfPane off the same on a pinned view; the picker writes each entry onto every group's active view with a view-specific scheme, Default/ui.py `overridden_views`). Record `~/.claude-scratch/pdfpane/vhF/answers.md`.
+
+**His decision (2026-12-12, after the clip): "Changing the appearance should behave like changing color schemes."**
+Asked which of the two behaviours both should follow, he chose "1": **both swap in one step, no blank.** Built on
+branch `tint-swap`: `Viewer.restyle` has one branch for a new appearance and a new tint, `invalidate(stretch=True)`,
+so the pages in view (and one either side) keep their old raster until the new one lands; before it a tint change
+called a plain `invalidate()`, every raster went, and each page in sight showed blank paper of the new colour for
+84-163 ms (the rig paragraph above). The rule of 2026-09-11 that colour drops everything ("the wrong pixels", *A zoom
+no longer blanks the page*) was a build call, not his; no plugin caller of `invalidate` drops everything any more.
+What follows from "exactly as an appearance change": the previous build's pages a recompile keeps (*Keep the old
+pages*) now stay through a tint as well, in the read (the reads closed) and after it, until each new page lands (the
+keep-pixels rule "retired at a tint change" is gone), and a flash held on such a page is drawn with the new page, as
+at a landing (H7), instead of dropped. Out of sight nothing changes (the stretch is bounded by the viewport); under
+0.4 (nothing reads) every drawn page kept its colours already (R6). The stretched page's bands are its own render's
+(`page_paper`). Rows: `appearance_probe.py` T (4 arms: scheme Mariana -> Breakers and back, readable Mariana ->
+Sixteen, the "auto" reader's OS switch seen by the activation alone; each: the tint moves and the appearance stays,
+one invalidate with stretch, pp. 1-3 on their old raster, p. 4 out of sight the new paper, every page drawn again,
+the new raster over the old in one step; 8 rows red on master 47c7a68); `bands_probe.py` bands-4 "a new tint" (scheme,
+readable; the real `restyle` and renderer: the old raster stays with its own render's bands); `keep_pixels_probe.py`
+K13 (was "a change of colour drops the previous build's pixels"), K13b, A2 (was "a tint during the read drops the
+kept pages"), R10t (new), all through the real `restyle` with the tint moved (`new_tint`); `window_probe.py` W3 now
+stretches as restyle does. Reverts (`~/.claude-scratch/pdfpane/tint-swap/work/plant.py`, each alone on a copy,
+pycache purged, `PYTHONDONTWRITEBYTECODE=1`; logs `tint-swap/logs/rv/`): R1 restyle's tint branch back to a plain
+`invalidate()`: appearance T 8, bands-4 tint 2, K13, A2, R10t red; R2 a stretch with the reads open drops the previous
+build: K13, R10t (and H8) red; R3 a stretch with nothing reading drops it: A2 red. Docs: VERIFY's §8f eye box and
+*The swap, no blink* reworded (no count change).
 
 ## Declared 2026-11-27 (triage)  *(docs and comments only, branch `declare`)*
 
@@ -14340,7 +14366,9 @@ the new ones land is what live-reload viewers do, but a recompile can move conte
 one page to another, and a stale page that is *plausible* is worse than a blank one.
 **He decided it 2026-12-01: "Keep the old pages"** (*Keep the old pages across a recompile*,
 above): kept near sight, only at an unchanged box, only while something redraws them, and
-with nothing of ours drawn on them or acting on them.
+with nothing of ours drawn on them or acting on them. And the colour stretches too now: invert became a page
+appearance (2026-11-29, stretched with it), and a new tint since his decision of 2026-12-12 ("Changing the appearance
+should behave like changing color schemes", *The page appearance*).
 
 12 checks in `ui_probe.py`; every one fails under a break aimed at it. Two of the breaks
 first went unexercised — one by a wrong anchor in the revert script, one because no break

@@ -5410,9 +5410,10 @@ class Viewer:
         # for it, which is the one `cache` or `stale` holds (deliver is the
         # only writer of both): what its bands are picked by (page_paper).
         self.papers = {}
-        # Rasters kept across a change of SIZE, drawn at the new size until
-        # their re-render lands -- see invalidate(stretch=True). Never
-        # charged to the cache budget: bounded by the viewport instead.
+        # Rasters kept across a change of size or of look (appearance,
+        # tint), drawn at the new size until their re-render lands -- see
+        # invalidate(stretch=True). Never charged to the cache budget:
+        # bounded by the viewport instead.
         self.stale = {}
         # The previous build's rasters, kept over a recompile until the new
         # ones land (keep the old pages, his decision 2026-12-01; reload,
@@ -8139,15 +8140,15 @@ class Viewer:
         # tint. The inversion is baked into the PNG (mutool draw -I) and
         # its tint is None on both sides, so the tint alone would miss it
         # (the invert-auto bug, 2026-11-25).
-        if self.appearance != before_appearance:
-            # A new appearance: the pages in view keep their old look until
-            # the new one lands (invalidate's stretch), so a row rested on
-            # in the selector swaps each page once, never through a flat
-            # sheet (hue rev3, F8). The colour IS the change here.
+        if (self.appearance != before_appearance
+                or self.tint != before_tint):
+            # The pages in view keep their old look until the new one lands
+            # (invalidate's stretch), so each page swaps once, never through
+            # a flat sheet: a row rested on in the selector (hue rev3, F8)
+            # and a new scheme alike -- his decision 2026-12-12, "Changing
+            # the appearance should behave like changing color schemes",
+            # both in one step, no blank.
             self.invalidate(stretch=True)
-            return True
-        if self.tint != before_tint:
-            self.invalidate()
             return True
         if self.placeholder != before_paper:
             self.apply_phantoms()   # only the gaps between pages moved
@@ -8215,8 +8216,8 @@ class Viewer:
         both go through it.
 
         Four sheets, looked up in this order: a raster in `cache`; a raster
-        in `stale`, drawn at the new size while a zoom's re-render is on
-        its way (invalidate); the failed sheet, for a page the render
+        in `stale`, drawn at the new size while the re-render of a zoom or
+        a new look is on its way (invalidate); the failed sheet, for a page the render
         answered without (nothing retries it until _drop_rasters); and the
         placeholder, a page on its way. The failed one used to borrow the
         placeholder's rectangle.
@@ -16120,21 +16121,22 @@ class Viewer:
     # -- state changes -----------------------------------------------------
 
     def invalidate(self, keep_anchor=True, stretch=False):
-        """Drop every raster and re-lay out: zoom, resize, invert.
+        """Drop every raster and re-lay out: zoom, resize, a new look.
 
         `stretch` is for a change of SIZE -- a zoom, a refit -- and of
-        the page APPEARANCE. The pages in view keep the raster they have,
-        drawn at the new size, until their re-render lands: blurred for a
-        moment on the way up, never blank. The review of 2026-08-28 found
-        every zoom turning the page being read into a flat rectangle for a
-        few hundred ms, because this dropped everything. An appearance is
-        chosen by looking (the selector's preview), so its pages swap once,
-        old look to new (hue rev3, F8). Everything is still dropped for a
-        change of the scheme's TINT: there the old pixels are the wrong
-        pixels, met unasked -- the previous build's too. A reload does not
-        come here: it keeps the pages near sight as the previous build's
-        until each new one lands (reload, keep the old pages, his decision
-        2026-12-01).
+        COLOUR: the page appearance and the scheme's tint (restyle). The
+        pages in view keep the raster they have, drawn at the new size,
+        until their re-render lands: blurred for a moment on the way up,
+        never blank. The review of 2026-08-28 found every zoom turning the
+        page being read into a flat rectangle for a few hundred ms, because
+        this dropped everything. A new look swaps each page once, old to
+        new: an appearance chosen by looking (the selector's preview, hue
+        rev3, F8), and a new scheme the same way (his decision 2026-12-12,
+        "Changing the appearance should behave like changing color
+        schemes": both in one step, no blank). Every caller stretches now;
+        without it every raster goes. A reload does not come here: it keeps
+        the pages near sight as the previous build's until each new one
+        lands (reload, keep the old pages, his decision 2026-12-01).
 
         Safe for the layout by construction: a phantom declares its width
         and height, and the image is drawn to that box -- which is how the
@@ -16149,13 +16151,15 @@ class Viewer:
             # new size (his Q4), and keeps its colours through an invert or
             # a scheme change (R6) until the Reload or the put-back.
             kept = self._all_rasters()
-            # A tint drops them here too: the read of a recompile closes
-            # the reads, and its old colours stood a render (paths F2).
+            # The previous build's as a stretch keeps them: the read of a
+            # recompile closes the reads, and a new look (an appearance or
+            # a tint, his decision 2026-12-12) keeps them in their old
+            # colours until each new page lands (paths F2).
             previous = dict(self.previous) if stretch else {}
         else:
             kept = self._on_screen_rasters() if stretch else {}
             # The previous build's rasters as a stretch keeps any: near
-            # sight, still the previous build's. A tint drops them.
+            # sight, still the previous build's, a new tint's too.
             previous = self._on_screen_rasters(self.previous) if stretch \
                 else {}
         self._drop_held_flash(set(self.previous) - set(previous))
