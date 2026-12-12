@@ -190,7 +190,12 @@ is unreachable (cal S) -- **void if save-async ever lands on master**; a tab stu
 by another package's Python-side reload inside a PdfPane modal (§2.1(c2)); a managed folder deleted file by file may
 read as present (ds-2(c)); his folder or link over the Package Control zip reads unmanaged and gets today's detach
 (ds-2(d)); a channel rename of PdfPane would run the pass (detect-4); removed while Sublime is closed or while
-PdfPane is disabled: unfixable, nothing of ours runs (§2.7, the README says so). macOS and Linux on a real Sublime are
+PdfPane is disabled: unfixable, nothing of ours runs (§2.7, the README says so). A clean tab whose mark's flush failed, read
+back because something other than PdfPane set its `reload_file_on_change` true, and closed by a removal landing
+inside that read-back (~20 ms, up to 1.6 s), loses that mark (the review's F4; the coordinator's call: no term
+added): unreachable on any measured route -- PdfPane writes the setting false at every prepare, activation, on_clone
+and sweep and never sets it true, and cal S puts the unload 967-1063 ms after on_post_save; the planted harness case
+is in `~/.claude-scratch/pdfpane/remove-cleanup/logs/f4-rows.diff`. macOS and Linux on a real Sublime are
 unmeasured (T3, VERIFY §33); RC-6/C2 (Package Control's syntax reset on a view with ~5,000 phantoms crashed Sublime)
 is an open thread outside this design.
 

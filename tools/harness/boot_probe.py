@@ -198,6 +198,7 @@ ROWS = [
     ("rm-dirty", "pass"),
     ("rm-dirty-copy", "pass"),
     ("rm-dirty-stalecopy", "pass"),
+    ("rm-dirty-one", "pass"),
     ("rm-dirty-named", "pass"),
     ("rm-dirty-twin", "pass"),
     ("rm-d7", "pass"),
@@ -5438,7 +5439,7 @@ def second_mark_unmirrored(tab):
 
 def the_note(marks, pdf, copy=None):
     b = BOOT_MODULE[0]
-    note = b.NOTE % (b._what(marks), pdf, os.path.basename(pdf))
+    note = b.NOTE % b._held(marks, pdf)
     return note + (b.NOTE_COPY % copy if copy else "")
 
 
@@ -5589,7 +5590,7 @@ elif ROUTE == "rm-clean-flip":
 
 elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
                "rm-reinstall", "rm-reinstall-hidden", "rm-savednote",
-               "rm-dirty-stalecopy"):
+               "rm-dirty-stalecopy", "rm-dirty-one"):
     # RM-DIRTY (2.1(b), speccheck 10): v.pdf with a pending mark and the
     # Viewer one mark ahead of its mirror. Kept: nameless, the removed
     # caption, the mark, read-only, dirty; its text the note, N = 2 (the
@@ -5599,6 +5600,11 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     # mirror write -> N = 1 and a mark lost.
     #   rm-dirty-copy (data-2): its Save As kept a copy -> the note and the
     #     line name it. Revert: drop the copy clause.
+    #   rm-dirty-one: one mark -> the note and its line say "It is kept
+    #     ... it comes back ... discards it ... the mark does not", where
+    #     rm-dirty's two say "They ... them ... the marks do not", his
+    #     decision's wording otherwise exactly. Reverts: the plural always
+    #     -> rm-dirty-one red; the singular for every count -> rm-dirty red.
     #   rm-dirty-stalecopy (review F2 (b)): the pointer names a copy that is
     #     gone -> neither the note nor the line names it. Revert: drop
     #     _kept_copy's os.path.exists.
@@ -5619,7 +5625,9 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     #     tab, no Viewer, the K6 line. Revert: drop K6's erase for a removed
     #     tab -> a Viewer attaches to notes.txt.
     PRE = None
-    if ROUTE != "rm-d7":
+    if ROUTE == "rm-dirty-one":
+        add_mark(TAB1)
+    elif ROUTE != "rm-d7":
         add_mark(TAB1)
         viewer = second_mark_unmirrored(TAB1)
         PRE = (len(viewer.pending), len(TAB1.settings().get(
@@ -5643,7 +5651,7 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     check("the tab is read-only before", TAB1.is_read_only())
     remove_event()
     out = console(off)
-    marks = {"rm-d7": 0, "rm-dirty-twin": 3}.get(ROUTE, 2)
+    marks = {"rm-d7": 0, "rm-dirty-twin": 3, "rm-dirty-one": 1}.get(ROUTE, 2)
     check("%s: kept (nameless, caption, mark, read-only, dirty)" % ROUTE,
           kept_tab(TAB1, P1), (TAB1.file_name(), TAB1.name(),
                                TAB1.is_read_only(), TAB1.is_dirty()))
@@ -5657,15 +5665,37 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
               "held changes not yet saved in" in TAB1.text
               and "0 mark" not in TAB1.text, TAB1.text[:60])
     else:
-        check("%s: the mirror holds both marks" % ROUTE,
-              len(TAB1.settings().get("pdf_pane_pending") or []) == 2,
+        check("%s: the mirror holds every mark" % ROUTE,
+              len(TAB1.settings().get("pdf_pane_pending") or [])
+              == (1 if ROUTE == "rm-dirty-one" else 2),
               TAB1.settings().get("pdf_pane_pending"))
+    if ROUTE in ("rm-dirty-one", "rm-dirty"):
+        # The words themselves, spelled here (not from boot's template).
+        one = ROUTE == "rm-dirty-one"
+        words = ([("It is kept in this tab only. Install PdfPane again and it "
+                   "comes\nback, ready to save"),
+                  "discards it. Saving it writes only",
+                  "-- and the mark\ndoes not come back after that."]
+                 if one else
+                 [("They are kept in this tab only. Install PdfPane again and "
+                   "they come\nback, ready to save"),
+                  "discards them. Saving it writes only",
+                  "-- and the marks\ndo not come back after that."])
+        line = ("It is kept in this tab only. Closing this tab (its last view) "
+                "discards it." if one else
+                "They are kept in this tab only. Closing this tab (its last "
+                "view) discards them.")
+        check("%s: the note and its line say %s" % (
+              ROUTE, "it, for one mark" if one else "they, for two"),
+              all(w in TAB1.text for w in words)
+              and TAB1.get_status("pdfpane").endswith(line),
+              (TAB1.text, TAB1.get_status("pdfpane")))
     check("%s: no scheme key and no context menu on it" % ROUTE,
           TAB1.settings().get("color_scheme") is None
           and TAB1.settings().get("context_menu") is None,
           (TAB1.settings().get("color_scheme"),
            TAB1.settings().get("context_menu")))
-    line = BOOT_MODULE[0].NOTE_LINE % (BOOT_MODULE[0]._what(marks), P1)
+    line = BOOT_MODULE[0].NOTE_LINE % BOOT_MODULE[0]._held(marks, P1)
     if KEPT:
         line += BOOT_MODULE[0].NOTE_LINE_COPY % KEPT
     check("%s: one bar line, the note's first, keep and discard sentences"

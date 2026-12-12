@@ -731,20 +731,23 @@ def _vouched():
 
 #: A kept tab's note, its buffer text (his decision 2026-12-12: "A note in
 #: the tab"): (what, PDF), then the copy line when a Save As kept one.
-NOTE = ("PdfPane was removed while this tab held %s not yet saved in\n"
-        "%s.\n"
+NOTE = ("PdfPane was removed while this tab held %(what)s not yet saved in\n"
+        "%(pdf)s.\n"
         "\n"
-        "They are kept in this tab only. Install PdfPane again and they come\n"
+        "%(they_are)s kept in this tab only. Install PdfPane again and "
+        "%(they_come)s\n"
         "back, ready to save -- before you close this tab, and before you close\n"
         "Sublime unless it keeps unsaved tabs when it closes (hot exit).\n"
-        "Closing this tab (its last view) discards them. Saving it writes only\n"
-        "this note to a file -- never save it over %s -- and the marks\n"
-        "do not come back after that.\n")
+        "Closing this tab (its last view) discards %(them)s. Saving it writes "
+        "only\n"
+        "this note to a file -- never save it over %(leaf)s -- and "
+        "%(the_marks)s\n"
+        "%(do)s not come back after that.\n")
 NOTE_COPY = "\nYour annotated PDF from an earlier Save As is kept in %s.\n"
 #: The note's sentences its one bar line says: the first, keep, discard.
-NOTE_LINE = ("PdfPane was removed while this tab held %s not yet saved in "
-             "%s. They are kept in this tab only. Closing this tab (its last "
-             "view) discards them.")
+NOTE_LINE = ("PdfPane was removed while this tab held %(what)s not yet saved "
+             "in %(pdf)s. %(they_are)s kept in this tab only. Closing this tab "
+             "(its last view) discards %(them)s.")
 NOTE_LINE_COPY = " Your annotated PDF from an earlier Save As is kept in %s."
 #: A dirty buffer with neither key nor mirror: an orphan clone whose marks
 #: only the orphan Viewer held (data-7).
@@ -776,6 +779,18 @@ HAND_STATUS = "PdfPane removed -- see the console"
 
 def _counted(count, one, many=None):
     return "%d %s" % (count, one if count == 1 else (many or one + "s"))
+
+
+def _held(count, pdf):
+    """The note's and its line's words for `count` marks: one mark is
+    "it", anything else (D7's changes too) "they"."""
+    one = count == 1
+    return {"what": _what(count), "pdf": pdf, "leaf": os.path.basename(pdf),
+            "they_are": "It is" if one else "They are",
+            "they_come": "it comes" if one else "they come",
+            "them": "it" if one else "them",
+            "the_marks": "the mark" if one else "the marks",
+            "do": "does" if one else "do"}
 
 
 def _what(count):
@@ -833,9 +848,8 @@ def _kept_words(core, entry):
         return
     marks = _mirrored(views)
     copy = _kept_copy(views)
-    leaf = os.path.basename(pdf)
-    note = NOTE % (_what(marks), pdf, leaf)
-    line = NOTE_LINE % (_what(marks), pdf)
+    note = NOTE % _held(marks, pdf)
+    line = NOTE_LINE % _held(marks, pdf)
     if copy:
         note += NOTE_COPY % copy
         line += NOTE_LINE_COPY % copy
