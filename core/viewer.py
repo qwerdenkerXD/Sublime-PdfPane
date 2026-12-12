@@ -7128,7 +7128,9 @@ class Viewer:
         left open, or one keyed already (a twin with its own Viewer), it
         closes, as the close's on_pre_close would have. Re-tested here, when
         it runs (F9): a view open again, or this Viewer closed meanwhile,
-        ends it."""
+        ends it. Its survivors are live_views', which count a view inside
+        its move bracket; the tick that queues this never reads inside a
+        drag's gap (movecal C3)."""
         self._handing = False
         if self._closed or live(self.view):
             return
@@ -22289,7 +22291,10 @@ def _answered(record, ok):
 # is_valid() False within 100 ms and its settings read empty by +215 ms
 # (the pilot's samples, the attack's F1). I1: every save of such a buffer is
 # recognised at its pre, and the saving view adopted on the spot; I2: the
-# survivor is adopted at its first event, or the orphan's next poll.
+# survivor is adopted at its first event, or the orphan's next poll. A
+# keyed view inside its move bracket (MOVING: a mouse drag unlists it for
+# a moment) counts as its buffer's live keyed view while it answers
+# is_valid(), so a drag is never taken for a close (live_views).
 
 def live(view):
     """Is `view` open: listed in some window's views, its transient preview
@@ -22304,13 +22309,56 @@ def live(view):
     return False
 
 
+#: The views between their own on_pre_move and on_post_move: view id ->
+#: the View. Written on the UI thread (PdfPaneListener's move hooks).
+MOVING = {}
+
+
+def moving_out(view):
+    """`view`'s on_pre_move: a mouse drag of its tab begins its bracket."""
+    MOVING[view.id()] = view
+
+
+def moving_in(view):
+    """`view`'s on_post_move: its bracket ends."""
+    MOVING.pop(view.id(), None)
+
+
 def live_views(key):
-    """Every view open in a window whose buffer is `key` (_buffer_key):
-    found from the windows, so a Viewer whose own view is closed can find
-    its buffer's survivors without asking that view anything."""
-    return [other for window in sublime.windows()
-            for other in window.views(include_transient=True)
-            if _buffer_key(other) == key]
+    """Every view of buffer `key` (_buffer_key) that is open: listed in some
+    window's views (transient included), or inside its own move bracket
+    (MOVING) while it answers is_valid(). Found from the windows and
+    MOVING, so a Viewer whose own view is closed can find its buffer's
+    survivors without asking that view anything.
+
+    The bracket, measured (vhG 36 moves, movecal 27, all paired, 4215 and
+    4213): only a mouse drag of a tab -- to another group, into a new
+    window, or past other tabs in its group -- unlists the view, and only
+    between its on_pre_move and on_post_move. Inside that gap Sublime
+    activates the group's previously active view (a Split View clone,
+    often), while the dragged view answers is_valid() True and window()
+    None, its buffer and settings unchanged. is_valid() is only the bound:
+    False ends an entry whose on_post_move never came (its view closed);
+    True alone never makes a view open (4213 answers True for a ctrl+w'd
+    view, R17). It is asked before the buffer, so a closed view's buffer
+    is never read. live() keeps "listed" alone: no code inside a gap
+    needs more.
+
+    Its consumers, each right to count a moving view: live_keyed, and
+    through it tab_of, viewer_of and adopt's re-test (the fix: no clone
+    adopts a tab that is only being dragged); PdfPaneListener._keyed_for (a
+    save's pre); pdf_pane_open's clone branch; _erase_through_the_buffer
+    (listed views come first); Viewer._hand_on; _copy_views; _list_heir;
+    lists_parked_last_close."""
+    found = [other for window in sublime.windows()
+             for other in window.views(include_transient=True)
+             if _buffer_key(other) == key]
+    if not MOVING:
+        return found
+    listed = {other.id() for other in found}
+    return found + [other for vid, other in list(MOVING.items())
+                    if vid not in listed and other.is_valid()
+                    and _buffer_key(other) == key]
 
 
 def tab_of(view):
@@ -22322,7 +22370,9 @@ def tab_of(view):
 
 
 def live_keyed(view):
-    """A live view of `view`'s buffer carrying `pdf_pane_path`, or None."""
+    """A live view of `view`'s buffer carrying `pdf_pane_path`, or None:
+    live_views', so a keyed view inside its move bracket counts while it
+    answers is_valid()."""
     for other in live_views(_buffer_key(view)):
         if other.settings().get("pdf_pane_path"):
             return other
@@ -22332,7 +22382,10 @@ def live_keyed(view):
 def orphan_of(view):
     """The Viewer of `view`'s buffer whose own view is not live -- its tab
     closed without a hook, its marks, path and password held -- or None.
-    It lives until its next poll hands it over (Viewer._hand_on)."""
+    It lives until its next poll hands it over (Viewer._hand_on). live()
+    is "listed", so inside a drag's gap this also names the moving tab's
+    Viewer; adopt's re-test (live_keyed, through live_views) refuses that
+    one, since its view is inside its move bracket and valid."""
     key = _buffer_key(view)
     for viewer in list(VIEWERS.values()):
         if viewer._shared_key == key and viewer.view.id() != view.id() \
@@ -22497,7 +22550,10 @@ def adopt(view, orphan=None, attach_now=True):
     """I2: `view`, of a PdfPane buffer with no live keyed view, takes the
     document over. Re-tested here, on the UI thread, when it runs: a view
     keyed already, or a buffer with a live keyed view, is not adopted (F9),
-    so no two views take one orphan's marks. Keyed by hand_over's core
+    so no two views take one orphan's marks. That re-test counts a keyed
+    view inside its move bracket (live_views): an activation inside a
+    mouse drag runs inside the move, and the dragged tab is still the
+    tab. Keyed by hand_over's core
     (_give_keys) from the orphan Viewer -- its marks, path and password --
     else from a closed keyed view of the buffer whose settings can still be
     read (a kept tab, which has no Viewer: F4), else from the PDF at its own

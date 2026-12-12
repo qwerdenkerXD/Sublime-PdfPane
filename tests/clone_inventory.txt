@@ -663,6 +663,8 @@ core/viewer.py:9481	live_keyed	settings.key	pdf_pane_path	B	finds the buffer's k
 core/viewer.py:9491	orphan_of	VIEWERS.direct	VIEWERS.values	B	every Viewer, by design
 core/viewer.py:9508	orphan_of	x.view	viewer.view.id	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
 core/viewer.py:9509	orphan_of	x.view	viewer.view	T	the keyed view's carry and the orphan; adopt takes the survivor's place first (W4)
+core/viewer.py:22319	moving_out	id.keyed	MOVING[id]	B	views inside their own move bracket, any view (drag-adopt): live_views counts them for their buffer while is_valid()
+core/viewer.py:22324	moving_in	id.keyed	MOVING.pop	B	views inside their own move bracket, any view (drag-adopt): live_views counts them for their buffer while is_valid()
 core/viewer.py:9539	adopt_survivor	settings.key	pdf_pane_path	T	pdf_pane_path names the keyed view, by design
 core/viewer.py:9557	pdfpane_buffer	settings.key	pdf_pane_path	B	finds the buffer's keyed view
 core/viewer.py:9574	adoptable	id.keyed	in closing	T	the keyed view, on purpose: save net, hand-over, marks' state, loading (one key per buffer)

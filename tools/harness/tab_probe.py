@@ -458,10 +458,14 @@ class TabWindow(MP.FakeWindow):
 
     def drag_to(self, view, window, group=0):
         """A drag of the tab to `window`'s tab bar (RT5, its raw logs): the
-        press deactivates the tab some 10-15 ms in, before on_pre_move; the
-        view left in front of the old group is activated a moment and
-        deactivated again; the tab is activated in its new place, then
-        on_post_move. View and sheet ids, settings, regions, links kept."""
+        press deactivates the tab some 10-15 ms in, before on_pre_move; then
+        the drag unlists the tab (no window lists it until it is placed
+        again, vhG/movecal), and inside that gap Sublime activates the old
+        group's previously active view, by focus history (movecal: the
+        clone, x.txt or y.txt), a moment and deactivates it again -- here
+        the last view left in the group stands in for it; the tab is listed
+        and activated in its new place, then on_post_move. View and sheet
+        ids, settings, regions, links kept."""
         target = unwrap(view)
         if self.focused is target:
             listener.on_deactivated(sublime.fresh(target))

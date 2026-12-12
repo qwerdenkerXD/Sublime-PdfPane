@@ -1717,7 +1717,8 @@ CALLBACKS_4213 = {
     "on_pre_close_project", "on_new_window", "on_new_window_async",
     "on_pre_close_window", "on_exit"}
 
-# The project hooks: each hands one pass to the UI thread, and nothing else.
+# The project hooks: each hands one pass to the UI thread, and nothing else
+# (on_post_move first ends its move bracket: V.moving_in).
 PROJECT_HOOKS = ("on_load_project_async", "on_post_save_project_async",
                  "on_post_move")
 
@@ -1786,6 +1787,11 @@ class TestSchemeRoutes(unittest.TestCase):
                                   if not (isinstance(s, ast.Expr)
                                           and isinstance(s.value, ast.Constant))]
                     if wake == "on_post_move":
+                        # V.moving_in(view) FIRST (drag-adopt): a raise
+                        # later in the hook must not leave a MOVING entry.
+                        self.assertEqual(ast.unparse(statements[0]),
+                                         "V.moving_in(view)", wake)
+                        statements = statements[1:]
                         self.assertTrue(len(statements) == 1
                                         and isinstance(statements[0], ast.If)
                                         and "V.viewer_of" in ast.unparse(statements[0].test)
@@ -2994,8 +3000,11 @@ class TestTheSaveNet(unittest.TestCase):
         liveness FIRST, by the view's id, before the is_valid() test that
         would close it with the marks; its hand-over finds the survivors by
         the buffer key it keeps, never through its closed view; liveness is
-        window membership, never is_valid(); every adoption re-tests on the
-        UI thread (F9)."""
+        window membership, or a move bracket bounded by is_valid() used
+        only as a closed signal (drag-adopt): live_views asks is_valid()
+        only of a MOVING entry, before its _buffer_key, and live,
+        live_keyed and orphan_of never ask it; every adoption re-tests on
+        the UI thread (F9)."""
         poll = _code(self.VIEWER["Viewer.poll"])
         self.assertLess(poll.index("live(self.view)"),
                         poll.index("if not self.view.is_valid():"))
@@ -3011,11 +3020,35 @@ class TestTheSaveNet(unittest.TestCase):
         for asked in ("self.view.settings()", "self.view.buffer",
                       "buffer_views(self.view)"):
             self.assertNotIn(asked, hand)
-        for name in ("live", "live_views", "live_keyed", "orphan_of"):
+        for name in ("live", "live_keyed", "orphan_of"):
             self.assertNotIn("is_valid", _code(self.VIEWER[name]), name)
+        # live_views: is_valid() only on a MOVING entry, and before that
+        # entry's buffer is read (a closed view's buffer is never asked).
+        views = self.VIEWER["live_views"]
+        asks = [n for n in ast.walk(views) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Attribute)
+                and n.func.attr == "is_valid"]
+        self.assertEqual(len(asks), 1)
+        moving = [n for n in ast.walk(views)
+                  if isinstance(n, ast.comprehension)
+                  and "MOVING" in ast.unparse(n.iter)]
+        self.assertEqual(len(moving), 1)
+        self.assertIn(asks[0], list(ast.walk(moving[0])))
+        test = ast.unparse(moving[0])
+        self.assertLess(test.index("is_valid()"), test.index("_buffer_key("))
+        # live() stays "listed": it never reads MOVING.
+        self.assertNotIn("MOVING", _refs(self.VIEWER["live"]))
         adopt = _code(self.VIEWER["adopt"])
         self.assertLess(adopt.index("live_keyed(view) is not None"),
                         adopt.index("_give_keys("))
+
+    def test_a_drag_opens_and_ends_a_move_bracket(self):
+        """drag-adopt: on_pre_move's only statement puts the view in
+        MOVING, and on_post_move's first takes it out (the order is pinned
+        in TestSchemeRoutes), so a clone activated inside a drag's gap does
+        not adopt the dragged tab's document."""
+        pre = self.PDFPANE["PdfPaneListener.on_pre_move"]
+        self.assertEqual(_code(pre), "V.moving_out(view)")
 
     def test_the_work_fails_closed(self):
         """G4: every raise in the work reaches _fail_closed, which names
@@ -5627,6 +5660,9 @@ STATE = {
                "_COPY_SLOT": "restart", "_COPY_TOKENS": "restart",
                "VIEWERS": "restart", "VIEW_SETTINGS": "constant",
                "_PANELS": "restart", "_SHARED": "restart",
+               # The views inside their move bracket (drag-adopt): a reload
+               # inside a 16-126 ms bracket starts empty, as a restart does.
+               "MOVING": "restart",
                # His page_gap / page_title_size as drawn: read again at
                # every plugin_loaded (header_from_settings).
                "_HEADER": "restart", "_HEADER_SAID": "restart",

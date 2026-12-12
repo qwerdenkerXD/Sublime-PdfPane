@@ -443,8 +443,19 @@ job in flight — that is how the links race above was reproduced.
   routes still being counted, guessed as R17's ctrl+w. A listener after
   PdfPane's is `OTHER`; `later_listener` plants in it RIG-1's measured one,
   which points the tab back at the PDF in its on_pre_save (row 247, the
-  write-nothing warning). `python3 savenet_probe.py 42 47` runs those rows
-  only.
+  write-nothing warning). A mouse drag of a tab is `drag()`, as vhG and
+  movecal measured it on 4215 and 4213: `on_pre_move` with the view
+  listed; then no window lists it (`window()` None, `is_valid()` True, its
+  buffer and settings unchanged) while `during` runs -- what Sublime runs
+  inside the gap: the group's previously active view's activation, and in
+  a tear-off the new window and its placeholder's pre_close/close; then
+  the view listed in its target, its own `on_activated`, and
+  `on_post_move` (none with `stale`, a model of a bracket that never
+  ends). No `on_pre_close`, no `on_close`. Rows 1700-1702: a keyed tab
+  with a clone dragged keeps its Viewer (1700 (a)-(e): R28, R45, a
+  reorder, a kept tab, save_on_focus_lost), a dragged clone keeps its
+  Place (1701), and the closes after a drag or a stale bracket still adopt
+  (1702 (a)-(e)). `python3 savenet_probe.py 42 47` runs those rows only.
 
   Rows 9901/9902 (S1), 90029 (S7), 99202-99251 and 99232 are the repaired
   Save As's (docs/PLAN.md, *Save As of a repaired PDF writes a whole new

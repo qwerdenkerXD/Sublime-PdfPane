@@ -10941,8 +10941,9 @@ What a save of a PDF tab does now:
     `on_pre_close` and NO `on_close` (the CLOSE-SELECTED pilot, Nein), so no hand-over ran and the Split View clone's
     ctrl+s wrote 69 B of page lines over the PDF. The closed view answers `is_valid()` False within 100 ms and its
     settings read empty by +215 ms (the pilot's samples). **I1** (its own commit, so it can ship alone): every pre
-    asks `V.pdfpane_buffer` -- a live keyed view (listed in some `window.views()`, transient included; never
-    `is_valid()`, C-57), an orphan Viewer, or the content (a read-only view, C-58, holding the page lines or the PDF's
+    asks `V.pdfpane_buffer` -- a live keyed view (listed in some `window.views()`, transient included, or inside its
+    move bracket while `is_valid()`; C-57: liveness is membership, or a move bracket bounded by `is_valid()` used
+    only as a closed signal -- drag-adopt), an orphan Viewer, or the content (a read-only view, C-58, holding the page lines or the PDF's
     own bytes, named after a PDF: the `.pdf` extension in any case or a header within 1024 bytes, so a deleted PDF
     and one with junk before its header count); the first pre does the work as the keyed view, an unkeyed one for a
     live keyed view (order-independent, the attack's F7) or, with none, adopted on the spot (C-60); a raise there
@@ -11024,8 +11025,10 @@ unreadable, its marks, path and password coming from its Viewer; another package
 defeats route 3 (F6), C-58's trade -- without the read-only test a writable text buffer of blank lines Saved As over
 a PDF would be diverted, his call; a Save As from a survivor no event has adopted yet tests the target (F8): onto a new
 name it writes the page lines there (the source PDF untouched), onto another existing PDF it is adopted as that PDF and
-Sublime's overwrite confirmation is ignored; a tab whose view no window lists for one tick (a drag between windows,
-unmeasured) is re-tested on the UI thread before it hands over; the poll walks every window's views for every Viewer
+Sublime's overwrite confirmation is ignored; a tab whose view no window lists is one inside a mouse drag, and only
+between its `on_pre_move` and `on_post_move` (MEASURED: vhG 36 moves, movecal 27, all paired, 4215 and 4213); the tick
+never reads inside that gap (movecal C3: 0 of ~50,000 reads from other threads saw it), and the activation Sublime
+runs inside it is covered by the bracket (`live_views` counts a moving view while `is_valid()`); the poll walks every window's views for every Viewer
 at each tick, on the async thread. The design's declared residue of a dragged tab reordering the pres is closed by
 F7. And the same hole is open WIDER on master `7356f85` (code read; the rig to confirm): it has no hand-over at all,
 so once the original closes by any route, ctrl+w included, a save of its clone writes the page lines over the PDF.
@@ -11039,10 +11042,14 @@ the dev rig (vhG, 47c7a68, 3/3 each; `~/.claude-scratch/pdfpane/vhG/answers.md`)
 tab WITH A CLONE dragged to another group (R28) or out to a window and back (R45) loses its Viewer: for ~46 ms it is in no
 window's views while Sublime activates the clone, and on_activated's adopt_survivor takes it for closed; the clone adopts
 the document and the marks, the tab stays "loading" for good, ctrl+s from either view writes nothing and both bars say
-the marks are kept elsewhere. Class 1, being fixed (design `~/.claude-scratch/pdfpane/drag-adopt/design.md`). Without
-a clone nothing is lost (15/15)**); and another package
-whose `on_pre_close` raises before PdfPane's skips PdfPane's hand-over, since 4213's `run_view_callbacks` catches
-nothing (PdfPane's own steps are guarded so that it never does that to the others). Added by 15a: a PDF rewritten
+the marks are kept elsewhere. Class 1. Without a clone nothing is lost (15/15). **FIXED (drag-adopt, design
+`~/.claude-scratch/pdfpane/drag-adopt/design.md` rev 2.1): a view counts as open for `live_views` and everything built
+on it while it sits between its own `on_pre_move` and `on_post_move` and answers `is_valid()` (`V.MOVING`), so
+`adopt`'s re-test finds the dragged tab and refuses; `live()` stays "listed". Rows 1700-1702; the rig re-runs R28 and
+R45 (VERIFY)**); a raise in another package's `on_pre_close` does not skip PdfPane's hand-over: sublime_plugin
+(py314, byte-identical in 4213 and 4215) wraps every EventListener handler in `add_profiling`, which traps and
+prints the raise, and the next listener runs; a raising package loses only the rest of its own hook (PdfPane's own
+steps are guarded so that it never loses its own). Added by 15a: a PDF rewritten
 again and again (a running `latexmk -pvc`), or one whose identity
 changes during every read, keeps a read-back's hold, and its marks refused, for as long as it does (R3-7: declared,
 and the right wait); a change within the identity's granularity (FAT's 2 s mtime, the same size) is not seen. Added

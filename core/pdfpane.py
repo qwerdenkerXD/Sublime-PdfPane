@@ -3340,7 +3340,7 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
     # A window's PDF tabs follow its project (box 25): V.SCHEME_ROUTES names
     # these three, and each hands one pass to the UI thread, where the
-    # scheme code runs.
+    # scheme code runs (on_post_move first ends its move bracket).
     def on_load_project_async(self, window):
         # A project opened into this window, or its file saved from a
         # buffer (measured, 4213): its PDF tabs follow it in this pass.
@@ -3351,10 +3351,23 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # file no event fires; the next activation picks it up (S2).
         sublime.set_timeout(lambda: V.project_changed(window), 0)
 
+    def on_pre_move(self, view):
+        # A mouse drag of the view's tab begins its move bracket (below).
+        V.moving_out(view)
+
     def on_post_move(self, view):
-        # A PDF tab moved to another window. The synchronous move event
-        # (4213, sublime_plugin.py:918): the async one waits behind every
-        # plugin's async work. A move is not measurable on the rig (M8).
+        # First, so that a raise later in this hook cannot leave an entry.
+        V.moving_in(view)
+        # Every mouse drag of any view's tab: to another group, into a new
+        # window, or a reorder inside its group (movecal). The synchronous
+        # move events (4213, sublime_plugin.py:918): the async one waits
+        # behind every plugin's async work. Measured on the rig (vhG 36
+        # moves, movecal 27, 4215 and 4213, every one paired): the view is
+        # listed at on_pre_move, then no window lists it while Sublime
+        # activates the group's previously active view, and it is listed
+        # again before on_post_move. live_views counts it inside that
+        # bracket while it answers is_valid(), so a clone activated in the
+        # gap does not adopt the tab's document (V.MOVING).
         # Any view of a keyed buffer (T-wrong-2): a clone moved to another
         # window follows that window's scheme.
         if V.viewer_of(view):
