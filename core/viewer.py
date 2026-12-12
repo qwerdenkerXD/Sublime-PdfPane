@@ -12612,7 +12612,12 @@ class Viewer:
         u = e.file["u"]
         if verdict == "ok" and self.history.snap_cap(u.get("snap")) is None:
             cap = checked.ucap.get(e.obj)
-            if cap is None:
+            sub = ((cap or {}).get("mark", {}).get("dict", {}).get("v", {})
+                   .get("Subtype") or {}).get("v")
+            if cap is None or (e.kind not in ("", "Unknown")
+                               and sub != e.kind):
+                # Not there, or another kind of object took its number (a
+                # recompile's): gone, as the script says it of a snapshot.
                 verdict = "gone"
             elif history.digest(cap) != u.get("snap"):
                 verdict = "changed"

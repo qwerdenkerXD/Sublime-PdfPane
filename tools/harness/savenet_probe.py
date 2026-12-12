@@ -27074,6 +27074,115 @@ saveIncremental(); print("OK");
           and notes_in(path) == ["theirs"], repr((shows, first, second, at)))
 
 
+@row(9921)
+def _():
+    """Reviewer's: the rig's own fixtures, a note on p.21 (page object 295;
+    the rebuild k2.pdf has page 22 at 295), removed and saved, k2.pdf copied
+    over, Reload, ctrl+z; then a pending relink flushed over the rebuild."""
+    FX = "/home/franz/.claude-scratch/pdfpane/vhI/fx"
+    for page in (15, 20):
+        path = copy_of("k.pdf", os.path.join(FX, "verify.pdf"))
+        saved_notes(path, ["probe note"], page=page)
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        viewer.remove_annotation(record_of(viewer, "probe note", page=page))
+        saved(view, viewer)
+        next_second()
+        shutil.copyfile(os.path.join(FX, "k2.pdf"), path)
+        reload_tab(view)
+        run_for(3000)
+        viewer = V.for_view(view)
+        annots_ready(viewer)
+        wait_for(lambda: viewer.marks_verified)
+        said = z(view)
+        print("row 9921 p.%d: z %r" % (page + 1, said))
+        check("row 9921 p.%d: the recompile's refusal names the gone note"
+              % (page + 1), said == ["PdfPane: that note is no longer in "
+              "k.pdf as PdfPane removed it (it is gone from the file) -- not "
+              "put back"], repr(said))
+    # The flush: the relink pending, then the rebuild copied over.
+    path = copy_of("k.pdf", os.path.join(FX, "verify.pdf"))
+    saved_notes(path, ["probe note"], page=20)
+    view, viewer = open_tab(path)
+    annots_ready(viewer)
+    viewer.remove_annotation(record_of(viewer, "probe note", page=20))
+    saved(view, viewer)
+    next_second()
+    z(view)
+    shutil.copyfile(os.path.join(FX, "k2.pdf"), path)
+    viewer.stat()
+    printed = console(lambda: ctrl_s(view))
+    run_for(1500)
+    wait_for(lambda: viewer.annots_state in ("ready", "failed"))
+    print("row 9921 flush: console %r" % printed[-300:])
+    check("row 9921 flush: not written (it is gone from the file)",
+          "not written (it is gone from the file)" in printed,
+          repr(printed[-300:]))
+
+
+@row(9922)
+def _():
+    """A recompile that gives the removed note's object number to another
+    object -- a font, a Link annotation on the page -- took the note: ctrl+z
+    is refused "(it is gone from the file)", never "(it was changed by
+    another program)" (the RQ7 review's item 2). And a digest record (a
+    password PDF after a restart, 9.2) judged in Python the same way: a
+    Link under its number is "gone", a Text whose digest differs is
+    "changed". Reverts R-rq7e (no /Type and /Subtype check in the script:
+    "changed"), R-rq7f (none in _u_verdict: the digest arm "changed")."""
+    for label, obj10, annots in (
+            ("font", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+                     b">>", b""),
+            ("link", b"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] "
+                     b"/Border [0 0 0] >>", b" /Annots [10 0 R]")):
+        path = os.path.join(folder(), "reused %s.pdf" % label)
+        undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"") % b"alpha"])
+        view, viewer = open_tab(path)
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        saved(view, viewer)
+        next_second()
+        built = path + ".new"
+        _write_objs(built, {
+            1: b"<< /Type /Catalog /Pages 2 0 R >>",
+            2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+               b"/Contents 6 0 R" + annots + b" >>",
+            6: b"<< /Length 0 >>\nstream\n\nendstream",
+            10: obj10})
+        shutil.copyfile(built, path)
+        os.remove(built)
+        reload_tab(view)
+        run_for(3000)
+        viewer = V.for_view(view)
+        annots_ready(viewer)
+        wait_for(lambda: viewer.marks_verified)
+        said = z(view)
+        print("row 9922 %s: z %r" % (label, said))
+        check("row 9922: its number reused for a %s -- refused, the note is "
+              "gone" % label,
+              said == ["PdfPane: that note is no longer in reused %s.pdf as "
+                       "PdfPane removed it (it is gone from the file) -- not "
+                       "put back" % label] and not viewer.pending,
+              repr(said))
+    # [model] the digest record's verdict, by _u_verdict itself.
+    def cap_of(sub, contents):
+        return {"mark": {"ref": {"n": 10, "g": 0}, "dict": {"t": "d", "v": {
+            "Type": {"t": "name", "v": "Annot"},
+            "Subtype": {"t": "name", "v": sub},
+            "Contents": {"t": "s", "v": contents}}}}, "popup": None}
+    host = types.SimpleNamespace(history=types.SimpleNamespace(
+        snap_cap=lambda sid: None))
+    entry = types.SimpleNamespace(obj=10, kind="Text",
+                                  file={"u": {"snap": "not this digest"}})
+    verdicts = [V.Viewer._u_verdict(host, entry, types.SimpleNamespace(
+        u={10: "ok"}, ucap={10: cap}))
+        for cap in (cap_of("Link", ""), cap_of("Text", "theirs"), None)]
+    print("row 9922 digest: %r" % verdicts)
+    check("row 9922: [model] a digest record -- a Link under its number is "
+          "gone, a Text that differs changed, none gone",
+          verdicts == ["gone", "changed", "gone"], repr(verdicts))
+
+
 @row(1636)
 def _():
     """12 relinks on one page in one save: all back, in their order, and
@@ -28561,7 +28670,8 @@ def _():
     its page still there: ctrl+z is refused "(it is gone from the file)",
     never "(its page is not where it was)". And a page another program
     replaced, the unlinked note kept: "(the page it was on is gone from the
-    file)", and at a flush "not written (its page is gone)". Revert R-rq7: unlinkVerdict's page check before the note's,
+    file)", and at a flush "not written (its page is gone)" under the bar's
+    "(it was changed by another program)". Revert R-rq7: unlinkVerdict's page check before the note's,
     with no search for the page object (both arms "its page is not where
     it was")."""
     def removed_and_saved(name):
@@ -28627,10 +28737,17 @@ saveIncremental();
     printed = console(lambda: ctrl_s(view))
     run_for(1500)
     wait_for(lambda: viewer.annots_state in ("ready", "failed"))
-    print("row 1665 at flush: console %r" % printed[-300:])
+    sync = view.get_status("pdfpane_sync")
+    print("row 1665 at flush: console %r; sync %r" % (printed[-300:], sync))
     check("row 1665: a replaced page at the flush -- not written, its page "
           "is gone", "not written (its page is gone)" in printed,
           repr(printed[-300:]))
+    # PdfPane never writes a page tree (its saves only append, and put
+    # /Annots on the pages there): a page object gone from it is another
+    # program's change, which the bar says.
+    check("row 1665: a replaced page at the flush -- the bar says another "
+          "program changed it", sync == orphan_bar(1, path, "other"),
+          repr(sync))
 
 
 @row(1635)

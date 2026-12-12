@@ -263,7 +263,9 @@ saveIncremental();
         """The dev rig's RQ7: a recompile copied over the file renumbers
         every page object and holds no note. Its page is there (a new
         object at the same index), the note is not: "gone", never "page"
-        (its page did not move); the flush orphans it "gone" too."""
+        (its page did not move), also where the old page's number is
+        another page now or the note's number another object; the flush
+        orphans it "gone" too."""
         for name, backend in self.each_tool():
             path = self.pdf(annots=(4, 5, 6))
             done = backend.apply_annotations(
@@ -281,6 +283,35 @@ saveIncremental();
             self.assertEqual(checked.u, {4: "gone"}, name)
             back = backend.apply_annotations(path, relinks=[(rec, None)])
             self.assertEqual(back.orphans, [("relink", 0, "gone")], name)
+            # The rebuild gives the old page's number to ANOTHER page, and
+            # the note's number to a font or a Link annotation: still
+            # "gone" -- the mark's own checks come first (the review of
+            # a218b64: k2.pdf's p.22 is verify.pdf's p.21 object 295).
+            for obj4 in (None,
+                         b"<< /Type /Font /Subtype /Type1 /BaseFont "
+                         b"/Helvetica >>",
+                         b"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] "
+                         b"/Border [0 0 0] >>"):
+                objs = {
+                    1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                    2: b"<< /Type /Pages /Count 2 /Kids [8 0 R 3 0 R] >>",
+                    3: (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 "
+                        b"400] /Contents 9 0 R >>"),
+                    8: (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 "
+                        b"400] /Contents 9 0 R%s >>"
+                        % (b" /Annots [4 0 R]" if obj4 and b"Link" in obj4
+                           else b"")),
+                    9: b"<< /Length 0 >>\nstream\n\nendstream"}
+                if obj4:
+                    objs[4] = obj4
+                write_pdf(path, objs)
+                _m, checked = backend.annotations(
+                    path, check={"u": [rec], "s": []})
+                self.assertEqual(checked.u, {4: "gone"}, (name, obj4))
+                back = backend.apply_annotations(path,
+                                                 relinks=[(rec, None)])
+                self.assertEqual(back.orphans, [("relink", 0, "gone")],
+                                 (name, obj4))
 
     def test_edit_then_restore_is_canonical_for_a_freetext(self):
         for name, backend in self.each_tool():
