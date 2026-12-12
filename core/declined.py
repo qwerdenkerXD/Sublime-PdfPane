@@ -94,15 +94,22 @@ def _base(path):
 
 #: "this tab" in a line of the PDF's tab, as a whole phrase.
 _THIS_TAB = re.compile(r"\b[Tt]his tab\b")
+#: "Reload" in a line of the PDF's tab: the command PdfPane: Reload, which
+#: acts on the view it runs in -- from a .tex it is not even offered.
+_RELOAD = re.compile(r"\bReload\b")
 
 
 def told_on_source(line, pdf_path, names=()):
     """A line of the PDF's tab as it is told on the view a forward-search
-    press came from (the .tex's `pdfpane_forward`): there "this tab" would
-    be the .tex, so it names the PDF's tab -- "x.pdf's tab" -- and the
-    PDF's own bar keeps its words (the review of fwd-refuse, F1,
-    2026-12-12). The PDF's path and name and `names` (the .tex's) are
-    never rewritten, so a file called "this tab.pdf" keeps its name."""
+    press came from (the .tex's `pdfpane_forward`), true there (the review
+    of fwd-refuse, F1, 2026-12-12): "this tab" would be the .tex, so it
+    names the PDF's tab -- "x.pdf's tab" -- and a remedy that is PdfPane:
+    Reload, which does nothing from the .tex (not visible, not enabled, its
+    run returns there), says where it works -- "PdfPane: Reload in x.pdf's
+    tab reads it again", "Reload in x.pdf's tab, then search again". Every
+    other remedy works from the .tex and stays. The PDF's own bar keeps its
+    words. The PDF's path and name and `names` (the .tex's) are never
+    rewritten, so a file called "this tab.pdf" keeps its name."""
     name = _base(pdf_path)
     if not line or not name:
         return line
@@ -110,7 +117,10 @@ def told_on_source(line, pdf_path, names=()):
                   key=len, reverse=True)
     parts = re.split("(%s)" % "|".join(map(re.escape, kept)), line)
     tab = "%s's tab" % name
-    return "".join(part if index % 2 else _THIS_TAB.sub(tab, part)
+
+    def true_there(part):
+        return _RELOAD.sub("Reload in " + tab, _THIS_TAB.sub(tab, part))
+    return "".join(part if index % 2 else true_there(part)
                    for index, part in enumerate(parts))
 
 

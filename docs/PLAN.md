@@ -1947,7 +1947,25 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   "this tab's mutool runs in WSL's …", the marks' "your N marks in this tab"). Rows: OPK6's item-P arm, OPK10 (a
   "this tab's mutool" line), OPK11 new (a kept press dropped at `changed`), forward_line_probe N3 (it pinned the .tex's
   line as the PDF's word for word; now with the PDF's tab named), test_declined `TestToldOnSource` (a PDF
-  named "this tab.pdf" keeps its name); red on 1834d27 and on the teller without it (`reverts.out`, R6). `Viewer.will_repeat` is gone: every press
+  named "this tab.pdf" keeps its name); red on 1834d27 and on the teller without it (`reverts.out`, R6).
+  **The remedies, from the .tex** (the review's F1 follow-up, measured headlessly, focus_sel_probe OPK12): PdfPane:
+  Reload in the .tex is not visible and not enabled (so the palette hides it, a measured Sublime fact) and a direct
+  run reloads and reopens nothing -- so every Reload remedy told on the .tex says where it works, "PdfPane: Reload in
+  x.pdf's tab reads it again" / "tries again" / "when it is back", "then PdfPane: Reload in x.pdf's tab" (a gone
+  tool's remedy), "Reload in x.pdf's tab, then search again" (a dropped press), by the same `told_on_source`; the
+  PDF's own bar keeps "PdfPane: Reload". The rest work from the .tex and stay: "try again (in a moment)" (press
+  again), "close x.pdf's tab and open x.pdf again" (item P, a stuck tab's "close x.pdf's tab and open the PDF
+  again" / "Close x.pdf's tab without saving, copy that file over ..."), "see "PdfPane: Status"" (a window command:
+  from the .tex its subject is the .tex, and its Open PDF tabs part carries the PDF tab's own line and its Tools
+  part every place's tools, OPK12), "see the console", "restart Sublime", a setting to set ("synctex", synctex_path,
+  a tool path), "rebuild with -synctex=1" / the stale "rebuild it", "map it to a drive letter, or copy the PDF
+  somewhere local", "is this the right PDF?". Browse… and the findpdf lines are the .tex's own (said by the command
+  on the .tex), never through the teller. Rows: OPK10 (a kept tab's "PdfPane: Reload tries again"), OPK11 (a dropped
+  press's two Reload clauses), forward_line_probe N3 and N4 (a failed reload's "Reload tries again", both branches),
+  test_declined `test_reload_says_where_it_works`; red on f2d08cb and with the Reload rewrite dropped (`reverts.out`,
+  R7); OPK12 green on both (a measurement).
+  **Declared (class 3):** another file name in a told line that contains "this tab" or "Reload" (a sidecar, a tool
+  path; the PDF's and the .tex's own names are protected) is rewritten in that line on the .tex. `Viewer.will_repeat` is gone: every press
   not run now takes the same refocus (`elif not sublime.retired`). Rows: focus_sel_probe OPK6 rewritten (the real
   `disk_allows`, five arms: the four refusals and the retired dialog), OPK3 made truly locked (its explicit ask
   recorded), OPK7 on a real `writing` keep, OPK10 new (the kept, unlocked tab); disk_probe Y10 new (real files:

@@ -1614,8 +1614,9 @@ def _():
     """His decision 2026-12-12 ("Stay in the .tex"): a tab kept with no
     Viewer and NOT locked (its file missing, its load failed) refuses the
     press: the keyboard back on the .tex, the tab's own line told there
-    and kept on the tab -- there its "this tab's" names the PDF's tab (the
-    review's F1; red on 1834d27). Revert: that branch's plain
+    and kept on the tab -- there its "this tab's" names the PDF's tab and
+    its PdfPane: Reload says where it works (the review's F1; red on
+    1834d27, the Reload clause red on f2d08cb). Revert: that branch's plain
     `return V.say_own_line(view)` (master's)."""
     window, tex, view, v = tex_with_pdf("tex-first")
     try:
@@ -1623,9 +1624,12 @@ def _():
         window.focus_view(tex)
         name = os.path.basename(v.path)
         own = ("PdfPane: could not open %s -- this tab's mutool runs in "
-               "WSL's Debian, which cannot reach %s on a network share"
-               % (name, name))
-        own_tex = own.replace("this tab's", "%s's tab's" % name)
+               "WSL's Debian, which cannot reach %s on a network share; "
+               "PdfPane: Reload tries again" % (name, name))
+        own_tex = ("PdfPane: could not open %s -- %s's tab's mutool runs in "
+                   "WSL's Debian, which cannot reach %s on a network share; "
+                   "PdfPane: Reload in %s's tab tries again"
+                   % (name, name, name, name))
         view.set_status("pdfpane_err", own)
         del V.VIEWERS[view.id()]
         try:
@@ -1652,8 +1656,10 @@ def _():
     """The review's F1, master's older route: a press kept while a build
     writes the PDF, and the build ends `changed`: the press is dropped and
     its .tex is told the PDF's held line -- "since this tab read it" there
-    names the PDF's tab, the PDF's own line keeps "this tab". Red on
-    1834d27. Revert: the teller without declined.told_on_source."""
+    names the PDF's tab, its Reload remedies say "in x.pdf's tab" (PdfPane:
+    Reload does nothing from the .tex, OPK12), the PDF's own line keeps its
+    words. Red on 1834d27, and on f2d08cb (the Reload clauses). Revert:
+    the teller without declined.told_on_source."""
     window, tex, view, v = tex_with_pdf("pdf-first")
     try:
         v._enter(V.declined.WRITING, V.file_state(v.path))
@@ -1665,13 +1671,73 @@ def _():
         name = os.path.basename(v.path)
         told = tex.get_status(V.FORWARD_STATUS_KEY) or ""
         held = view.get_status(V.declined.DISK_STATUS) or ""
+        want = ("PdfPane: %s changed on disk (its date or size) since %s's "
+                "tab read it -- PdfPane: Reload in %s's tab reads it again "
+                "-- the forward search was not run; Reload in %s's tab, then "
+                "search again" % (name, name, name, name))
         check("OPK11 a kept press dropped at `changed`: the .tex's line "
-              "names the PDF's tab, the PDF's keeps \"this tab\"",
-              kept == 1 and not world.searched and "this tab" not in told
-              and "since %s's tab read it" % name in told
-              and "since this tab read it" in held
-              and told.replace("%s's tab" % name, "this tab") == held,
+              "names the PDF's tab and where Reload works, the PDF's keeps "
+              "its words", kept == 1 and not world.searched and told == want
+              and held == want.replace("%s's tab" % name, "this tab")
+              .replace("Reload in this tab", "Reload"),
               "kept=%d told=%r held=%r" % (kept, told, held))
+    finally:
+        done(window, view, v)
+
+
+@row("OPK12")
+def _():
+    """The review's F1, its remedies: which remedy of a line told on the
+    .tex works FROM the .tex. Measured, the premise of told_on_source's
+    Reload rewrite: PdfPane: Reload in the .tex is not visible and not
+    enabled (Sublime's palette hides such a row, a measured fact), and a
+    direct run there reloads nothing and reopens nothing. PdfPane: Status
+    from the .tex works: its text holds the PDF tab's own line (Open PDF
+    tabs; its Tools part is every place's whatever the subject). Green on
+    f2d08cb too: a
+    measurement, not a change."""
+    window, tex, view, v = tex_with_pdf("pdf-first")
+    try:
+        own = ("PdfPane: could not open %s -- see the console; PdfPane: "
+               "Reload tries again" % os.path.basename(v.path))
+        view.set_status("pdfpane_err", own)
+        reloads, reopens = [], []
+        real_reload, real_reopen = v.reload, V.reopen
+        v.reload = lambda *a, **k: reloads.append(a)
+        V.reopen = lambda *a, **k: reopens.append(a)
+        try:
+            command = P.PdfPaneReloadCommand(tex)
+            shown, enabled = command.is_visible(), command.is_enabled()
+            command.run(None)
+            sublime.drain()
+        finally:
+            v.reload, V.reopen = real_reload, real_reopen
+        check("OPK12 PdfPane: Reload in the .tex: hidden, disabled, and a "
+              "run does nothing",
+              not shown and not enabled and not reloads and not reopens,
+              "visible=%s enabled=%s reloads=%d reopens=%d" % (
+                  shown, enabled, len(reloads), len(reopens)))
+        # Status's parts that depend on where it runs: its subject is the
+        # view in front (status.subject_of); its Tools part takes no
+        # subject at all (status_lines calls tools_lines()), and the fake
+        # backend has no tools to list.
+        # He runs it in the .tex's window, Sublime's active one.
+        window.focus_view(tex)
+        real_active = sublime.active_window
+        sublime.active_window = lambda: window
+        try:
+            subject = P.status.subject_of(window)
+            tabs = "\n".join(P.status.tabs_lines([window]))
+            sync = "\n".join(P.status.synctex_lines(subject))
+        finally:
+            sublime.active_window = real_active
+        check("OPK12 PdfPane: Status from the .tex: about the .tex, and the "
+              "PDF tab's own line is in it",
+              subject is tex and own in tabs
+              and "This tab is a LaTeX source file" in sync,
+              "subject=%s own=%s" % (getattr(subject, "_id", None),
+                                     own in tabs))
+        view.erase_status("pdfpane_err")
     finally:
         done(window, view, v)
 

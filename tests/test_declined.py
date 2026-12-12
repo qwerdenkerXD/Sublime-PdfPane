@@ -183,10 +183,32 @@ class TestToldOnSource(unittest.TestCase):
         self.assertEqual(
             declined.told_on_source(declined.disk_line(self.PDF), self.PDF),
             "PdfPane: main.pdf changed on disk (its date or size) since "
-            "main.pdf's tab read it -- PdfPane: Reload reads it again")
+            "main.pdf's tab read it -- PdfPane: Reload in main.pdf's tab "
+            "reads it again")
         self.assertEqual(declined.told_on_source(
             "This tab's mutool cannot reach it", self.PDF),
             "main.pdf's tab's mutool cannot reach it")
+
+    def test_reload_says_where_it_works(self):
+        """PdfPane: Reload does nothing from the .tex (focus_sel_probe
+        OPK12): every Reload remedy names the PDF's tab there."""
+        pdf = self.PDF
+        self.assertEqual(
+            declined.told_on_source(declined.press_dropped_line(
+                declined.disk_line(pdf), declined.CHANGED), pdf),
+            "PdfPane: main.pdf changed on disk (its date or size) since "
+            "main.pdf's tab read it -- PdfPane: Reload in main.pdf's tab "
+            "reads it again -- the forward search was not run; Reload in "
+            "main.pdf's tab, then search again")
+        self.assertEqual(
+            declined.told_on_source(declined.failed_line(pdf, "boom"), pdf),
+            "PdfPane: main.pdf changed on disk and could not be read "
+            "(boom) -- PdfPane: Reload in main.pdf's tab tries again")
+        self.assertEqual(declined.told_on_source(
+            "PdfPane: could not open main.pdf -- set mutool_path, then "
+            "PdfPane: Reload", pdf),
+            "PdfPane: could not open main.pdf -- set mutool_path, then "
+            "PdfPane: Reload in main.pdf's tab")
 
     def test_names_are_kept(self):
         pdf = "/w/this tab.pdf"
@@ -198,12 +220,19 @@ class TestToldOnSource(unittest.TestCase):
             "PdfPane: this tab.tex is not part of main.pdf", self.PDF,
             ("/w/this tab.tex", "this tab.tex")),
             "PdfPane: this tab.tex is not part of main.pdf")
+        pdf = "/w/Reload.pdf"
+        self.assertEqual(declined.told_on_source(
+            "PdfPane: Reload.pdf is not there -- PdfPane: Reload when it "
+            "is back", pdf),
+            "PdfPane: Reload.pdf is not there -- PdfPane: Reload in "
+            "Reload.pdf's tab when it is back")
 
     def test_nothing_else_changes(self):
         for line in ("PdfPane: main.pdf is no longer on disk", "",
                      "PdfPane: main.pdf is changing on disk -- try again "
                      "in a moment", "PdfPane: this tabular page",
-                     "PdfPane: synthis tab"):
+                     "PdfPane: synthis tab", "PdfPane: after a reload",
+                     "PdfPane: Reloaded main.pdf"):
             self.assertEqual(declined.told_on_source(line, self.PDF), line)
         self.assertEqual(declined.told_on_source("close this tab", None),
                          "close this tab")

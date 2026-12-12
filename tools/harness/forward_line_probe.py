@@ -876,8 +876,11 @@ def n3(state, seen, ending):
     held = BAR.keyed(view).get(V.declined.DISK_STATUS)
     # On the .tex its "this tab" names the PDF's tab (the review of
     # fwd-refuse, F1): "since this tab read it" there is the .tex.
-    told = held and held.replace(
-        "this tab", "%s's tab" % os.path.basename(path))
+    # And its Reload says where it works: PdfPane: Reload does nothing
+    # from the .tex (focus_sel_probe OPK12).
+    tab = "%s's tab" % os.path.basename(path)
+    told = held and held.replace("this tab", tab).replace(
+        "Reload", "Reload in " + tab)
     check("%s: TEX = the PDF's held line naming the PDF's tab, '%s', and "
           "only it" % (label, ending[-28:]),
           held is not None and held.endswith(ending) and tex_line() == told
@@ -927,9 +930,16 @@ def n4(branch):
     else:
         said = BAR.keyed(view).get(V.declined.DISK_STATUS)
         expected = V.declined.failed_line(path, "boom")
-    check("%s: TEX = the PDF's line (%r)" % (label, (expected or "")[:40]),
-          said == expected and tex_line() == said and not RUNS,
-          repr((tex_line(), said)))
+    # On the .tex its Reload says where it works (the review of
+    # fwd-refuse, F1's remedies: PdfPane: Reload does nothing from the
+    # .tex, focus_sel_probe OPK12); the PDF's line keeps its words.
+    told = expected.replace(
+        "PdfPane: Reload", "PdfPane: Reload in %s's tab"
+        % os.path.basename(path))
+    check("%s: TEX = the PDF's line, its Reload in the PDF's tab (%r)"
+          % (label, (expected or "")[:40]),
+          said == expected and tex_line() == told and told != said
+          and not RUNS, repr((tex_line(), said)))
     advance()
 
 
