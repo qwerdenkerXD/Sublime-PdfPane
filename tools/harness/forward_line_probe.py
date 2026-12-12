@@ -874,10 +874,15 @@ def n3(state, seen, ending):
     vr._enter(state, seen(path))
     deliver(before)                         # a run started there, if any
     held = BAR.keyed(view).get(V.declined.DISK_STATUS)
-    check("%s: TEX = the PDF's held line, '%s', and only it"
-          % (label, ending[-28:]),
-          held is not None and held.endswith(ending) and tex_line() == held
-          and [w[3] for w in writes_on(tex, "set_status")] == [held],
+    # On the .tex its "this tab" names the PDF's tab (the review of
+    # fwd-refuse, F1): "since this tab read it" there is the .tex.
+    told = held and held.replace(
+        "this tab", "%s's tab" % os.path.basename(path))
+    check("%s: TEX = the PDF's held line naming the PDF's tab, '%s', and "
+          "only it" % (label, ending[-28:]),
+          held is not None and held.endswith(ending) and tex_line() == told
+          and "this tab" not in told
+          and [w[3] for w in writes_on(tex, "set_status")] == [told],
           repr((tex_line(), held)))
     check("%s: the dropped press never ran: no synctex, the PDF unmoved, "
           "no PDF answer" % label,

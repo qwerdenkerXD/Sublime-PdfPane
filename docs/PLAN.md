@@ -1945,7 +1945,8 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   `disk_line` ("since this tab read it", a dropped kept press), item P's remedy (`password_now_remedy`: "close this
   tab and open x.pdf again"), a kept tab's `pdfpane_err` (`NOT_OPEN_FACT` "is not open in this tab", `unreachable`'s
   "this tab's mutool runs in WSL's …", the marks' "your N marks in this tab"). Rows: OPK6's item-P arm, OPK10 (a
-  "this tab's mutool" line), OPK11 new (a kept press dropped at `changed`), test_declined `TestToldOnSource` (a PDF
+  "this tab's mutool" line), OPK11 new (a kept press dropped at `changed`), forward_line_probe N3 (it pinned the .tex's
+  line as the PDF's word for word; now with the PDF's tab named), test_declined `TestToldOnSource` (a PDF
   named "this tab.pdf" keeps its name); red on 1834d27 and on the teller without it (`reverts.out`, R6). `Viewer.will_repeat` is gone: every press
   not run now takes the same refocus (`elif not sublime.retired`). Rows: focus_sel_probe OPK6 rewritten (the real
   `disk_allows`, five arms: the four refusals and the retired dialog), OPK3 made truly locked (its explicit ask
