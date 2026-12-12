@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Rebuild verify.pdf and verify.json, the fixture with one case per page.
+"""Rebuild verify.pdf and verify.json, the fixture with one case per page,
+and verify-recompiled.pdf, its recompile (build_recompiled).
 
     python3 tests/fixtures/build-verify-fixture.py
 
@@ -57,6 +58,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "verify.tex")
 PDF = os.path.join(HERE, "verify.pdf")
 MANIFEST = os.path.join(HERE, "verify.json")
+RECOMPILED = os.path.join(HERE, "verify-recompiled.pdf")
 
 INDEX_CHUNK = 64        # viewer.INDEX_CHUNK; viewer.py cannot be imported
                         # outside Sublime, so the number is repeated here
@@ -356,11 +358,45 @@ def build():
     return manifest
 
 
+# The padding loop of verify.tex, and the page it stops at in the recompile.
+PADDING = r"\ifnum\value{page}<67 \repeat"
+PADDING_RECOMPILED = r"\ifnum\value{page}<57 \repeat"
+
+
+def build_recompiled():
+    """verify-recompiled.pdf: verify.tex recompiled after an edit, as a
+    reader's PDF is copied over by a build -- the padding loop cut from page
+    67 to 57 (60 pages; pages 1-58 hold the same text), pdflatex's output
+    with no annotations, as a real recompile gives. Its page objects are
+    renumbered against verify.pdf's (p.16 is 268 0 R there, 264 0 R here;
+    verify.pdf's p.21, 295 0 R, is p.22 here) and the numbers of
+    verify.pdf's notes are free: the undo's relink check over a recompile
+    (savenet_probe rows 9921, 9922; the dev rig's RQ7, 2026-12-12)."""
+    workdir = tempfile.mkdtemp(prefix="pdfpane-verify-")
+    try:
+        with open(SOURCE, encoding="utf-8") as f:
+            source = f.read()
+        if source.count(PADDING) != 1:
+            raise SystemExit("verify.tex's padding loop is not %r" % PADDING)
+        with open(os.path.join(workdir, "verify.tex"), "w",
+                  encoding="utf-8", newline="\n") as f:
+            f.write(source.replace(PADDING, PADDING_RECOMPILED))
+        write_figure(os.path.join(workdir, "verify-figure.png"))
+        shutil.copyfile(pdflatex(workdir), RECOMPILED)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 if __name__ == "__main__":
     manifest = build()
+    build_recompiled()
     with open(PDF, "rb") as f:
         data = f.read()
     print("verify.pdf  %d bytes  %d pages  failed page %d  sha256 %s"
           % (len(data), manifest["pages"], manifest["failed_page"],
              hashlib.sha256(data).hexdigest()))
+    with open(RECOMPILED, "rb") as f:
+        data = f.read()
+    print("verify-recompiled.pdf  %d bytes  sha256 %s"
+          % (len(data), hashlib.sha256(data).hexdigest()))
     sys.exit(0)

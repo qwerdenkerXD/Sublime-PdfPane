@@ -1412,42 +1412,45 @@ compared by mark id).
 
 **Undo in a clone (VERIFY box 525, the dev rig 2026-12-11; fixed 2026-12-11):** a step's reveal and flash land in the view the key or menu was used in (his C6b rule) -- ctrl+z/ctrl+y, Edit ▸ Undo/Redo and the swapped soft_undo/soft_redo/redo_or_repeat, Discard, and Remove of a pending mark -- judged and scrolled in that view's own rows; from the tab nothing changed, and a forward search still lands in the tab (X-CLONE-FWD). The flash is the buffer's, drawn in every view. native_probe row 127; clone inventory `_in_sight` T→P. Declared (class 3): the reveal's retry stops once its clone is closed, and no row pins that stop (the reviewer's probe rows 9004a/b in `~/.claude-scratch/pdfpane/undo-clone-review/review_probe.py` do).
 
-**A recompile's refusal named a page that had not moved (the dev rig's RQ7, 2026-12-12; fixed 2026-12-12 in a218b64
-and, after its review, on top of it; lying lines, class 1):** a saved removal, then a recompile copied over the file,
-then ctrl+z said "that note is no longer in k.pdf as PdfPane removed it (its page is not where it was)" while p.16 was
-there. The read's relink check (3.4, `unlinkVerdict`) answered "page" for any page object at the record's index other
-than the one the mark was taken from, before it looked at the mark: a recompile renumbers every page object (verify.pdf's
-p.16 is 268 0 R, the rig's rebuild has 264 0 R and no object 571). a218b64 searched the page tree for the old page
-object first, which still lied where the rebuild gives the old number to ANOTHER page (32 of verify.pdf's 70 page
-numbers are pages in k2.pdf; p.21's 295 0 R is k2's p.22: "(its page is not where it was)", and at the flush "not
-written (its page is not the page it was removed from)"); and a rebuild that gives the mark's own number to another
-object (a font, a /Link) read "changed" and said "(it was changed by another program)". Now the mark's own checks
-come first: "gone" where its number holds nothing, or an object that is not the mark's kind (a /Type or a /Subtype
-other than its snapshot's; a digest record (9.2), which has no snapshot, carries the entry's kind (`_urec`) and the
-script compares the /Subtype with it, at the read and at the flush alike) -- a recompile: "(it is gone from the file)", at the flush "not written (it is gone from the file)"; then "changed".
-Only then the page: "page" where the page object it was taken from is a page at another index ("(its page is not
-where it was)", kept, as the flush's "not written (its page is not the page it was removed from)"); "nopage" where it
-is no page of the file any more: "(the page it was on is gone from the file)", at the flush "not written (its page
-is gone)" (`orphan_causes`) under the bar's "N of your change(s) no longer fit X (it was changed by another program)"
--- true: PdfPane's saves only append and put /Annots on the pages there, it never writes a page tree, so a page
-object gone from it is another program's change. "linked" last (it compares page indices, which an insertion
-shifts). Declared (class 3, rare): a mark still in the file whose page object another program removed while giving
-its number to another page reads "page". The page objects' indices come from the one /Annots pass (`annotsIndex`,
-no second pass). Rows: savenet_probe 1665 (a recompile; a page replaced, the mark kept; the same at the flush, its
-bar), 9921 (the rig's fixtures: notes on p.16 and p.21, and the flush), 9922 (the note's number reused by a font and
-by a /Link; a digest record made by `_urec`, through the real script on both tools, read and flush: a /Link under its
-number on its page, on another page, its page renumbered, listed nowhere, and the rig's p.21 recompile, all "gone";
-a note with its own odd /Type, untouched, fits); `test_undo_scripts` "a recompile takes the note, not its page" (both tools, with
-the old page's number another page's and the note's a font's or a Link's), "a page moved" a real insertion ("page")
-beside a record whose page object is no page ("nopage"); `test_history` "a relink refusal names what the read
-found". Red on master 571d9d1: 1665 (the rig's exact line); red on a218b64: 9921 p.21 and its flush, 9922's font and
-link; on 4665b12 the digest arms read "linked", "page", "linked", "nopage" (its re-review; the row itself raises there,
-`_urec` took no kind) and an odd own /Type read "gone".
-Reverts, each red: R-rq7 (master's page check: 1665's three arms), R-rq7g (a218b64's order, the page before the
+**A recompile's refusal named a page that had not moved (the dev rig's RQ7, 2026-12-12; fixed 2026-12-12 in a218b64 and,
+after its review, on top of it; lying lines, class 1):** a saved removal, then a recompile copied over the file, then
+ctrl+z said "that note is no longer in k.pdf as PdfPane removed it (its page is not where it was)" while p.16 was there.
+The read's relink check (3.4, `unlinkVerdict`) answered "page" for any page object at the record's index other than the
+one the mark was taken from, before it looked at the mark: a recompile renumbers every page object (verify.pdf's p.16 is
+268 0 R, the rig's rebuild has 264 0 R and no object 571). a218b64 searched the page tree for the old page object first,
+which still lied where the rebuild gives the old number to ANOTHER page (32 of verify.pdf's 70 page numbers are pages in
+k2.pdf; p.21's 295 0 R is k2's p.22: "(its page is not where it was)", and at the flush "not written (its page is not
+the page it was removed from)"); and a rebuild that gives the mark's own number to another object (a font, a /Link) read
+"changed" and said "(it was changed by another program)". Now the mark's own checks come first: "gone" where its number
+holds nothing, or an object that is not the mark's kind (a /Type or a /Subtype other than its snapshot's; a digest
+record (9.2), which has no snapshot, carries the entry's kind (`_urec`) and the script compares the /Subtype with it, at
+the read and at the flush alike) -- a recompile: "(it is gone from the file)", at the flush "not written (it is gone
+from the file)"; then "changed". Only then the page: "page" where the page object it was taken from is a page at another
+index ("(its page is not where it was)", kept, as the flush's "not written (its page is not the page it was removed
+from)"); "nopage" where it is no page of the file any more: "(the page it was on is gone from the file)", at the flush
+"not written (its page is gone)" (`orphan_causes`) under the bar's "N of your change(s) no longer fit X (it was changed
+by another program)" -- true: PdfPane's saves only append and put /Annots on the pages there, it never writes a page
+tree, so a page object gone from it is another program's change. "linked" last (it compares page indices, which an
+insertion shifts). Declared (class 3, rare): a mark still in the file whose page object another program removed while
+giving its number to another page reads "page". The page objects' indices come from the one /Annots pass (`annotsIndex`,
+no second pass). Rows: savenet_probe 1665 (a recompile; a page replaced, the mark kept; the same at the flush, its bar),
+9921 (the rig's fixtures, now the repo's: verify.pdf and its recompile `tests/fixtures/verify-recompiled.pdf`, built by
+`build-verify-fixture.py`'s `build_recompiled` -- the padding loop cut to page 57, 60 pages, no annotations,
+byte-identical to the rig's k2.pdf; notes on p.16 and p.21, and the flush), 9922 (the note's number reused by a font and
+by a /Link; the tab's own records carry the entry's kind at both call sites of `_urec`; a digest record made by `_urec`,
+through the real script on both tools, read and flush: a /Link under its number on its page, on another page, its page
+renumbered, listed nowhere, and the rig's p.21 recompile, all "gone"; a note with its own odd /Type, untouched, fits);
+`test_undo_scripts` "a recompile takes the note, not its page" (both tools, with the old page's number another page's
+and the note's a font's or a Link's), "a page moved" a real insertion ("page") beside a record whose page object is no
+page ("nopage"); `test_history` "a relink refusal names what the read found". Red on master 571d9d1: 1665 (the rig's
+exact line); red on a218b64: 9921 p.21 and its flush, 9922's font and link; on 4665b12 the digest arms read "linked",
+"page", "linked", "nopage" (its re-review; the row itself raises there, `_urec` took no kind) and an odd own /Type read
+"gone". Reverts, each red: R-rq7 (master's page check: 1665's three arms), R-rq7g (a218b64's order, the page before the
 mark: 9921 p.21 and flush), R-rq7e (no /Type, /Subtype check: 9922 font, link), R-rq7i (no kind in the digest record:
 9922's digest arms "linked", "page", "linked", "nopage" on both tools), R-rq7j (/Type against /Annot: the odd type
-"gone"), R-rq7b (the flush's "nopage" not mapped: "it no longer reads as PdfPane left it"), R-rq7h ("nopage" taken as
-moved: 1665's flush line and its bar), R-rq7c (no "nopage" clause: "(it no longer reads as PdfPane left it)").
+"gone"), R-rq7k ("" for the kind at `_op_of`, at `_read_check`, at both: 9922's kinds arm), R-rq7b (the flush's "nopage"
+not mapped: "it no longer reads as PdfPane left it"), R-rq7h ("nopage" taken as moved: 1665's flush line and its bar),
+R-rq7c (no "nopage" clause: "(it no longer reads as PdfPane left it)").
 
 ## Finding the PDF of a .tex: the one build that lists it, the list, the pick remembered (findpdf)  *(built 2026-12-08, branch `findpdf`)*
 

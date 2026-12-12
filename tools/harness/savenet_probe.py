@@ -92,6 +92,9 @@ V, P, R, savenet = reloads.start()
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.realpath(os.path.join(HERE, "PdfPane"))
 FIXTURE = os.path.join(REPO, "tests", "fixtures", "verify.pdf")
+# verify.tex recompiled after an edit (build-verify-fixture.py's
+# build_recompiled): 60 pages, no annotations, every page object renumbered.
+RECOMPILED = os.path.join(REPO, "tests", "fixtures", "verify-recompiled.pdf")
 SMALL = os.path.join(REPO, "tests", "fixtures", "outline.pdf")
 # Read from the product, never recomputed: a path worked out here would go on
 # naming the folder the product used to refuse at after it moves.
@@ -27076,19 +27079,19 @@ saveIncremental(); print("OK");
 
 @row(9921)
 def _():
-    """Reviewer's: the rig's own fixtures, a note on p.21 (page object 295;
-    the rebuild k2.pdf has page 22 at 295), removed and saved, k2.pdf copied
-    over, Reload, ctrl+z; then a pending relink flushed over the rebuild."""
-    FX = "/home/franz/.claude-scratch/pdfpane/vhI/fx"
+    """Reviewer's: the dev rig's RQ7 fixtures (verify.pdf and its recompile,
+    RECOMPILED), a note on p.16 and on p.21 (page object 295; the recompile
+    has page 22 at 295), removed and saved, the recompile copied over,
+    Reload, ctrl+z; then a pending relink flushed over the recompile."""
     for page in (15, 20):
-        path = copy_of("k.pdf", os.path.join(FX, "verify.pdf"))
+        path = copy_of("k.pdf")
         saved_notes(path, ["probe note"], page=page)
         view, viewer = open_tab(path)
         annots_ready(viewer)
         viewer.remove_annotation(record_of(viewer, "probe note", page=page))
         saved(view, viewer)
         next_second()
-        shutil.copyfile(os.path.join(FX, "k2.pdf"), path)
+        shutil.copyfile(RECOMPILED, path)
         reload_tab(view)
         run_for(3000)
         viewer = V.for_view(view)
@@ -27101,7 +27104,7 @@ def _():
               "k.pdf as PdfPane removed it (it is gone from the file) -- not "
               "put back"], repr(said))
     # The flush: the relink pending, then the rebuild copied over.
-    path = copy_of("k.pdf", os.path.join(FX, "verify.pdf"))
+    path = copy_of("k.pdf")
     saved_notes(path, ["probe note"], page=20)
     view, viewer = open_tab(path)
     annots_ready(viewer)
@@ -27109,7 +27112,7 @@ def _():
     saved(view, viewer)
     next_second()
     z(view)
-    shutil.copyfile(os.path.join(FX, "k2.pdf"), path)
+    shutil.copyfile(RECOMPILED, path)
     viewer.stat()
     printed = console(lambda: ctrl_s(view))
     run_for(1500)
@@ -27129,10 +27132,12 @@ def _():
     password PDF after a restart, 9.2), its record the Viewer's _urec, by
     the real script on both tools: a /Link under its number is "gone" at
     the read and the flush wherever it is listed (the re-review's finding
-    A). A note with its own odd /Type fits (finding B). Reverts R-rq7e (no
+    A); the tab's own records carry the kind at both call sites of _urec.
+    A note with its own odd /Type fits (finding B). Reverts R-rq7e (no
     /Type and /Subtype check: "changed"), R-rq7i (no kind in the digest
     record: "linked", "page", "nopage"), R-rq7j (/Type against /Annot:
-    the odd type "gone")."""
+    the odd type "gone"), R-rq7k ("" passed at both call sites: the kinds
+    arm)."""
     for label, obj10, annots in (
             ("font", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
                      b">>", b""),
@@ -27215,16 +27220,14 @@ def _():
                                               check={"u": [rec], "s": []})
             back = backend.apply_annotations(path, relinks=[(rec, None)])
             got.append((label, checked.u.get(10), back.orphans))
-        path = copy_of("k.pdf", os.path.join(
-            "/home/franz/.claude-scratch/pdfpane/vhI/fx", "verify.pdf"))
+        path = copy_of("k.pdf")
         saved_notes(path, ["probe note"], page=20)
         mark = [a for a in backend.annotations(path)
                 if a.page == 20 and a.contents == "probe note"][0]
         done = backend.apply_annotations(path,
                                          removals=[(mark, "probe note")])
         rec = digest_record(done, mark)
-        shutil.copyfile(os.path.join(
-            "/home/franz/.claude-scratch/pdfpane/vhI/fx", "k2.pdf"), path)
+        shutil.copyfile(RECOMPILED, path)
         _m, checked = backend.annotations(path, check={"u": [rec], "s": []})
         back = backend.apply_annotations(path, relinks=[(rec, None)])
         got.append(("the rig's p.21 recompile", checked.u.get(mark.obj),
@@ -27234,6 +27237,24 @@ def _():
               "number is gone, at the read and the flush" % tool,
               all(verdict == "gone" and orphans == [("relink", 0, "gone")]
                   for _label, verdict, orphans in got), repr(got))
+    # The records the tab itself sends carry the entry's kind: the read's
+    # CHECK (_read_check) after a saved removal, and the flush's relink op
+    # (_op_of, via the pending list) after its ctrl+z -- the two call sites
+    # of _urec (the final check's revert K: "" at both left the arms above
+    # green, as they build their records by _urec directly).
+    path = os.path.join(folder(), "kind sent.pdf")
+    undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"") % b"alpha"])
+    view, viewer = open_tab(path)
+    viewer.remove_annotation(record_of(viewer, "alpha"))
+    saved(view, viewer)
+    read_kinds = [u.get("kind") for u in viewer._read_check()["u"]]
+    z(view)
+    sent_kinds = [m.urec.get("kind") for m in viewer.pending
+                  if m.urec is not None]
+    print("row 9922 kinds: read %r, sent %r" % (read_kinds, sent_kinds))
+    check("row 9922: the read's and the flush's unlink records carry the "
+          "entry's kind", read_kinds == ["Text"] and sent_kinds == ["Text"],
+          repr((read_kinds, sent_kinds)))
     # A note whose own /Type is odd (a producer's /Annotation), untouched
     # since its removal: it fits (its /Type is compared with its own
     # snapshot's, not with /Annot).
