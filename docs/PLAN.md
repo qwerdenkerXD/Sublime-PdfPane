@@ -140,7 +140,8 @@ front" (see *The tool map's texts*, R-BOX).
   reaches that could not start) is not FAILED: "PdfPane could not start <tool> (<launch text>)", "Fix what keeps
   <tool> from starting, then restart Sublime.", box b noted once per launch text. `renderer.spawn_sees` is the one
   walk (CreateProcess's order on Windows, moved from viewer; `native_where` uses it): a bare-name launch error with
-  no file seen is no failure -- absent (an unreadable PATH folder gives the very text of a mode-644 tool). FAILED's
+  no file seen is no failure -- absent (an unreadable PATH folder gives the very text of a mode-644 tool); a
+  FileNotFoundError with the file seen is a launch error (a missing interpreter or loader). FAILED's
   words are the first failure that is not a launch error. See R-VERDICT above.
 - **§D: box b / b′ on every OS.** `resolve`, `take_notice` and the texts use `native_place()`; a1 and a2 stay WSL's.
   Off Windows the bar says "no mutool found" and the remedy "Install mutool (see PdfPane's README)". No foreground
@@ -3006,7 +3007,9 @@ location is looked up on its own and every Viewer is made on its file's location
   entry wrong, unusable, failed, unstartable, not looked). Unstartable (xplat-fix part 1, D0) is a native search --
   this system's own, also a WSL PDF's Windows cross step -- whose missing tool's own reasons are all launch errors:
   a file the spawn reaches that could not start (EACCES, ENOEXEC, "Access is denied"). A bare-name launch error counts
-  only when the spawn's walk sees a file of that name (`spawn_sees`); else it is no failure and the tool is absent.
+  only when the spawn's walk sees a file of that name (`spawn_sees`); else it is no failure and the tool is absent. A
+  bare-name FileNotFoundError counts as a launch error too when the walk sees the file (a script whose `#!` names a
+  missing program, an ELF whose loader is absent: the review of 172929e, F1); with no file seen it is absent.
   Its words are the launch text, its remedy "Fix what keeps <tool> from starting, then restart Sublime.", its box b
   noted once per launch text; it sets no `cross_failed`. Failed's words are the first failure that is not a launch
   error. WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,

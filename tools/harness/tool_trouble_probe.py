@@ -135,6 +135,14 @@ MUTOOL = {("mutool", "-v"): banner("mutool", "1.23.10")}
 SYNCTEX_OK = (0, b"This is SyncTeX command line utility, version 1.5\n", b"",
               None)
 
+#: The spawn's walk (renderer.spawn_sees) sees what this world's run_raw
+#: has (world() widens it to the bare names it answers): every program it
+#: answers as not there (FileNotFoundError) is not on the PATH either. The host's own /usr/bin/mutool, pdftoppm and synctex
+#: are never seen -- a seen file's FileNotFoundError is a launch error
+#: since the review of 172929e (F1), so a real walk here would turn "not
+#: there" into "could not start".
+R.spawn_sees = lambda exe: None
+
 RUNS = []                       # every argv run_raw was asked, this world
 JS_OK = [True]                  # mutool's JavaScript check passes
 STATUS = []                     # the status bar, as sublime.status_message
@@ -172,12 +180,17 @@ def world(answers=None, platform=None, distro=""):
             return 1, DEFAULT.encode() + b"\n", b"", None
         return answer
     R.run_raw = run_raw
+    # The walk sees a bare name this world answers as there (anything but
+    # FileNotFoundError: a launch error included), and nothing else.
+    R.spawn_sees = lambda exe: ("/fake/bin/" + exe) if answers.get(
+        (exe, "-v"), FNF) is not FNF else None
     if platform:
         sys.platform = platform
     try:
         yield
     finally:
         sys.platform, R.run_raw = real
+        R.spawn_sees = lambda exe: None
 
 
 def settings(**kw):

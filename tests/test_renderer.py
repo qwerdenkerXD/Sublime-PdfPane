@@ -6641,8 +6641,17 @@ def _on(platform_name, answers=(), release=None):
     runs = _Answers(answers)
     lines = io.StringIO()
     asked = []
+    # The spawn's walk sees what run_raw answers as there, and nothing else:
+    # a program it answers as not there (FileNotFoundError) is on no PATH --
+    # never the host's own (WSL hands the Windows PATH to Linux), since a
+    # seen file's FileNotFoundError is a launch error (the review of
+    # 172929e, F1).
+    seen = {tuple(argv[:-1]) for argv, answer in answers
+            if answer is not _NOT_FOUND and argv[-1:] == ["-v"]}
     patches = [mock.patch.object(sys, "platform", platform_name),
-               mock.patch.object(renderer, "run_raw", runs)]
+               mock.patch.object(renderer, "run_raw", runs),
+               mock.patch.object(renderer, "spawn_sees",
+                                 lambda exe: exe if (exe,) in seen else None)]
     if release is not None:
         patches.append(mock.patch.object(renderer.platform, "release",
                                          lambda: release))
@@ -9303,6 +9312,32 @@ class TestUnstartable(unittest.TestCase):
                 "Sublime. To choose a mutool PdfPane did not find: PdfPane: "
                 "Choose the tools…."))
             self.assertEqual(notice.key[4:], [["Linux", "absent", "", ""]])
+
+    def test_u_linux_c_a_missing_interpreter(self):
+        """U-linux arm c (the review of 172929e, F1), real spawns: an
+        executable mutool on the PATH whose #! names a missing program
+        raises FileNotFoundError like a missing file -- but the walk sees
+        the file, so it is unstartable with that launch text, never "no
+        mutool ... Install mutool"; a mutool not there at all stays absent.
+        Revert: FileNotFoundError always "not there" (arm c absent)."""
+        files = self.poppler_files()
+        files["mutool"] = (b"#!/nonexistent/interpreter\n", 0o755)
+        path = self.folder(files)
+        with self.linux_path(path):
+            found = renderer.resolve({"distro": None, "own": {}})
+            own = renderer._verdict(found.verdicts[0])
+            missing = ("FileNotFoundError: [Errno 2] No such file or "
+                       "directory: 'mutool'")
+            self.assertEqual(own, ("Linux", "mutool", "unstartable", missing,
+                                   "", missing))
+            notice = renderer.tool_notice("Linux", found.backend,
+                                          found.verdicts)
+            self.assertIn("PdfPane could not start mutool (%s)" % missing,
+                          notice.box("a.pdf"))
+            self.assertNotIn("Install mutool", notice.box("a.pdf"))
+        with self.linux_path(self.folder(self.poppler_files())):
+            found = renderer.resolve({"distro": None, "own": {}})
+        self.assertEqual(found.verdicts[0][:3], ("Linux", "mutool", "absent"))
 
     def test_u_mixed(self):
         """U-mixed (attack-d0 8): the bare name's launch error, then a

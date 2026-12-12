@@ -747,6 +747,29 @@ for platform, (place, path, folders) in B_OFF.items():
           "box, no bar line, no note" % tag,
           BOXES == [] and note == () and note_file() is None
           and USER32.calls == 0, repr((BOXES, note)))
+# U-linux a2's landing half (the review of 172929e, F2): an UNSTARTABLE
+# mutool's box b is noted with its launch text -- a restart with the note
+# kept shows none, another launch text one. Revert: the launch text out of
+# the verdict's value (the ENOEXEC landing shows none).
+DENIED = "PermissionError: [Errno 13] Permission denied: 'mutool'"
+ENOEXEC = "OSError: [Errno 8] Exec format error: 'mutool'"
+FOUND_L = ("Linux", "pdftoppm", R.FOUND, "", "", "")
+
+
+def unstartable_row(launch):
+    return {None: (Poppler("/usr/bin/pdftoppm"), [
+        ("Linux", "mutool", R.UNSTARTABLE, launch, "", launch), FOUND_L])}
+
+
+first = landing_on("linux", unstartable_row(DENIED), note=True)[0]
+restart = landing_on("linux", unstartable_row(DENIED))[0]
+other = landing_on("linux", unstartable_row(ENOEXEC))[0]
+check("U-linux a2 (landing) an unstartable mutool's box b: once, none after "
+      "a restart with the note kept, one for another launch text",
+      len(first) == 1 and "PdfPane could not start mutool (%s)" % DENIED
+      in first[0][0] and restart == [] and len(other) == 1,
+      repr((first, restart, other)))
+
 shown, view = landing_boxes({None: (POPPLER, [
     ("Windows", "pdftoppm", R.FOUND, "", "")])}, note=True, name="c-q.pdf")
 control, view = landing_boxes({None: (POPPLER, [ABSENT_WIN, POPPLER_FOUND])},

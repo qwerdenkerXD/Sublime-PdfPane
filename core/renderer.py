@@ -2016,13 +2016,21 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
     # error there is the tool's only when the spawn's walk sees a file of
     # that name (spawn_sees, D0.1). Without one -- a PATH folder that
     # cannot be entered gives the very text of a mode-644 tool -- it is
-    # no failure, as FileNotFoundError is not: the search goes on, and
-    # with nothing found the tool is absent.
-    bare = []
-    version = _version_of(name, [name], report=bare)
-    if any(getattr(r, "launch", None) for r in bare) \
-            and spawn_sees(name) is None:
-        bare = [r for r in bare if not getattr(r, "launch", None)]
+    # no failure: the search goes on, and with nothing found the tool is
+    # absent. FileNotFoundError is no failure either, unless the walk sees
+    # the file: then the tool is there and could not start -- a script
+    # whose #! names a missing program, an ELF whose loader is absent
+    # (the review of 172929e, F1) -- and its text is the launch error.
+    bare, seen = [], {}
+    version = _version_of(name, [name], report=bare, seen=seen)
+    how = seen.get("how") or ""
+    launched = any(getattr(r, "launch", None) for r in bare)
+    if launched or "FileNotFoundError" in how:
+        if spawn_sees(name) is None:
+            bare = [r for r in bare if not getattr(r, "launch", None)]
+        elif not launched:
+            bare.append(Reason("could not be started",
+                               launch=_strip_prefix(how, _NOT_STARTED)))
     if report is not None:
         report.extend(bare)
     if version:
@@ -9461,7 +9469,9 @@ def _add_optional(backend, names, overrides, distro=None):
 #: R-VERDICT's verdicts, as a place's lookup gives them. UNSTARTABLE
 #: (xplat-fix part 1, D0): a native search whose missing tool's reasons
 #: are all launch errors -- a file the spawn reaches that could not be
-#: started (EACCES, ENOEXEC, "Access is denied"). Not FAILED: a restart
+#: started (EACCES, ENOEXEC, "Access is denied", and FileNotFoundError
+#: when the walk sees the file: a missing #! interpreter or ELF loader).
+#: Not FAILED: a restart
 #: cannot help, so no "ask again"; its words are the launch text.
 FOUND, ABSENT, UNAVAILABLE, ENTRY_WRONG, UNUSABLE, FAILED, NOT_LOOKED, \
     UNSTARTABLE = (
