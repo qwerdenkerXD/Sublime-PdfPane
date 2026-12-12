@@ -1426,8 +1426,9 @@ and RQ7, all answered;** `~/.claude-scratch/pdfpane/vhI/answers.md`). New beside
   TaskDialog closes -- Sublime's `ok_cancel_dialog` with an ok title, PdfPane's Discard box among them, and the same
   box raised with no probe package on 4215 and 4213 -- no window is in front (GetForegroundWindow NULL for >= 4 s,
   not back by itself); a classic MessageBox (Sublime's *Save Changes?*) gives the foreground back at once (+38 ms).
-  The rig went on by `Window.bring_to_front()` once the box had gone (the rig's call, to overrule). Whether a real
-  Discard leaves the keyboard in the tab on his machine is VERIFY §25.
+  The rig went on by `Window.bring_to_front()` once the box had gone (the rig's call, to overrule). So the first key
+  after a real Discard reaches no window until a click: Windows' and Sublime's own, no guard (his ok 2026-12-12 to
+  let the rig's reading answer it; the VERIFY §25 box is gone).
 - A sticky note's right-click *Remove* row reads "Remove this text" (its kind, Text) beside "Edit this note" -- a
   caption, not a box.
 
