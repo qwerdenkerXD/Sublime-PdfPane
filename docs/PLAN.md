@@ -4935,6 +4935,9 @@ PASS -- a held `i` for 200 and for 199 presses peaked at ONE mutool (the prototy
 now counted), the setting, the User file and the tab in sight agree, and each tab out of sight takes the new look when
 activated; the last press is handled 2.3-2.7 s after the last key at ~32 keys/s. VERIFY §21 for his eye.
 
+
+**The rig on HEAD (vhF, 0b1bf5e, 2026-12-11, 4215 ×2, recorded; VERIFY's *Answered*, §8f).** Every line of §8f passes by its reads and frames. A finding for his eye: each repaint of the pages on a scheme change goes through a blank page of the new paper for 84-163 ms (13 of 13 repaints in one run) before the new raster lands. That is the code's choice: `invalidate()` keeps the old raster (`stretch`) for a new size or a new appearance, but drops it for a change of the scheme's tint ("the old pixels are the wrong pixels"). Whether that reads as one redraw or a flash is his (asked 2026-12-12, the clip sent). Also seen: an unfocused PDF tab's surroundings tint with each hovered entry; Sublime's own (PdfPane off the same on a pinned view; the picker writes each entry onto every group's active view with a view-specific scheme, Default/ui.py `overridden_views`). Record `~/.claude-scratch/pdfpane/vhF/answers.md`.
+
 ## Declared 2026-11-27 (triage)  *(docs and comments only, branch `declare`)*
 
 **What this is.** The class-3 findings of the 2026-11-27 triage of the deferred items

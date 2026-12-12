@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**148 boxes are open. The 75 marked [dev rig] are the dev rig's, not yours.** The
+**139 boxes are open. The 66 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -227,125 +227,13 @@ where only your own setup can.
       answered the rest of §8c and §8d: the rig still has no sideways-wheel
       verb (`~/.claude-scratch/pdfpane/vhA/answers.md`).
 
-### 8e. Two PDF tabs
-
-- [ ] [dev rig] [panel] **Two PDF tabs, the panel open** (the case toggle's
-      point is `vhb.find.case` on the rig's vfy-rig). Search in one, then click
-      into the other and press a toggle (case, say). **Working:** with the
-      keyboard in the tab the toggle only updates Sublime's counter -- a
-      toggle re-searches only from the find field (Sublime's own; his
-      decision 2026-12-11, *leave it*); the focus stays in the tab, so space
-      scrolls and the query in the field stays; a click into the field and
-      the toggle again searches the second tab anew; back in the first, F3
-      finds there again; no `…` is left on the tab you left. **Log:**
-      `activated: … -> target is this tab`; `research` only for the toggle
-      pressed from the field.
-- [ ] [dev rig] [panel] **Two PDFs side by side**, the panel open. **Working:** every click
-      between them leaves the focus in the tab clicked, never in the find
-      field. **Log:** none.
-- [ ] [dev rig] [panel] **Does the tab switch's own show_panel reach the command hooks?**
-      With the panel open, click into the other PDF tab, then send the
-      Report's Find log. PdfPane's own `show_panel` does reach them — every ctrl+f
-      over a PDF tab logs `on_post_window_command saw show_panel` (the rig,
-      one window and one tab) — but the re-show after a switch has never been
-      seen. **Log:** is there an `on_window_command saw show_panel` line right
-      after the tab switch? PdfPane no longer depends on it, but a "no"
-      means the find log misses those.
-- [ ] [dev rig] [panel] **A tab closed in front of others.** With the panel open and three
-      PDF tabs, close the one in front so Sublime moves to another.
-      **Working:** the panel ends on the tab in front, once, the focus in
-      it, with no flicker of the find field. (Its restart half is
-      answered: a restart does not bring the panel back, *Answered*.)
-      **Log:** an `activated: … -> target is this tab` line for the tab in
-      front, and none after it for another tab.
-
 ### 8f. A second window
 
-The box that opened this section is answered (box 25, landed 2026-10-15): see
-*Answered*. The dev rig ran the lines below on box 25's build too (afcf5b6, 4213,
-2026-10-15, `~/.claude-scratch/pdfpane/box25/devrig-check/`), but its reads predate
-the page appearance, so each line is the dev rig's again, on HEAD, recorded: it
-reads each view's `color_scheme`, the files in `Packages/User/PdfPane/` and every
-`PdfPane:` line. What reads cannot see — the pages' paper and the redraws — is your
-eye on its clips, the last box of this section. (One line, the project file edited
-outside Sublime, was a record and is in *Answered*.)
+The box that opened this section is answered (box 25, landed 2026-10-15), and the dev rig ran its lines again on
+HEAD, recorded (0b1bf5e, 2026-12-11, vhF): see *Answered*. Left: the drag between windows, and your eye on the clips.
+"Redraw" below means the pages visibly repaint; it shows only with the page appearance "scheme", "readable" or
+"invert".
 
-"Redraw" in the lines below means the pages visibly repaint; it shows only with
-the page appearance "scheme", "readable" or "invert" (a global setting since hue rev3; the dev rig
-needs `page_appearance` in its job settings to set it), so every line starts there.
-
-- [ ] [dev rig] **The picker over a project window.** *Do:* a window whose project names a
-      colour scheme; the page appearance **scheme, readable or invert** and a code tab visible in two
-      groups. *UI: Select Color Scheme*, Down five entries about half a second apart,
-      then Esc. Again, ending with Enter. **Working:** the code tab previews each
-      entry. The PDF tab keeps the project's colours throughout, with no flash of a
-      hovered scheme, no caret and no redraw; Esc and Enter change nothing on it.
-      Afterwards the code tab keeps the project's scheme as its own and no longer
-      follows edits to the project: that is Sublime's picker, not PdfPane. **Log:** no
-      `PdfPane:` line, and no new file in `Packages/User/PdfPane/`. A line "a colour
-      scheme above this tab's own wins" means PdfPane stopped putting the project's
-      back: report it.
-- [ ] [dev rig] **Esc after a rest, no project.** *Do:* a window without a project, Preferences
-      on Mariana, the page appearance scheme, readable or invert, and a code tab visible in a second
-      group; a second window with a PDF tab visible. *UI: Select Color Scheme*, Down to
-      Breakers, **rest at least two seconds on it**, then Esc. **Working:** about a
-      quarter of a second after you reach Breakers, the colours around the pages (and
-      the code tab) change to it; about a second later the pages take its light paper,
-      with one redraw. That lag is PdfPane waiting for the entry to settle: expected.
-      The second window's PDF tab takes Breakers during the rest too. On Esc the
-      colours **and** the pages are back to Mariana at once (one more redraw), with
-      nothing of Breakers left; the second window's PDF tab comes back about a second
-      later. **Then** the same, with Esc pressed straight after the last Down: the code
-      tab stays on that entry (Sublime's picker, not PdfPane); the PDF tab is back for
-      a moment, then takes the entry a second later. **Log:** none. Report any colour
-      that is neither Mariana nor the entry.
-- [ ] [dev rig] **Enter, in both layouts.** *Do:* no project, Preferences on Mariana (dark), the
-      page appearance scheme, readable or invert. Layout (i): the PDF tab on the left, a code tab
-      focused on the right. Layout (ii): the PDF tab alone in its group, focused. In
-      each layout:
-      (a) Down to Breakers, rest two seconds, Enter. **Working:** the PDF tab keeps
-      Breakers through Enter with no drop back (at most a flicker) and no redraw at
-      Enter.
-      (b) Rest two seconds on Breakers, then press Down until Monokai is highlighted,
-      each press less than a quarter of a second after the last (so only Monokai
-      previews), and **press Enter within half a second of the last Down**.
-      **Working:** for about a second the colours around the pages are Mariana's while
-      the pages keep Breakers' light paper; then Monokai, with one redraw. **Broken
-      looks like:** the dark paper comes back at Enter for about a second, then
-      Monokai: two redraws.
-      (c) Set Preferences to Auto first: *UI: Select Color Scheme*, Auto, then Enter in
-      its Light list and in its Dark list. Then as (a). **Working:** in layout (i), for
-      about a second the colours around the pages are the scheme Auto shows for your OS
-      appearance while the pages keep Breakers' paper; then Breakers. In layout (ii)
-      closing the palette re-activates the PDF tab (measured on 4213 by the dev rig,
-      2026-10-15): the colours blink back to the old ones for about a tenth of a second
-      (100–147 ms), then Breakers, with no redraw (whether you see that blink is the eye box
-      below). If
-      you press Esc inside Auto's Light or Dark list, Sublime may leave Preferences on a
-      scheme you never confirmed, and the PDF tab follows it: that is Sublime's picker,
-      not PdfPane.
-      **Log:** none. Report a second redraw, or in (b) the dark paper at any point after
-      Enter.
-- [ ] [dev rig] **The first rest on a scheme never used here.** *Do:* a fresh profile (or one
-      whose `Packages/User/PdfPane/` you emptied), no project, the page appearance scheme or
-      invert. *UI: Select Color Scheme*, Down to an entry you have never picked, rest
-      three seconds, then Esc. **Working:** about a quarter of a second after you reach it
-      the colours around the pages change to it (the picker's preview); the pages take
-      its paper with one redraw about a quarter of a second later than for a scheme used
-      before (about 1.3 s after the colours instead of about 1.1 s; the dev rig's
-      recordings, 2026-10-15): that quarter second is Sublime listing PdfPane's new file,
-      and it can be longer. If you move on before it, the
-      pages keep their paper. **Log:** none. Report a paper that is neither the
-      original's nor the entry's.
-- [ ] [dev rig] **Esc after a rest, `"auto"` reader, the PDF tab focused.** *Do:* Preferences on
-      Auto, your OS appearance DARK (Breakers is Auto's light scheme, so on a light
-      appearance nothing changes), no project, the PDF tab alone in its group and
-      focused, in the scheme, readable or invert appearance.
-      *UI: Select Color Scheme*, Down to Breakers, rest two seconds, Esc. **Working:**
-      the colours around the pages are back at once; the pages keep Breakers' paper for
-      about a second, then take the paper of the scheme Auto shows for your OS
-      appearance, with one redraw (a named cost: v3.5 put it back at once). **Log:**
-      none. Report a second redraw, or Breakers' paper lasting well over a second.
 - [ ] [dev rig] **A PDF tab dragged to another window, and out into a new one** (the
       rig needs a drag between windows first, with RQ-W's second-window allowance).
       *Do:* a window whose project names a colour scheme, and a second window without
@@ -354,13 +242,18 @@ needs `page_appearance` in its job settings to set it), so every line starts the
       window's colours and changes to its new window's (the project's, then
       Preferences') a moment later, without a click; nothing has measured how long that
       moment is (M8), so record it. **Log:** none expected; copy any `PdfPane:` line.
-- [ ] **Your eye, on 8f's clips** (once the dev rig has run the lines above on HEAD):
+- [ ] **Your eye, on 8f's clips** (the dev rig ran the lines on 0b1bf5e, 2026-12-11, vhF; the clips are in
+      `PdfPane-DevRig/runs/`: f2 `20261211-221824-f2/clip-221937.400-221942.500.mp4`, (b) `20261211-222559-f3i/
+      clip-222727.500-222729.600.mp4`, (c)(ii) `20261211-222940-f3ii/clip-223145.100-223146.000.mp4`, the new scheme
+      `20261211-223210-f4/clip-223301.800-223305.600.mp4`, the "auto" reader `20261211-223358-f5/clip-223503.000-
+      223505.000.mp4`). Each repaint goes through a blank page of the new paper for 84-163 ms (a tint change drops
+      the old pixels: PLAN, *The page appearance*); say whether that reads as one redraw or a flash:
       in each line's `record.mkv`, from the first Down to two seconds after the last
       key — the picker over a project window (no flash of a hovered scheme on the PDF
       tab, no caret, no redraw), Esc after a rest (one redraw to Breakers' paper, one
       back), Enter in both layouts ((a) no drop back and no redraw at Enter; (b) one
-      redraw to Monokai, never the dark paper again; (c) in layout (ii) the ~0.1 s blink
-      back to the old colours, and whether you see it), the first rest on a new scheme
+      redraw to Monokai, never the dark paper again; (c) in layout (ii) the blink
+      back to the old colours -- 50-66 ms on 4215, 100-147 ms on 4213 -- and whether you see it), the first rest on a new scheme
       (one redraw, ~0.25 s later than for a known one) and Esc with an `"auto"` reader
       (one redraw, Breakers' paper not much over a second). **Tell me** any second
       redraw, or a paper that is neither the original's nor the entry's.
@@ -1461,6 +1354,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] [panel] Two views of one PDF (§8i): search in one; the other does not rewrite the buffer; the panel open, click into the other and press a toggle: it searches there; close one and the other keeps working (0cc60fc, 2026-12-11, 4215 ×4 + 4213)? | **No rewrite** (no repair, no *"is not one line per page"* line in any run), and **closing one leaves the other working** (ctrl+w on the tab: no box, the clone becomes the tab and loads; its search is not carried over, F3 searches the field's query again, a new search works). **The toggle searches nothing there, and that is Sublime's own**: a find-panel toggle re-searches only while the keyboard is in the find field. After the click PdfPane's re-show hands the keyboard back to the clone, and with the keyboard in any view -- that clone, or the tab the search was made in, and a .txt with PdfPane off alike -- Sublime flips the option and recounts (*"14 matches"*) but moves no selection, so PdfPane has nothing to land and reads the option at its next calibration; clicked into the field first, the toggle searches the clone (batch vhD, 4215 ×3 + 4213, PdfPane off and on). The keyboard being in the clone is PdfPane's own re-show handing it back, which touches your 2026-09-13 reason for keeping the re-show: **your decision (2026-12-11): leave it, Sublime's** -- PdfPane neither searches again on a toggle nor keeps the field's focus at the re-show (PLAN, X-TOGGLE-FROM-VIEW). Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 507, and `vhD/answers.md`, 507; shot `vhB/runs/20261211-134505-d2-4215/63-507-toggled.png`. |
 | [dev rig] The restart (§8i): every tab back with its pages, titles and scheme, no `…` left, the panel if open on the tab in front once with the focus in it, and no console line but PdfPane's usual ones (0cc60fc, 2026-12-11, 4215 ×3 + 4213)? | **Pages, titles, scheme, no `…`, the console: yes.** slides.pdf and outline.pdf back on p. 2 (asleep until seen, then exact), verify.pdf's clone on p. 35 exact; the titles right; every tab in Mariana's generated scheme (background #303841); no host line and no fold in any view; Sublime's console, read over its whole length, holds no *"Unable to find"* and no error line. **The searched tab came back at its page's top, 468 px higher than it was** (y 11766 -> 11298 at zoom 0.6: a restart restores the page, not the point): being built (the restart-spot build, your decision 2026-12-11, *"ok, then write on rest"*); the dev rig re-checks the restored place after that build, so nothing is left for your eye. **The panel** did not come back with hot exit, so its part does not arise. **The clone, not the tab that had the focus, is active after the restart**: Sublime's own (batch vhD: the later sheet of the selection, PdfPane off the same). Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 502, and `vhD/answers.md`, 502; shots `vhB/shots/502-console-*.png`. |
 | [dev rig] The restart spot (§32), design R2/R5/R6/R7: box 502 with the build on every exit route, a narrower window, the clone's pair at rest, the write invisible (8f2744e, 2026-12-11, 4215, 4213 on (a), (c), (g))? | **Yes, except R2 (f)'s x**: tab 11766 -> 11766 and clone 21892 -> 21892 by ✕, File ▸ Exit, twice untouched, wheeled mid-page, hot exit off, a project's reopen (master: 11766 -> 11298); a clone hidden at the restart and zoomed past fit comes back at the wrong x, declared X-HIDDEN-CLONE-X; the narrower window within X-WIDTH-SKEW; the pair agrees 60/60; no change on screen at 30 recorded writes. PLAN, *The restart spot*. Record: `~/.claude-scratch/pdfpane/vhE/answers.md`. |
+| [dev rig] §8e, two PDF tabs with the find panel open: the toggle from the other tab, side by side, show_panel at a tab switch, a tab closed in front (0b1bf5e, 2026-12-11, 4215 ×3 + 4213; the close 4215 ×2 recorded)? | **Yes, each.** The Case toggle pressed with the keyboard in the other tab only updates Sublime's counter (no `research`, the focus and the query stay, space scrolls); from the field it searches that tab anew; back in the first, F3 finds there; no `…` left. Side by side: every click BESIDE the paper leaves the focus in the tab clicked (32/32, two groups and two selected sheets); a click ON the paper focuses nothing, PLAN's 2.0 item (his "Defer to 2.0", 2026-12-07). The switch's re-show reaches both hooks: `on_window_command saw show_panel` and `on_post_window_command saw show_panel`. ctrl+w on the tab in front (focus in the tab or the field): the panel ends once on the next tab, the focus in it, no flicker of the field. Record: `~/.claude-scratch/pdfpane/vhF/answers.md`. |
+| [dev rig] §8f, the scheme picker on HEAD: over a project window, Esc after a rest, Enter in both layouts, the first rest on a scheme never used, Esc with an "auto" reader (0b1bf5e, 2026-12-11, 4215 ×2 each, recorded)? | **Yes, each, by the reads and frames.** The PDF tab keeps the project's pair throughout (no restyle, no file, no `PdfPane:` line); unfocused, its surroundings tint per hovered entry, never the entry's colour -- Sublime's (PdfPane off the same on a pinned text view). Esc after a rest: colours +314-324 ms, paper +1.10-1.13 s later, one repaint; back in 108-118 ms; the second window follows 1.28 s later; a quick Esc leaves Sublime on the entry (its preview comes 280-325 ms after the Esc). Enter: (a) no change; (b) Mariana's colours around Breakers' paper 1.18-1.21 s, then Monokai in one repaint, never the dark paper; (c) (i) 1.15 s then Breakers, no repaint, (ii) a 50-66 ms blink, no repaint. A never-used scheme: its paper 0.22-0.25 s later than a known one's (1.27-1.32 s vs 1.05-1.07 s). The "auto" reader: colours back in 69-80 ms, Breakers' paper 1.24-1.25 s, one repaint. Every repaint passes through a blank page of the new paper for 84-163 ms (the eye box). Record: `~/.claude-scratch/pdfpane/vhF/answers.md`. |
 | [dev rig] Deleted with Sublime closed (§8j): `Packages/User/PdfPane/` deleted, then Sublime started with a PDF tab restored; does *"Unable to find"* appear first, does the tab come back in its scheme, is the folder written again (0cc60fc, 2026-12-11, 4215 + 4213)? | **It appears first, as three modal boxes**: at the window's first activation Sublime shows *"Error loading colour scheme Packages/User/PdfPane/Pages 303841 d8dee9.hidden-color-scheme: Unable to find …"* [OK] three times, one after the other, and the console fills with more than 50 such error lines around PdfPane's own *"Sublime has not listed … after 5 s"*. After the boxes the folder is written again and the tab is in its scheme (#303841, p. 12 kept). The boxes are inferred to be Sublime's own error for a missing scheme (unmeasured with PdfPane off). README's *"harmless while Sublime is closed"* was false and is corrected; declared in PLAN (class 3, the main session's call; an existence check at activation is not built). Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 546; shots `vhB/shots/546-console-*.png`, `vhB/runs/20261211-141536-e2r-4215/08-546-restored-first.png`. |
 | [dev rig] Deleted while Sublime runs (§8j): the folder deleted, then a PDF opened; what does the tab draw against the scheme, and does the console say *"Unable to find"* (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Modal boxes, and white**: Sublime's *"Error loading colour scheme … Unable to find …"* box three times at the open, then once at every later activation of a PDF tab (6 in a run), and the same text as console error lines; both tabs, the new one and the one already open, draw on white (`style()` background #ffffff against Mariana's #303841), the hidden line's caret visible at the right of the page line; the folder stays absent until the next start. Inferred to be Sublime's own error for a missing scheme (unmeasured with PdfPane off); README corrected, declared in PLAN (class 3, the main session's call; an existence check at activation is not built). Optional shots: `vhB/runs/20261211-140242-e3-4215/{25-553-b-open,36-console-553}.png`. Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 553. |
 | [dev rig] Undo on a tab PdfPane could not open (§10b; your list 3): ctrl+z and *Edit ▸ Undo* there, and is the Edit menu's *Undo* row enabled (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Both say** *PdfPane: x.pdf is not open in this tab -- not undone; PdfPane: Reload tries again*, word for word; the row reads *Undo Pdf Pane Replace* and is **enabled** (read with `GetMenuState` on the open menu; the control, a new text view's *Undo*, reads greyed). Nothing visual left. Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 698. |
