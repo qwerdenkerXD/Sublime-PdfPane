@@ -13,17 +13,19 @@
     // missing.
     "backend": "auto",
 
-    // Explicit paths to the tools, for when they are not on PATH or when
-    // discovery picks the wrong one. Empty means "search".
+    // Explicit paths to the tools, for when they are not found or when
+    // discovery picks the wrong one. Empty means "search": the PATH
+    // Sublime started with; on Linux also /usr/local/bin, /usr/bin and
+    // /bin; on macOS also /opt/homebrew/bin, /usr/local/bin,
+    // /opt/local/bin and /usr/bin. With no mutool found PdfPane uses
+    // Poppler (view only) and tells you once. After installing a mutool,
+    // restart Sublime. After setting one here or with "PdfPane: Choose the
+    // tools…", "PdfPane: Reopen with the tool now set" switches a tab.
     // On Linux and macOS give the tool's path on that system.
     // On Windows a PDF uses the tools of the place it lies in. These two are
     // for PDFs on Windows (C:\..., a mapped Z:\..., \\server\share\...):
-    //   "" searches the PATH Sublime started with; with no mutool there,
-    //   PdfPane uses the one in WSL's default distribution (slower saves of
-    //   large PDFs) and tells you once, and with none at all, Poppler (view
-    //   only). After installing a mutool, restart Sublime. After setting
-    //   one here or with "PdfPane: Choose the tools…", "PdfPane: Reopen
-    //   with the tool now set" switches a tab.
+    //   with no mutool on the PATH, PdfPane uses the one in WSL's default
+    //   distribution (slower saves of large PDFs) and tells you once.
     //   A path inside WSL must name its distribution:
     //   "\\\\wsl.localhost\\Ubuntu-24.04\\usr\\bin\\mutool" (or with forward
     //   slashes) runs inside Ubuntu-24.04.

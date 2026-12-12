@@ -813,6 +813,18 @@ class TestNoInstallCommand(unittest.TestCase):
             found += self.commands(_read("core/" + name), name)
         self.assertEqual(found, [])
 
+    def test_xp_v6c_install_txt_s_commands_are_the_readme_s(self):
+        """XP-V6c: each install command of messages/install.txt -- a line
+        the pattern above matches, its text before any '#', stripped --
+        occurs verbatim in README.md, so the two never disagree. Revert:
+        install.txt's old `sudo pacman -S mupdf-tools` (red)."""
+        readme = _read("README.md")
+        commands = [line.split("#")[0].strip()
+                    for line in _read("messages/install.txt").splitlines()
+                    if self.PATTERN.search(line)]
+        self.assertGreaterEqual(len(commands), 8)
+        self.assertEqual([c for c in commands if c not in readme], [])
+
 
 class TestTheIndexingRow(unittest.TestCase):
     """M-I2 (design v4.1 10.10): the "Indexing ... page N" row is the page

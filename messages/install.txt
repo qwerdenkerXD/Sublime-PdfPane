@@ -17,7 +17,7 @@ on your system.
   Linux
       sudo apt install mupdf-tools          # Debian, Ubuntu
       sudo dnf install mupdf                # Fedora
-      sudo pacman -S mupdf-tools            # Arch
+      pacman -S mupdf-tools                 # Arch, as root or with sudo
     or, for the Poppler backend:
       sudo apt install poppler-utils
 
@@ -27,16 +27,16 @@ on your system.
       brew install poppler
 
   Windows
-    There is no native Windows package for either tool, so the usual route is
-    WSL. Inside your WSL distribution:
+      winget install ArtifexSoftware.mutool
+    or, for the Poppler backend:
+      winget install oschwartz10612.Poppler
+    WSL also works; inside a distribution:
       sudo apt install mupdf-tools
-    PdfPane finds `wsl.exe mutool` on its own and translates paths across the
-    boundary in both directions, including \\wsl$ and \\wsl.localhost paths.
+    A PDF uses the tools of the place it lies in (Windows, or a WSL
+    distribution), and the other side's when its own has none.
 
-    If you would rather not use WSL, put a native `mutool.exe` (from the MuPDF
-    release archive) or the Poppler `pdftoppm.exe`, `pdfinfo.exe` and
-    `pdftotext.exe` (from the poppler-windows builds) somewhere on PATH.
-    Either works; PdfPane only needs to be able to run them.
+Then restart Sublime (on a Mac, quit it with ⌘Q and open it again): PdfPane
+looks for the tools once per session, and again when a tool setting changes.
 
 
 Then
@@ -49,8 +49,9 @@ Run "PdfPane: Status" to see which renderer was found and where. For a bug
 report, run "PdfPane: Report a bug": it opens what an issue needs, ready to
 paste.
 
-If a tool is installed but not found, set "mutool_path" or "pdftoppm_path" in
-Preferences > Package Settings > PdfPane > Settings. On macOS in particular,
+If a tool is installed but not found, set "mutool_path" or "pdftoppm_path"
+with Preferences: PdfPane Settings (the palette), or run "PdfPane: Choose the
+tools…". On macOS in particular,
 Sublime does not inherit your login shell's PATH, so a Homebrew install in a
 non-standard prefix may need to be named explicitly.
 

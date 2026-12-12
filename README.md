@@ -167,13 +167,15 @@ several hundred — and is what `"backend": "auto"` prefers.
 renders perfectly well and can do nothing else: no searching, no links, no
 annotations, no outline, no page appearance but the original, no SyncTeX.
 A tab drawn that way says
-`view only (poppler)` in the status bar and names what is missing in the
+`view only (Poppler)` in the status bar and names what is missing in the
 console when it opens, because otherwise the right-click menu is one entry
-long with nothing to explain why. On Windows, when no mutool was found, its status bar
-names why (`a.pdf: view only (Poppler) -- no mutool on the PATH Sublime
-started with; ...`), and a small box says so: once, or once per session when
-a place could not be asked (WSL or a mutool that did not answer). With
-`"backend": "poppler"` there is no box.
+long with nothing to explain why. When no mutool was found the bar also names
+why (`a.pdf: view only (Poppler) -- no mutool on the PATH Sublime started
+with; ...` on Windows, `-- no mutool found` elsewhere), and a small box says
+what PdfPane looked for and what to do, when the PDF's first page shows: once
+per place and Poppler, or once per session when something could not be asked.
+With `"backend": "poppler"` the bar says `view only (poppler)` and there is no
+box.
 
 | Platform | MuPDF | Poppler |
 | --- | --- | --- |
@@ -211,7 +213,9 @@ with what it costs and what to install -- and the tab's status bar says it from
 then on (`a.pdf: Windows mutool (no mutool in Debian; slower saves of large
 PDFs)`). PdfPane notes which boxes it has shown in Sublime's cache folder,
 never in your settings, and shows one again when the tool or what PdfPane
-found changes (another version, another setting that does not work). A box
+found changes: another mutool or mutool version for a box about the other
+side's mutool, another Poppler install for a box about Poppler (an upgrade in
+place is the same Poppler), another setting that does not work. A box
 about a place that could not be asked -- WSL, or a mutool that did not answer
 -- is not noted: it shows once per session, until a restart asks again. Paths are translated across the boundary in
 both directions, so a TeX Live inside WSL and a PDF on the Windows side need
@@ -274,7 +278,12 @@ Each command below is to be checked against that system's own documentation
 | NixOS | add `pkgs.mupdf` to `environment.systemPackages`, then `sudo nixos-rebuild switch` | search.nixos.org, the NixOS manual |
 | macOS | `brew install mupdf-tools` | formulae.brew.sh |
 
-After installing: restart Sublime. A mutool PdfPane does not find on its own:
+With no PDF tool at all, the first PDF you open says what PdfPane looked for
+and where, in a list that also offers to turn auto-open off; once a tool is
+there, **PdfPane: Open PDF** opens it.
+
+After installing, restart Sublime — on a Mac, quit it (⌘Q) and open it again.
+A mutool PdfPane does not find on its own:
 **PdfPane: Choose the tools…**; then **PdfPane: Reopen with the tool now set**
 switches an open tab.
 
