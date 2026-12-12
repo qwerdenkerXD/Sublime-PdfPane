@@ -12571,19 +12571,22 @@ class Viewer:
         if effect in ("restore", "relink+restore"):
             mark.target = h.snap_cap(e.shown["snap"])
         if effect.startswith("relink"):
-            mark.urec = self._urec(f["u"])
+            mark.urec = self._urec(f["u"], e.kind)
             annot.contents = text or ""
         return mark
 
-    def _urec(self, u):
+    def _urec(self, u, kind):
         """An UNLINK RECORD as the scripts take it: its snapshot's capture
         in place of its id; a digest record when the capture is gone (a
-        password PDF after a restart, 9.2)."""
+        password PDF after a restart, 9.2); `kind` the entry's (the read's
+        type of the mark), which a digest record's check compares the
+        /Subtype under its number with (unlinkVerdict)."""
         cap = self.history.snap_cap(u.get("snap"))
         rec = {k: v for k, v in u.items() if k not in ("snap", "tool",
                                                        "own")}
         rec["snap"] = cap
         rec["digest"] = cap is None
+        rec["kind"] = kind
         return rec
 
     def _read_check(self):
@@ -12595,7 +12598,7 @@ class Viewer:
         for e in h.table.values():
             f = e.file
             if f["k"] == "unlinked":
-                check["u"].append(self._urec(f["u"]))
+                check["u"].append(self._urec(f["u"], e.kind))
             elif f["k"] in ("linked", "unknown"):
                 held = f if f["k"] == "linked" else (f.get("was") or {})
                 sid = held.get("snap")
@@ -12611,13 +12614,10 @@ class Viewer:
         verdict = checked.u.get(e.obj)
         u = e.file["u"]
         if verdict == "ok" and self.history.snap_cap(u.get("snap")) is None:
+            # Another kind of object under its number is the script's
+            # "gone" already (its record carries the entry's kind, _urec).
             cap = checked.ucap.get(e.obj)
-            sub = ((cap or {}).get("mark", {}).get("dict", {}).get("v", {})
-                   .get("Subtype") or {}).get("v")
-            if cap is None or (e.kind not in ("", "Unknown")
-                               and sub != e.kind):
-                # Not there, or another kind of object took its number (a
-                # recompile's): gone, as the script says it of a snapshot.
+            if cap is None:
                 verdict = "gone"
             elif history.digest(cap) != u.get("snap"):
                 verdict = "changed"

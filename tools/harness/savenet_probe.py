@@ -27125,11 +27125,14 @@ def _():
     """A recompile that gives the removed note's object number to another
     object -- a font, a Link annotation on the page -- took the note: ctrl+z
     is refused "(it is gone from the file)", never "(it was changed by
-    another program)" (the RQ7 review's item 2). And a digest record (a
-    password PDF after a restart, 9.2) judged in Python the same way: a
-    Link under its number is "gone", a Text whose digest differs is
-    "changed". Reverts R-rq7e (no /Type and /Subtype check in the script:
-    "changed"), R-rq7f (none in _u_verdict: the digest arm "changed")."""
+    another program)" (the RQ7 review's item 2). A digest record (a
+    password PDF after a restart, 9.2), its record the Viewer's _urec, by
+    the real script on both tools: a /Link under its number is "gone" at
+    the read and the flush wherever it is listed (the re-review's finding
+    A). A note with its own odd /Type fits (finding B). Reverts R-rq7e (no
+    /Type and /Subtype check: "changed"), R-rq7i (no kind in the digest
+    record: "linked", "page", "nopage"), R-rq7j (/Type against /Annot:
+    the odd type "gone")."""
     for label, obj10, annots in (
             ("font", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
                      b">>", b""),
@@ -27164,23 +27167,99 @@ def _():
                        "PdfPane removed it (it is gone from the file) -- not "
                        "put back" % label] and not viewer.pending,
               repr(said))
-    # [model] the digest record's verdict, by _u_verdict itself.
-    def cap_of(sub, contents):
-        return {"mark": {"ref": {"n": 10, "g": 0}, "dict": {"t": "d", "v": {
-            "Type": {"t": "name", "v": "Annot"},
-            "Subtype": {"t": "name", "v": sub},
-            "Contents": {"t": "s", "v": contents}}}}, "popup": None}
+    # A digest record (a password PDF after a restart: no snapshot), made
+    # by the Viewer's own _urec, through the real script on both tools, at
+    # the read and at the flush: a /Link under the note's number -- on its
+    # own page, on another page, its page renumbered, listed nowhere -- and
+    # the rig's p.21 recompile are "gone".
+    page = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Contents 6 0 R%s >>")
+    link = (b"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] "
+            b"/Border [0 0 0] >>")
+    rebuilds = (("link on its page", [3], {3: page % b" /Annots [10 0 R]"}),
+                ("link on another page", [8, 3],
+                 {3: page % b" /Annots [10 0 R]", 8: page % b""}),
+                ("link, its page renumbered", [8],
+                 {8: page % b" /Annots [10 0 R]"}),
+                ("link listed nowhere, its page renumbered", [8],
+                 {8: page % b""}))
     host = types.SimpleNamespace(history=types.SimpleNamespace(
         snap_cap=lambda sid: None))
-    entry = types.SimpleNamespace(obj=10, kind="Text",
-                                  file={"u": {"snap": "not this digest"}})
-    verdicts = [V.Viewer._u_verdict(host, entry, types.SimpleNamespace(
-        u={10: "ok"}, ucap={10: cap}))
-        for cap in (cap_of("Link", ""), cap_of("Text", "theirs"), None)]
-    print("row 9922 digest: %r" % verdicts)
-    check("row 9922: [model] a digest record -- a Link under its number is "
-          "gone, a Text that differs changed, none gone",
-          verdicts == ["gone", "changed", "gone"], repr(verdicts))
+
+    def digest_record(done, mark):
+        u = done.unlinked[0]
+        return V.Viewer._urec(host, {
+            "page": u["page"], "pref": u["pref"],
+            "ref": {"n": mark.obj, "g": u["gen"]}, "entries": u["entries"],
+            "others": u["others"], "snap": "a digest", "seq": 1,
+            "tool": "mupdf", "popup": None, "own": 0}, mark.kind)
+
+    for tool, backend in (("1.23.10", REAL), ("1.28.5", win_mupdf())):
+        if backend is None:
+            not_run("row 9922 (%s) digest" % tool)
+            continue
+        got = []
+        for label, kids, objs in rebuilds:
+            path = os.path.join(folder(), "digest.pdf")
+            undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"") % b"alpha"])
+            mark = [a for a in backend.annotations(path) if a.obj == 10][0]
+            done = backend.apply_annotations(path, removals=[(mark, "alpha")])
+            rec = digest_record(done, mark)
+            built = {1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                     2: b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
+                         b" ".join(b"%d 0 R" % k for k in kids), len(kids)),
+                     6: b"<< /Length 0 >>\nstream\n\nendstream", 10: link}
+            built.update(objs)
+            _write_objs(path, built)
+            _m, checked = backend.annotations(path,
+                                              check={"u": [rec], "s": []})
+            back = backend.apply_annotations(path, relinks=[(rec, None)])
+            got.append((label, checked.u.get(10), back.orphans))
+        path = copy_of("k.pdf", os.path.join(
+            "/home/franz/.claude-scratch/pdfpane/vhI/fx", "verify.pdf"))
+        saved_notes(path, ["probe note"], page=20)
+        mark = [a for a in backend.annotations(path)
+                if a.page == 20 and a.contents == "probe note"][0]
+        done = backend.apply_annotations(path,
+                                         removals=[(mark, "probe note")])
+        rec = digest_record(done, mark)
+        shutil.copyfile(os.path.join(
+            "/home/franz/.claude-scratch/pdfpane/vhI/fx", "k2.pdf"), path)
+        _m, checked = backend.annotations(path, check={"u": [rec], "s": []})
+        back = backend.apply_annotations(path, relinks=[(rec, None)])
+        got.append(("the rig's p.21 recompile", checked.u.get(mark.obj),
+                    back.orphans))
+        print("row 9922 (%s) digest: %r" % (tool, got))
+        check("row 9922 (%s): a digest record -- another object under its "
+              "number is gone, at the read and the flush" % tool,
+              all(verdict == "gone" and orphans == [("relink", 0, "gone")]
+                  for _label, verdict, orphans in got), repr(got))
+    # A note whose own /Type is odd (a producer's /Annotation), untouched
+    # since its removal: it fits (its /Type is compared with its own
+    # snapshot's, not with /Annot).
+    for tool, backend in (("1.23.10", REAL), ("1.28.5", win_mupdf())):
+        if backend is None:
+            not_run("row 9922 (%s) odd type" % tool)
+            continue
+        path = os.path.join(folder(), "odd type.pdf")
+        undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"").replace(
+            b"/Type /Annot ", b"/Type /Annotation ") % b"alpha"])
+        mark = [a for a in backend.annotations(path) if a.obj == 10][0]
+        done = backend.apply_annotations(path, removals=[(mark, "alpha")])
+        rec = dict(V.Viewer._urec(types.SimpleNamespace(
+            history=types.SimpleNamespace(
+                snap_cap=lambda sid, c=done.prior[("remove", 0)][0]: c)),
+            {"page": done.unlinked[0]["page"],
+             "pref": done.unlinked[0]["pref"],
+             "ref": {"n": 10, "g": 0},
+             "entries": done.unlinked[0]["entries"],
+             "others": done.unlinked[0]["others"], "snap": "its snapshot",
+             "seq": 1, "tool": "mupdf", "popup": None, "own": 0},
+            mark.kind))
+        _m, checked = backend.annotations(path, check={"u": [rec], "s": []})
+        print("row 9922 (%s) odd type: %r" % (tool, checked.u))
+        check("row 9922 (%s): a note with its own odd /Type fits" % tool,
+              checked.u == {10: "ok"}, repr(checked.u))
 
 
 @row(1636)

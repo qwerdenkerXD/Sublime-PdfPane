@@ -4720,8 +4720,9 @@ function annotsIndex(d) {
 }
 /* An UNLINK RECORD R checked as a relink is (3.4): "ok", or why not. The
  * mark's own checks come first: "gone" (no dictionary there, or one that
- * is not an annotation of the mark's kind -- a /Type other than /Annot, or
- * a /Subtype other than its snapshot's), "changed <keys>". Then its page:
+ * is not the mark's kind of object -- a /Type or a /Subtype other than its
+ * snapshot's; for a digest record, a /Subtype other than the entry's kind,
+ * `R.kind`), "changed <keys>". Then its page:
  * "page" (the page object it was taken from is a page of the file at
  * another index: its page moved), "nopage" (that page object is no page of
  * the file any more). Then "linked" (a page outside R.others holds the
@@ -4730,17 +4731,23 @@ function annotsIndex(d) {
  * object's, so its own checks say "gone" -- whatever its old page's number
  * names now, maybe another page (the dev rig's RQ7 and its review,
  * 2026-12-12). A digest record's dictionary is Python's to compare
- * (`R.digest`): neither it nor its /Subtype is compared here. */
+ * (`R.digest`): only its /Subtype is compared here. */
 function unlinkVerdict(d, R) {
 	var n = R.ref.n, g = R.ref.g, ix = annotsIndex(d), pageGone = false;
 	var now = capture(d, n, g);
 	if (!now) return "gone";
-	var v = now.cap.mark.dict.v, sub = v.Subtype, type = v.Type;
+	var v = now.cap.mark.dict.v, sub = v.Subtype;
 	if (!sub || sub.t !== "name") return "gone";
-	if (type && (type.t !== "name" || type.v !== "Annot")) return "gone";
-	if (!R.digest) {
-		var was = R.snap.mark.dict.v.Subtype;
-		if (!was || was.t !== "name" || was.v !== sub.v) return "gone";
+	if (R.digest) {
+		/* No snapshot: the entry's kind (`R.kind`, the read's) names it. */
+		if (R.kind && R.kind !== "Unknown" && sub.v !== R.kind)
+			return "gone";
+	} else {
+		var was = R.snap.mark.dict.v;
+		if (!was.Subtype || was.Subtype.t !== "name" ||
+		    was.Subtype.v !== sub.v) return "gone";
+		if (!v.Type !== !was.Type || (v.Type && !same(v.Type, was.Type)))
+			return "gone";
 		if (!same(now.cap.mark, R.snap.mark)) {
 			var ks = diffKeys(now.cap, R.snap);
 			return "changed " + ks.join(",");

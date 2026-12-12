@@ -1422,9 +1422,9 @@ object first, which still lied where the rebuild gives the old number to ANOTHER
 numbers are pages in k2.pdf; p.21's 295 0 R is k2's p.22: "(its page is not where it was)", and at the flush "not
 written (its page is not the page it was removed from)"); and a rebuild that gives the mark's own number to another
 object (a font, a /Link) read "changed" and said "(it was changed by another program)". Now the mark's own checks
-come first: "gone" where its number holds nothing, or an object that is not an annotation of its kind (a /Type other
-than /Annot, or a /Subtype other than its snapshot's; a digest record (9.2) by the entry's kind in `_u_verdict`) --
-a recompile: "(it is gone from the file)", at the flush "not written (it is gone from the file)"; then "changed".
+come first: "gone" where its number holds nothing, or an object that is not the mark's kind (a /Type or a /Subtype
+other than its snapshot's; a digest record (9.2), which has no snapshot, carries the entry's kind (`_urec`) and the
+script compares the /Subtype with it, at the read and at the flush alike) -- a recompile: "(it is gone from the file)", at the flush "not written (it is gone from the file)"; then "changed".
 Only then the page: "page" where the page object it was taken from is a page at another index ("(its page is not
 where it was)", kept, as the flush's "not written (its page is not the page it was removed from)"); "nopage" where it
 is no page of the file any more: "(the page it was on is gone from the file)", at the flush "not written (its page
@@ -1435,13 +1435,18 @@ shifts). Declared (class 3, rare): a mark still in the file whose page object an
 its number to another page reads "page". The page objects' indices come from the one /Annots pass (`annotsIndex`,
 no second pass). Rows: savenet_probe 1665 (a recompile; a page replaced, the mark kept; the same at the flush, its
 bar), 9921 (the rig's fixtures: notes on p.16 and p.21, and the flush), 9922 (the note's number reused by a font and
-by a /Link; [model] a digest record); `test_undo_scripts` "a recompile takes the note, not its page" (both tools, with
+by a /Link; a digest record made by `_urec`, through the real script on both tools, read and flush: a /Link under its
+number on its page, on another page, its page renumbered, listed nowhere, and the rig's p.21 recompile, all "gone";
+a note with its own odd /Type, untouched, fits); `test_undo_scripts` "a recompile takes the note, not its page" (both tools, with
 the old page's number another page's and the note's a font's or a Link's), "a page moved" a real insertion ("page")
 beside a record whose page object is no page ("nopage"); `test_history` "a relink refusal names what the read
-found". Red on master 571d9d1: 1665 (the rig's exact line); red on a218b64: 9921 p.21 and its flush, 9922's three.
+found". Red on master 571d9d1: 1665 (the rig's exact line); red on a218b64: 9921 p.21 and its flush, 9922's font and
+link; on 4665b12 the digest arms read "linked", "page", "linked", "nopage" (its re-review; the row itself raises there,
+`_urec` took no kind) and an odd own /Type read "gone".
 Reverts, each red: R-rq7 (master's page check: 1665's three arms), R-rq7g (a218b64's order, the page before the
-mark: 9921 p.21 and flush), R-rq7e (no /Type, /Subtype check: 9922 font, link), R-rq7f (none in `_u_verdict`: 9922
-digest), R-rq7b (the flush's "nopage" not mapped: "it no longer reads as PdfPane left it"), R-rq7h ("nopage" taken as
+mark: 9921 p.21 and flush), R-rq7e (no /Type, /Subtype check: 9922 font, link), R-rq7i (no kind in the digest record:
+9922's digest arms "linked", "page", "linked", "nopage" on both tools), R-rq7j (/Type against /Annot: the odd type
+"gone"), R-rq7b (the flush's "nopage" not mapped: "it no longer reads as PdfPane left it"), R-rq7h ("nopage" taken as
 moved: 1665's flush line and its bar), R-rq7c (no "nopage" clause: "(it no longer reads as PdfPane left it)").
 
 ## Finding the PDF of a .tex: the one build that lists it, the list, the pick remembered (findpdf)  *(built 2026-12-08, branch `findpdf`)*
