@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**111 boxes are open. The 38 marked [dev rig] are the dev rig's, not yours.** The
+**121 boxes are open. The 40 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 73 boxes** — 31 for your eye (or feel),
-12 for your hands or your own setup, 8 decisions, 4 on another platform
+*Answered* like any tick. **Yours: 81 boxes** — 31 for your eye (or feel),
+12 for your hands or your own setup, 8 decisions, 12 on another platform
 (marked *(macOS)* or *(Linux)*) and 18 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -1026,6 +1026,94 @@ your display (PLAN): pp. 1-2 exact at 125 % and 150 % at full width, and a live 
       find hit's highlight sitting on its word at the foot of a page as at its top; after the scale change the pages
       are soft for a moment and then crisp again, once, at the same place. **Tell me** if any page stays soft at
       either width, or if the pages never re-render after the change.
+
+## 32. macOS and Linux: the tool map's box b, no renderer, the keys, the palette — new, 2026-12-12
+
+PLAN, *Cross-platform fixes, part 1*. Headless: test_keys, test_renderer `TestUnstartable`, `TestOffWindowsTexts`
+and `TestNativeSearch`, notice_probe T49′ and T38-nowait, tool_trouble_probe tt1-tt3 and XP-V6a, reopen_tool_probe
+XP-V1 and XP-T1, native_probe row 128. What only a real Mac or Linux can show is below, one box per system; the two
+Windows rows are the dev rig's.
+
+- [ ] **(macOS) G1, box b** (V5, D0). Setup: Poppler only (`brew install poppler`), no mutool, a fresh session.
+      **Works:** (a) the first PDF: box b as soon as its page shows, naming the searched folders; the bar `a.pdf: view
+      only (Poppler) -- no mutool found`. (b) A second PDF: no box; quit and reopen Sublime: no box. (c) `brew upgrade
+      poppler`, then quit and reopen: no box (skip if brew says it is up to date). (d) `sudo mkdir -p /usr/local/bin &&
+      sudo touch /usr/local/bin/mutool` (mode 644, not executable; on Apple silicon /usr/local/bin may not exist yet),
+      then quit and reopen: box b says "PdfPane could not start mutool (PermissionError: [Errno 13] Permission denied:
+      '/usr/local/bin/mutool')" (launched from Finder, /usr/local/bin is not on the PATH, so the folder probe fails)
+      and "Fix what keeps mutool from starting, then restart Sublime."; the bar "a.pdf: view only (Poppler) -- mutool
+      could not be started"; quit and reopen once more: no box (noted); then `sudo rm /usr/local/bin/mutool`. (e)
+      `brew install mupdf-tools`, then quit and reopen: PDFs open in full, no box. **Send:** the box text, and
+      `notices.json` from the `PdfPane` folder inside the folder `sublime.cache_path()` prints in the console.
+- [ ] **(Linux) G1, box b** (V5, D0). Setup: Poppler only (`sudo apt install poppler-utils`), no mutool, a fresh
+      session. **Works:** (a) the first PDF: box b as soon as its page shows, naming the searched folders; the bar
+      `a.pdf: view only (Poppler) -- no mutool found`. (b) A second PDF: no box; quit and reopen Sublime: no box.
+      (d) `sudo mkdir -p /usr/local/bin && sudo touch /usr/local/bin/mutool` (mode 644, not executable), then quit and
+      reopen: box b says "PdfPane could not start mutool (PermissionError: [Errno 13] Permission denied: 'mutool')"
+      (/usr/local/bin is on the PATH, so the bare-name probe fails first) and "Fix what keeps mutool from starting,
+      then restart Sublime."; the bar "a.pdf: view only (Poppler) -- mutool could not be started"; quit and reopen
+      once more: no box (noted); then `sudo rm /usr/local/bin/mutool`. (e) `sudo apt install mupdf-tools`, then quit
+      and reopen: PDFs open in full, no box. **Send:** the box text, and `notices.json` from the `PdfPane` folder
+      inside the folder `sublime.cache_path()` prints in the console.
+- [ ] **(macOS) G2, no renderer and Choose the tools… from the declined PDF** (V6, T1). Setup: mutool installed; set
+      `"backend": "mupdf"` and `"mutool_path": "/nope/mutool"`, then quit and reopen Sublime, so it is a fresh
+      session (the panel shows once per session). **Works:** opening a PDF shows the quick panel; its row 0 reads
+      exactly "Keep opening PDFs in PdfPane", "mutool_path is set to '/nope/mutool', which does not run as mutool.",
+      "Fix or clear mutool_path (PdfPane: Choose the tools…). Then open the PDF with PdfPane: Open PDF." (with
+      "backend": "mupdf" only mutool is looked for, so no Poppler phrase). The status line reads "PdfPane: no PDF
+      renderer for a.pdf -- see the console (ctrl+`)". The console ends with exactly this (discovery's own line about
+      `mutool_path`, printed when PdfPane looked, comes earlier):
+
+      ```
+      PdfPane: no PDF renderer found.
+      "backend" is "mupdf", so PdfPane looked for mutool only.
+      mutool_path is set to '/nope/mutool', which does not run as mutool.
+      Fix or clear mutool_path (PdfPane: Choose the tools…).
+      Then open the PDF with PdfPane: Open PDF.
+      PdfPane looks again when "backend", "mutool_path" or "pdftoppm_path" changes, or at a restart of Sublime.
+
+      To stop PdfPane taking over .pdf tabs, run 'PdfPane: Disable auto-open' from the command palette.
+      ```
+
+      Escape. With that PDF in front, run PdfPane: Choose the tools…: its rows show, including "Clear mutool_path
+      (/nope/mutool) -- search the PATH Sublime started with, then …"; choose it. Run PdfPane: Open PDF: the PDF opens
+      in PdfPane. Afterwards set `"backend"` back to `"auto"`. **Send:** a picture of the panel (clipped?).
+- [ ] **(Linux) G2, no renderer and Choose the tools… from the declined PDF** (V6, T1): the same setup, steps and
+      texts as the macOS box above, on Linux. **Send:** a picture of the panel (clipped?).
+- [ ] **(macOS) G3, keys** (V4). Each line that names a key shows the super+ form, and the named key does what the
+      line says: highlight a word: "-- super+s to keep it"; remove a mark: "-- super+s to do it, super+z to keep it";
+      Discard: "super+z brings back", then super+z: "-- super+y to discard them again"; a note: "note added --
+      super+s to keep it". The find prompt's caption needs the fallback prompt, which every PDF tab uses while Vintage
+      is on: remove "Vintage" from `ignored_packages` (Preferences: Settings), open a PDF tab and press super+f.
+      **Works:** the caption reads "Find in PDF  (super+alt+r/c/w):", and super+alt+r turns it into "Find in PDF
+      [regex]  (super+alt+r/c/w):". Put "Vintage" back afterwards.
+- [ ] **(macOS) G4, the note's shift+enter.** In the note panel type `a`, shift+enter, `b`, Enter. **Works:** the
+      note's hover shows two lines. If not, part 2's prepared fix is built.
+- [ ] **(macOS) G5, PdfPane: Choose the tools…** (V1, V2) on a PdfPane tab. **Works:** the Clear row (with
+      `mutool_path` set) and its line after Clear read "-- search the PATH Sublime started with, then /opt/homebrew/bin,
+      /usr/local/bin, /opt/local/bin and /usr/bin" (send a picture: clipped?); a typed path not starting with / is
+      refused with its line; a wrong `mutool_path`'s console line names the palette; Reopen with the tool now set
+      switches the tab.
+- [ ] **(Linux) G5, PdfPane: Choose the tools…** (V1, V2) on a PdfPane tab. **Works:** the Clear row and its line
+      after Clear read "-- search the PATH Sublime started with, then /usr/local/bin, /usr/bin and /bin" (send a
+      picture: clipped?); a typed path not starting with / is refused with its line; a wrong `mutool_path`'s console
+      line names the palette; Reopen with the tool now set switches the tab.
+- [ ] [dev rig] **G6 (Windows): the no-renderer panel's long and escaped lines.** Setup: `"backend": "mupdf"`;
+      `"mutool_path": "C:\\no&<pe\\mutool.exe"`; `"wsl_mutool_paths": {"<WSL's default distribution's name>":
+      "/nope/mutool"}`, so the cross step's entry is wrong too and no renderer is found; a fresh session. **Works:**
+      the frames show the panel with row 0's two lines, whole or clipped, and the path with `&<` literal. The rig
+      records and his eye judges.
+- [ ] [dev rig] **G1w (Windows): D0's UNSTARTABLE**, on a **copy** of mutool.exe in the rig, never his installed one.
+      Setup: copy his winget `mutool.exe` into a rig folder (e.g. `PdfPane-DevRig\runs\<job>\deny\mutool.exe`);
+      `icacls <copy> /deny "%USERNAME%":(RX)`; start the rig's own Sublime with that folder **first** on its PATH;
+      open a Windows PDF in a fresh session. If the rig cannot set the launched Sublime's PATH, the box goes to him
+      with the same setup. **Works** (the rig's default distribution has mutool, so a2): the box leads "a.pdf is on
+      Windows. PdfPane could not start the Windows mutool (PermissionError: [WinError 5] Access is denied), so PdfPane
+      opened the PDF with <D>'s mutool (…), WSL's default distribution." and ends "Fix what keeps the Windows mutool
+      from starting, then restart Sublime. To choose another mutool: PdfPane: Choose the tools…."; the bar "a.pdf:
+      <D>'s mutool (the Windows mutool could not be started; slower saves of large PDFs)"; restart the rig's Sublime:
+      no box (noted). The exact WinError text, in the rig's UI language, is recorded as the fixture's reference.
+      Cleanup: `icacls <copy> /remove:d "%USERNAME%"`, then delete the copy.
 
 ## 7. Before release (M5), and only then
 

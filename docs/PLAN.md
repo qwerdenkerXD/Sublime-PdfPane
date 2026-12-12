@@ -106,6 +106,100 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
+
+**What and why.** PdfPane goes to Package Control for Windows, macOS and Linux; off Windows several texts were
+false or missing. The spec is `~/.claude-scratch/pdfpane/xplat-fix/part1.md` (rev 2.1: attacked twice, the D0 rule
+attacked once more, spec-checked; its §I/§I2/§I3 tables settle every finding). Part 2 (`part2-deferred.md`: the
+macOS login shell's trust, the full path in a launch line, findpdf's escaped rows) is not built.
+
+**His rules and decisions it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "the
+scaling is also Windows only, that's fine"; box b / b′ at a PDF's first open on every OS, once per place and tool
+ever, no install box; no renderer: "Quick panel, better text"; "Generic + README" on every OS (no install command
+in any text PdfPane's code shows); and, 2026-12-12, "it doesn't need to wait for the window to be in front", then
+"even on Windows it doesn't need to wait" -- superseding his 2026-12-04 "the box at startup once Sublime is in
+front" (see *The tool map's texts*, R-BOX).
+
+**Built.**
+- **§A, V4: one writer for a key's name** (`core/keys.py`, pure). `keys.name(key)` reads `sys.platform` at call
+  time: macOS super+s/super+shift+s/super+z/super+y and super+alt+r/c/w, as OSX's keymap binds them; the console's
+  ctrl+` and shift+enter are Sublime's own. Every line that named a key goes through it (history's HINTS, Discard,
+  the hover head; press again, undo/redo mid-read, the note's caption, note added/written; print's MARKS templates;
+  the no-renderer status; highlight, remove; the find caption and modes report; Status's mousemap gesture). On
+  Windows and Linux every text is byte-identical. `Prompt.MODES`' dead key column is gone.
+- **§0: the place and the search.** `renderer.native_place()` ("Windows", "macOS", "Linux") is the one writer of
+  this system's place (findui's `_os_name` too); `_native_search()` (the PATH Sublime started with, then
+  `_CANDIDATE_DIRS`) feeds `native_search_order()` and `native_absent()`. The macOS login shell is named nowhere
+  until part 2 makes its "none" trustworthy.
+- **§B: the search's words.** The Clear row and its write line, and Status's synctex "Searched:" line (a false
+  Windows text: Windows has no usual directories; now "then WSL's default distribution, if there is one").
+- **§C: Choose the tools… everywhere.** A wrong tool path's line names the palette command on every OS (mutool and
+  synctex); the command takes a front view whose file is a PDF (a declined, given-back or Open as Text view), so the
+  remedy works where no PdfPane tab exists; its refusal: "works with a PDF in front".
+- **§D0: UNSTARTABLE.** A native search whose missing tool's own reasons are all launch errors (a file the spawn
+  reaches that could not start) is not FAILED: "PdfPane could not start <tool> (<launch text>)", "Fix what keeps
+  <tool> from starting, then restart Sublime.", box b noted once per launch text. `renderer.spawn_sees` is the one
+  walk (CreateProcess's order on Windows, moved from viewer; `native_where` uses it): a bare-name launch error with
+  no file seen is no failure -- absent (an unreadable PATH folder gives the very text of a mode-644 tool). FAILED's
+  words are the first failure that is not a launch error. See R-VERDICT above.
+- **§D: box b / b′ on every OS.** `resolve`, `take_notice` and the texts use `native_place()`; a1 and a2 stay WSL's.
+  Off Windows the bar says "no mutool found" and the remedy "Install mutool (see PdfPane's README)". No foreground
+  wait on any OS: `sublime_in_front`, `_SUBLIME_PID`, `_FOREGROUND_SAID` and the tick's retry are gone
+  (`_load_user32` keeps read_scale's DPI). Box b's note key has '' for Poppler's version (an upgrade in place is the
+  same Poppler).
+- **§E: no renderer.** The status line names the PDF on every OS; the console is R-TEXT's verdict text on every OS
+  (`no_renderer_parts`: each place's absent tools said once, "No mutool or pdftoppm on ..."; remedies on the
+  unmerged list); with no verdicts `GENERIC_INSTALL`, `_INSTALL_HELP` gone. X-POPPLER-NAME fixed: an absent Poppler
+  verdict names the missing sibling (`about`). "Then open the PDF with PdfPane: Open PDF." only in
+  `report_no_backend(path)`'s console and the panel's first row, which is now a QuickPanelItem with the console's
+  parts (escaped). `home_and_verdicts` is shared with `take_notice`.
+- **§F: the docs.** install.txt (winget, WSL as one more way, the Arch line the README's, the macOS restart),
+  the README (box b everywhere, when a box shows again, the no-renderer list), the settings comment (each OS's
+  folders).
+
+**Windows texts this changes** (the spec's §H): a native launch error's "could not be asked ... Restart Sublime to
+ask again" (false: a restart cannot help) is UNSTARTABLE's text, its box b noted, or absent where the walk sees no
+`mutool.exe`; FAILED's words from the first non-launch failure; Status's synctex "Searched:"; the Choose the tools…
+refusal; the no-renderer panel's first row and REOPEN_DECLINED in a declined PDF's console; the merged phrases in the
+no-renderer console and Status; "no pdfinfo" where "no pdftoppm" was false. No box text changes on Windows; the
+timing does (his words), and box b's note key leaves out the version.
+
+**Calls made on his behalf (his to overrule).** (1) The bar off Windows says "no mutool found". (2) The native place
+is named by the OS in today's FAILED and UNUSABLE templates ("Linux could not be asked: ..."). (3) macOS keys as
+super+..., redo super+y. (4) ABSENT phrases of one place merge, which changes the Windows no-renderer console and
+Status text. (5) The panel's "-- see the console" is dropped. (6) V3 dropped: off Windows, Browse… keeps the dialog's
+own start folder. (7) Choose the tools… from any view of a PDF, rather than naming `mutool_path`. (8) Box b's
+identity drops Poppler's version. (9) The macOS texts leave the login shell out until part 2. (10) The tick's box
+retry goes with the foreground wait. (11) "Restart Sublime" on macOS: only the docs say "quit (⌘Q) and open it
+again" (X-RESTART-MAC). The build's own: test_wiring's STATE lists only mutable module state, so `_INSTALL_HELP`'s
+row went rather than becoming `GENERIC_INSTALL` (a str); the "%s could not be started" short form is one constant
+(`NOT_STARTED_SHORT`, tp20's owner) shared by a set path's entry and UNSTARTABLE; VERIFY §23's "startup case" box
+(OPEN-B2r: no box while another program is in front) left the list, its premise gone with the wait.
+
+**Declared (one line each).**
+- **X-WINERR-LITERAL:** some Windows launch texts carry a literal "%1" ("OSError: [WinError 193] %1 is not a valid
+  Win32 application"); it shows as Windows wrote it.
+- **X-WINERR-LANG:** Windows writes launch texts in its UI language; after a language change the text, and so the
+  note key, differ: the box shows once more.
+- **X-POPPLER-WINGET:** winget's Poppler path holds its version folder, so a winget upgrade shows box b once more on
+  Windows (rare: winget does not upgrade by itself).
+- His existing Windows box b note no longer matches its new key (no version), so it shows once more (no users
+  before 1.0).
+- **X-RESTART-MAC:** the texts say "restart Sublime"; on macOS only the docs say how (⌘Q and open it again).
+- The macOS SIGKILL b′ is listed in `part2-deferred.md` under what part 1 ships knowingly.
+
+**Rows.** test_keys K1-K3; test_history H9 (K4); test_renderer TestNativeSearch (S1, S2), TestUnstartable (U-win,
+U-linux a/a2/b with real spawns, U-trouble, U-mixed, U-cross a/b, XP-PN's unstartable arm), TestOffWindowsTexts
+(and XP-V5r, XP-V5k), TestPopplerName (XP-PN), test_c on every OS, m13, the which-tabs b arm, the entry line on
+every OS; test_wiring TestNoInstallCommand (XP-V6b, XP-V6c); findui_probe S3 and K4; reopen_tool_probe XP-V1,
+XP-T1; notice_probe T49′ (Linux, macOS; a-f), T38-nowait, T38-notick, T20″ (d) on every OS, XP-V6d;
+tool_trouble_probe tt1-tt3, tt10, tt14 rewritten, tt6's macOS arm, tt19's K4 arm, XP-V6a; native_probe rows 64
+and 128 (K4); print_probe K4. The foreground rows (T38 not the foreground program, T38's tick call, T50 F7, F6
+unreadable) went with the test. Each revert of the spec's tables turned its rows red
+(`~/.claude-scratch/pdfpane/xplat-fix/reverts/`, and §A-§C's in `../build-notes.txt` there).
+
+**What only a real Mac or Linux can show:** VERIFY §32 (G1-G5 per OS; G6 and G1w on the dev rig).
+
 ## The restart spot: each view's exact reading point kept while he reads (`pdf_pane_anchor` on rest)  *(built 2026-12-11, branch `restart-spot`)*
 
 His decision 2026-12-11, verbatim: **"ok, then write on rest"**. The evidence: vhB box 502 (3/3 pairs on 4215: the tab
