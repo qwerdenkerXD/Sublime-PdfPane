@@ -3552,6 +3552,13 @@ class TestTheKeptTab(unittest.TestCase):
                      "its keys carried",
     }
 
+    #: The removal pass (boot.py, the removal design 2.1(a)): its core has
+    #: stopped, so no may_close can be asked; it closes a buffer only while
+    #: every view of it left reads clean, re-checked before each close.
+    CLEAN_CLOSERS = {
+        "_close_clean": "the removal's clean buffers, unkeyed views first",
+    }
+
     def everything(self):
         """{qualified: (module, def)} over the package."""
         found = {}
@@ -3590,8 +3597,15 @@ class TestTheKeptTab(unittest.TestCase):
         for name in sorted(closing):
             if name in self.UNKEYED_CLOSERS:
                 continue
+            if name in self.CLEAN_CLOSERS:
+                # No Viewer to ask: a dirty re-check of every view left,
+                # before each close (K0 makes any unwritten mark dirty).
+                self.assertIn("_dirty", _refs(self.everything()[name][1]))
+                continue
             self.assertIn("may_close", _refs(self.everything()[name][1]),
                           "%s closes a view without asking may_close" % name)
+        self.assertEqual(set(self.CLEAN_CLOSERS) - closing, set(),
+                         "an exemption for a close that is not there")
         self.assertEqual(set(self.UNKEYED_CLOSERS) - closing, set(),
                          "an exemption for a close that is not there")
 
@@ -8768,9 +8782,12 @@ class TestTheFindLineHasOneOwner(unittest.TestCase):
         for name in _core_modules() + ["boot.py"]:
             for owner, text in _code_strings(_tree(name)):
                 if pattern.search(text):
-                    # The constant's own definition, and nothing else.
-                    self.assertEqual((name, owner, text),
-                                     ("viewer.py", "", "pdfpane_find"))
+                    # The constant's own definition, and boot's copy in the
+                    # removal's STATUS_KEYS (it erases them with no core;
+                    # pinned equal by TestTheRemoval), and nothing else.
+                    self.assertIn((name, owner, text),
+                                  (("viewer.py", "", "pdfpane_find"),
+                                   ("boot.py", "", "pdfpane_find")))
 
     def test_the_cursor_is_assigned_only_by_its_owner(self):
         found = []
@@ -9965,3 +9982,202 @@ class TestStatusAndReport(unittest.TestCase):
                              "synctex_refusal(", "synctex_known(",
                              "sync_absent"):
                     self.assertNotIn(read, code)
+
+
+class TestTheRemoval(unittest.TestCase):
+    """The removal design rev 4.2: boot.py's removal pass runs with no core
+    too, so it holds its own copies of core's names -- pinned equal here --
+    and its words, each written in one place; core's half is host.removed,
+    the five listener hooks it gates, and the cache write it skips."""
+
+    BOOT = _defs(_tree("boot.py"))
+
+    @staticmethod
+    def boot(name):
+        return ast.literal_eval(_module_assign("boot.py", name))
+
+    @staticmethod
+    def core(module, name):
+        """A core constant: a literal, or a tuple/str built of others."""
+        node = _module_assign(module, name)
+        try:
+            return ast.literal_eval(node)
+        except ValueError:
+            raise AssertionError("%s.%s is not a literal" % (module, name))
+
+    def resolve(self, node, module):
+        """A status key's node in status.py's BAR_KEYS / TEX_BAR_KEYS."""
+        if isinstance(node, ast.Constant):
+            return node.value
+        source = {"V": "viewer.py", "declined": "declined.py",
+                  "findpdf": "findpdf.py"}[node.value.id]
+        return self.core(source, node.attr)
+
+    def test_the_status_keys_are_every_key_core_sets(self):
+        """W13 proves BAR_KEYS + TEX_BAR_KEYS + matches.TAB_STATUS is every
+        key core sets on a view; boot's STATUS_KEYS is exactly that."""
+        bar = _module_assign("status.py", "BAR_KEYS").args[0].args[0].elts
+        tex = _module_assign("status.py", "TEX_BAR_KEYS").elts
+        keys = {self.resolve(node, "status.py") for node in bar + tex}
+        keys.add(self.core("matches.py", "TAB_STATUS"))
+        self.assertEqual(sorted(self.boot("STATUS_KEYS")), sorted(keys))
+
+    def test_the_panels_are_every_panel_core_makes(self):
+        scheme = self.core("viewer.py", "SCHEME_PANEL")
+        self.assertEqual(sorted(self.boot("PANELS")), sorted([
+            self.core("status.py", "PANEL"), self.core("matches.py", "NAME"),
+            self.core("viewer.py", "ANNOT_PANEL"), scheme,
+            scheme + "_light", scheme + "_dark",
+            self.core("findui.py", "REGEX_PANEL")]))
+        # The scheme panel's two by that spelling, and no other maker.
+        self.assertIn('"%s_%s" % (SCHEME_PANEL, which)',
+                      _read("viewer.py").replace("'", '"'))
+        for name in _core_modules():
+            for node in ast.walk(_tree(name)):
+                if isinstance(node, ast.Call) and _called(node) in (
+                        "create_output_panel", "hidden_panel"):
+                    arg = node.args[-1] if _called(node) == "hidden_panel" \
+                        else node.args[0]
+                    self.assertIn(ast.unparse(arg), (
+                        "status.PANEL", "NAME", "ANNOT_PANEL", "name",
+                        "SCHEME_PANEL", "'%s_%s' % (SCHEME_PANEL, which)",
+                        "REGEX_PANEL"), name)
+
+    def test_the_scheme_files_and_keys(self):
+        import scheme
+        self.assertEqual(tuple(self.boot("SCHEME_FOLDER")),
+                         self.core("viewer.py", "SCHEME_FOLDER"))
+        self.assertEqual(self.boot("SCHEME_RESOURCES"), "/".join(
+            ("Packages",) + self.boot("SCHEME_FOLDER")) + "/")
+        self.assertEqual(self.boot("SCHEME_EXTENSION"), scheme.EXTENSION)
+        self.assertEqual(tuple(self.boot("SCHEME_KEYS")), scheme.SCHEME_KEYS)
+        self.assertIn('value.startswith(SCHEME_RESOURCES)',
+                      _code(_defs(_tree("viewer.py"))["_is_pages"]))
+        call = _module_assign("boot.py", "SCHEME_FILE")
+        pattern = re.compile(ast.literal_eval(call.args[0]), re.IGNORECASE)
+        self.assertEqual(ast.unparse(call.args[1]), "re.IGNORECASE")
+        # Every name scheme.file_name gives, #rrggbb or #rrggbbaa (sc4-5).
+        for pair in (("#303841", "#d8dee9"), ("#303841ff", "#d8dee9"),
+                     ("#303841", "#d8dee980"), ("#303841ff", "#d8dee9ff")):
+            name = scheme.file_name(*pair)
+            self.assertTrue(pattern.match(name), name)
+            self.assertTrue(scheme.colours({"background": pair[0],
+                                            "foreground": pair[1]}))
+        for his in ("Pages 303841 d8dee9.sublime-color-scheme",
+                    "My Pages 303841 d8dee9.hidden-color-scheme",
+                    "Pages 303841 d8dee9.hidden-color-scheme.bak",
+                    "Pages 3038 d8dee9.hidden-color-scheme"):
+            self.assertFalse(pattern.match(his), his)
+
+    def test_the_cache_files_and_the_other_names(self):
+        self.assertEqual(self.boot("CACHE_FILES"), (
+            self.core("viewer.py", "PLACES_FILE"),
+            self.core("viewer.py", "OWN_SAVES_FILE"),
+            self.core("viewer.py", "NOTICES_FILE"),
+            self.core("findpdf.py", "CHOICES_FILE")))
+        self.assertIn('os.path.join(sublime.cache_path(), %r, name)'
+                      % self.boot("CACHE_FOLDER"),
+                      _code(_defs(_tree("viewer.py"))["_cache_file"]))
+        self.assertEqual(self.boot("REPORT_WRITTEN"),
+                         self.core("status.py", "REPORT_WRITTEN"))
+        self.assertEqual(self.boot("RESULTS_TAB"),
+                         self.core("viewer.py", "RESULTS_TAB_SETTING"))
+        self.assertEqual(self.boot("SAVE_AS_KEPT"),
+                         self.core("viewer.py", "SAVE_AS_KEPT"))
+        menu = self.core("viewer.py", "VIEW_SETTINGS")
+        self.assertEqual(self.boot("CONTEXT_MENU"),
+                         ("context_menu", menu["context_menu"]))
+        self.assertIn("own.set(%r, items)" % self.boot("MIRROR"),
+                      _code(_defs(_tree("viewer.py"))["Viewer._save_pending"]))
+
+    def test_each_word_is_written_in_one_place(self):
+        """The note's and lines' words live in boot.py, the late lines in
+        host.py, and in no other file."""
+        for phrase, home in (("has since been removed", "boot.py"),
+                             ("PdfPane was removed while this tab held",
+                              "boot.py"),
+                             ("while PdfPane was removed", "boot.py"),
+                             ("PdfPane removed -- see the console", "boot.py"),
+                             ("PdfPane was removed meanwhile", "host.py")):
+            for name in ["boot.py"] + _core_files():
+                strings = [text for _owner, text in _code_strings(_tree(name))
+                           if phrase in text]
+                self.assertEqual(bool(strings), name == home,
+                                 (phrase, name, strings))
+
+    def test_five_hooks_return_at_once_after_a_removal(self):
+        """2.1(a), C16': keyed to host.removed, never to `retired` (a start
+        that raised keeps its activations); on_pre_close and on_close stay
+        open, so CLOSED is recorded and the close order works."""
+        pdfpane = _defs(_tree("pdfpane.py"))
+        for hook in ("on_activated", "on_activated_async", "on_deactivated",
+                     "on_deactivated_async", "on_close_buffer"):
+            first = _statements(pdfpane["PdfPaneListener." + hook])[0]
+            self.assertEqual(ast.unparse(first),
+                             "if sublime.removed:\n    return", hook)
+        for hook in ("on_pre_close", "on_close"):
+            self.assertNotIn("removed",
+                             _refs(pdfpane["PdfPaneListener." + hook]), hook)
+        # No other hook of the listener reads it, and nothing in core
+        # writes it: boot sets it, once, before the generation stops.
+        readers = [name for name, node in pdfpane.items()
+                   if "removed" in _refs(node)]
+        self.assertEqual(sorted(readers), sorted(
+            "PdfPaneListener." + hook for hook in (
+                "on_activated", "on_activated_async", "on_deactivated",
+                "on_deactivated_async", "on_close_buffer")))
+        for name in _core_files():
+            for node in ast.walk(_tree(name)):
+                if isinstance(node, (ast.Assign, ast.AugAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) \
+                        else [node.target]
+                    for target in targets:
+                        self.assertNotEqual(ast.unparse(target),
+                                            "sublime.removed", name)
+        self.assertEqual(ast.literal_eval(_module_assign("host.py",
+                                                         "removed")), None)
+        self.assertIn("setattr(_host_of(core), 'removed', route)",
+                      _code(self.BOOT["plugin_unloaded"]))
+
+    def test_the_cache_write_is_skipped_on_the_event_route_only(self):
+        """save_places, which shutdown and each Viewer's close call, writes
+        nothing on Package Control's route, and is the only writer of the
+        places and the hooks' batches."""
+        code = _code(_defs(_tree("viewer.py"))["save_places"])
+        self.assertTrue(code.startswith(
+            "global _places_dirty\nif sublime.removed == 'event':\n"
+            "    return\n"), code[:120])
+        self.assertIn("save_places()",
+                      _code(_defs(_tree("viewer.py"))["shutdown"]))
+        writers = [name for name, node in _defs(_tree("viewer.py")).items()
+                   if "PLACES_FILE" in _refs(node)
+                   and "_cache_write" in _refs(node)]
+        self.assertEqual(writers, ["save_places"])
+        self.assertIn("if route == 'event' else 0",
+                      _code(self.BOOT["_removal_pass"]))
+
+    def test_the_late_lines_say_removed(self):
+        code = _code(_defs(_tree("host.py"))["say_late"])
+        self.assertIn("{LATE: REMOVED_LATE, LATE_NOTE: REMOVED_LATE_NOTE}",
+                      code)
+        self.assertNotIn("try again", self.core("host.py", "REMOVED_LATE"))
+        self.assertNotIn("add it again",
+                         self.core("host.py", "REMOVED_LATE_NOTE"))
+
+    def test_the_order_of_the_unload(self):
+        """Section 3: the route and the plan while core is live, no
+        hand-over, today's detach, core's unloads, then the pass, then the
+        forget; the managed fact before Package Control is asked."""
+        code = _code(self.BOOT["plugin_unloaded"])
+        order = ["_removal(vouched)", "_plan(core)", "_drop_handoff",
+                 "_detach_all", "module.plugin_unloaded", "_removal_pass",
+                 "_forget_generation"]
+        self.assertEqual([code.index(part) for part in order],
+                         sorted(code.index(part) for part in order))
+        removal = _code(self.BOOT["_removal"])
+        self.assertLess(removal.index("MANAGED_AT_LOAD"),
+                        removal.index("pc_event"))
+        self.assertIn("MANAGED_AT_LOAD and pc_event('remove')",
+                      ast.unparse(_module_assign("boot.py", "REMOVE_AT_LOAD")))
+        self.assertIn("sweep_now(keep_latest=False, take=False)",
+                      _code(self.BOOT["_removal_pass"]))

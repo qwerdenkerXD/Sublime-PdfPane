@@ -190,6 +190,53 @@ ROWS = [
     ("coldstart", "pass"),
     ("coldstart-reload", "pass"),
     ("coldstart-offon", "pass"),
+    # The removal (the removal design rev 4.2, 5b): each with its named
+    # revert, which turns it red.
+    ("rm-clean", "pass"),
+    ("rm-clean-flip", "pass"),
+    ("rm-clean-false", "pass"),
+    ("rm-dirty", "pass"),
+    ("rm-dirty-copy", "pass"),
+    ("rm-dirty-twin", "pass"),
+    ("rm-d7", "pass"),
+    ("rm-orphan", "pass"),
+    ("rm-reinstall", "pass"),
+    ("rm-reinstall-hidden", "pass"),
+    ("rm-savednote", "pass"),
+    ("rm-stuck-copy", "pass"),
+    ("rm-stuck-marks", "pass"),
+    ("rm-stuck-held", "pass"),
+    ("rm-stuck-plain", "pass"),
+    ("rm-stuck-reinstall", "pass"),
+    ("rm-stuck-restart", "pass"),
+    ("rm-report", "pass"),
+    ("rm-files", "pass"),
+    ("rm-files-hand", "pass"),
+    ("rm-order", "pass"),
+    ("rm-places-event", "pass"),
+    ("rm-places-nowhere", "pass"),
+    ("rm-places-disable", "pass"),
+    ("rm-panels", "pass"),
+    ("rm-print", "pass"),
+    ("rm-print-disable", "pass"),
+    ("rm-late", "pass"),
+    ("rm-handoff", "pass"),
+    ("rm-nocore", "pass"),
+    ("rm-close-events", "pass"),
+    ("rm-async-across", "pass"),
+    ("rm-zip-disable", "pass"),
+    ("rm-zip-removed", "pass"),
+    ("rm-override", "pass"),
+    ("rm-bootgone", "pass"),
+    ("rm-unmanaged", "pass"),
+    ("rm-lateunload", "pass"),
+    ("rm-corruptzip", "pass"),
+    ("rm-upgrade", "pass"),
+    ("rm-stale", "pass"),
+    ("rm-routes-stub", "pass"),
+    ("rm-routes-missing", "pass"),
+    ("rm-routes-raises", "pass"),
+    ("rm-routes-unmanaged", "pass"),
 ]
 ORDERS = ("314", "33")
 
@@ -1531,10 +1578,27 @@ if ROUTE == "coldstart":
     shutil.copy(os.path.join(FIX, "outline.pdf"), COLD_PATH)
     COLD = View(WIN, None)
     COLD._file = COLD_PATH
+# The removal's rows (the removal design rev 4.2, 5b): Package Control's
+# install unless the row is about another (its metadata planted in a folder
+# install; a zip row plants its own), the stub Package Control, close()'s
+# events and pdf_pane_replace's text modelled (5a.1, 5a.3).
+RM = ROUTE.startswith("rm-")
+RM_UNMANAGED = ("rm-unmanaged", "rm-routes-unmanaged")
+if RM:
+    REPLACE_WRITES[0] = CLOSE_EVENTS[0] = True
+    PC_MODE[0] = {"rm-routes-missing": "missing",
+                  "rm-routes-raises": "raises"}.get(ROUTE, "stub")
+    if SHAPE is None and ROUTE not in RM_UNMANAGED:
+        plant_metadata(TREE)
+    if ROUTE == "rm-stale":
+        # A deferred removal's event, still set at this load (detect-5).
+        PC_EVENTS[("remove", PKG)] = "0.9.0"
+    if ROUTE == "rm-nocore":
+        plant("core/layout.py", *BROKEN)        # before the first load
 sublime_plugin.reload_plugin(PKG + ".boot")      # the one top-level .py
 sublime_plugin.on_api_ready()
 if ROUTE not in ("core-broken-at-start", "y-nocore-foreign",
-                 "stuck-nocore-start", "forward-stand-in"):
+                 "stuck-nocore-start", "forward-stand-in", "rm-nocore"):
     check("start: both tabs get a Viewer", settle(loaded))
     check("start: one guard listener, from core",
           listeners() == [PKG + ".core.pdfpane"], listeners())
@@ -3447,6 +3511,18 @@ elif ROUTE == "host-failed-start":
     save(TAB1)
     check("its save hooks still guard: v.pdf unchanged", sha(P1) == before,
           sha(P1))
+    # The removal design's control (RM-CLOSE-EVENTS, speccheck 3): the five
+    # hooks a removal gates are keyed to host.removed, never to `retired`,
+    # so an activation after a start that raised runs as today. Revert: the
+    # gate keyed to `retired` -> red.
+    ran = []
+    real_y = core.viewer.y_everywhere
+    core.viewer.y_everywhere = lambda view: (ran.append(view.id()),
+                                             real_y(view))[1]
+    sublime_plugin.on_activated(TAB2.id())
+    core.viewer.y_everywhere = real_y
+    check("an activation after the failed start runs as today",
+          ran == [TAB2.id()], ran)
 
 elif ROUTE == "host-token-fresh":
     # A forget that leaves core/host.py in sys.modules (planted: boot's
@@ -5269,6 +5345,1011 @@ elif ROUTE == "b40-planted":
     # REFUSAL, not stuck -- the check must fire.
     plant_at = View(WIN, P1)
     plant_at.retarget(live().pdfpane.PdfPaneListener.REFUSAL)
+
+# ============================================ the removal (design rev 4.2)
+#
+# Every row's tabs are the start's two, v.pdf (TAB1, keyed, first in window
+# order) and c.pdf (TAB2), loaded; Package Control's install (its metadata
+# in the folder, or a zip row's own); the stub Package Control; close()'s
+# events and pdf_pane_replace's text modelled (5a.1, 5a.3). Each row names
+# its revert, which turns it red.
+
+OURS_SCHEME = "Packages/User/PdfPane/Pages 303841 d8dee9.hidden-color-scheme"
+
+
+def settle_a_little():
+    """The load's timers run (its tabs here are closed, or asleep)."""
+    sublime_plugin.synthesize_on_activated_async()
+    for _ in range(10):
+        sublime.drain()
+        time.sleep(0.05)
+
+
+def remove_event():
+    """Package Control's Remove: its remove event set (package_disabler
+    286), before the unload its ignored_packages save makes."""
+    PC_EVENTS[("remove", PKG)] = "1.0.0"
+
+
+def in_a_window(view):
+    return any(view in window._views or view in window._transient
+               for window in WINDOWS.values())
+
+
+def kept_tab(view, pdf):
+    """2.1(b): kept -- nameless, the removed caption, the mark, read-only,
+    dirty, still in its window."""
+    return (view.file_name() is None
+            and view.name() == os.path.basename(pdf) + " (PdfPane removed)"
+            and view.settings().get("pdf_pane_removed") is True
+            and view.is_read_only() and view.is_dirty() and in_a_window(view))
+
+
+def bar_of(view):
+    """Every PdfPane status key that says something on `view`."""
+    return {key: view.get_status(key) for key in boot_keys()
+            if view.get_status(key)}
+
+
+def boot_keys():
+    return BOOT_MODULE[0].STATUS_KEYS
+
+
+#: boot.py's module object, taken before the unload (on the 314 order the
+#: loader pops it from sys.modules before its hook runs).
+BOOT_MODULE = [boot()]
+
+
+def threads_started(work):
+    """The names of the threads `work()` starts on its own thread (a
+    Viewer's render or text worker, already running, starts its next tool's
+    readers on its own: not the unload's)."""
+    started = []
+    real = threading.Thread.start
+    caller = threading.get_ident()
+
+    def start(thread):
+        if threading.get_ident() == caller:
+            started.append(thread.name)
+        return real(thread)
+    threading.Thread.start = start
+    try:
+        work()
+    finally:
+        threading.Thread.start = real
+    return started
+
+
+def second_mark_unmirrored(tab):
+    """A second mark the Viewer holds and its mirror does not yet (the
+    plan's own mirror write is what counts it: speccheck 10)."""
+    viewer = live().viewer.VIEWERS[tab.id()]
+    viewer._save_pending = lambda: None
+    try:
+        viewer.note_at(1, 90.0, 90.0, "a second note")
+    finally:
+        del viewer._save_pending
+    return viewer
+
+
+def the_note(marks, pdf, copy=None):
+    b = BOOT_MODULE[0]
+    note = b.NOTE % (b._what(marks), pdf, os.path.basename(pdf))
+    return note + (b.NOTE_COPY % copy if copy else "")
+
+
+def plant_schemes():
+    """Generated scheme files as PdfPane writes them, in Packages/User/
+    PdfPane/: two of today's names, one an older PdfPane's or his edit
+    (other text), one with alpha digits (sc4-5); and a file of his."""
+    folder = os.path.join(sublime.packages_path(), "User", "PdfPane")
+    os.makedirs(folder, exist_ok=True)
+    ours = ["Pages 303841 d8dee9.hidden-color-scheme",
+            "Pages ffffff 000000.hidden-color-scheme",
+            "Pages 303841ff d8dee9ff.hidden-color-scheme"]
+    for name in ours:
+        with open(os.path.join(folder, name), "w") as f:
+            f.write("{}\n" if "ffffff" not in name else "{\"his\": 1}\n")
+    his = os.path.join(folder, "My notes.txt")
+    with open(his, "w") as f:
+        f.write("his\n")
+    return folder, ours, his
+
+
+def plant_caches():
+    """PdfPane's cache files and their temporary files, and one of
+    Sublime's own caches beside them."""
+    folder = os.path.join(sublime.cache_path(), "PdfPane")
+    os.makedirs(folder, exist_ok=True)
+    ours = ["places.json", "own-saves.json", "notices.json",
+            "pdf-choices.json", "notices.json.tmp",
+            "own-saves.json.k2j4.tmp"]
+    for name in ours:
+        with open(os.path.join(folder, name), "w") as f:
+            f.write("{}")
+    sublimes = os.path.join(folder, "PdfPane Pages.sublime-syntax.rcache")
+    with open(sublimes, "w") as f:
+        f.write("sublime's")
+    return folder, ours, sublimes
+
+
+def places_writes(core):
+    """The places.json writes `core` makes from now on (its _cache_write)."""
+    writes = []
+    real = core.viewer._cache_write
+
+    def write(name, value, unique=False):
+        writes.append(name)
+        return real(name, value, unique)
+    core.viewer._cache_write = write
+    return writes
+
+
+if ROUTE in ("rm-clean", "rm-clean-false"):
+    # RM-CLEAN (2.1(a), data-1, data-4, RC-1): Package Control's Remove with
+    # clean tabs only -- v.pdf keyed FIRST in window order, its Split View
+    # clone in a second window (that window's last view: it still reads
+    # valid after its close), a transient preview of t.pdf, c.pdf carrying
+    # the copy an earlier Save As kept. Every view closed, judged by
+    # close()'s return, the clone before its keyed view: no key handed to
+    # the clone, no late line, no thread; the kept copy named in the
+    # console. False variant: close() refuses -- every tab stays detached,
+    # "(PdfPane is off)", and nothing is counted closed. Reverts: keyed
+    # views first (the attack's a2-pass-close) -> the clone keyed, a late
+    # line; closed judged by is_valid() -> the clone's window's last view
+    # reads open and its keyed tab is never closed.
+    W2 = Window()
+    CLONE = View(W2, None, buf=TAB1.buf)
+    CLONE._file = P1
+    P3 = os.path.join(FILES, "t.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    PEEK = View(WIN, P3, transient=True)
+    KEPT = os.path.join(FILES, "kept-copy.pdf")
+    shutil.copy(P2, KEPT)
+    TAB2.settings().set("pdf_pane_saveas_kept", KEPT)
+    if ROUTE == "rm-clean-false":
+        CLOSE_RETURNS[0] = False
+    remove_event()
+    del STATUS[:]
+    started = []
+    out = console(lambda: started.extend(threads_started(off)))
+    views = (TAB1, TAB2, CLONE, PEEK)
+    if ROUTE == "rm-clean":
+        check("rm-clean: every view closed (out of every window)",
+              not [v.id() for v in views if in_a_window(v)],
+              [v.id() for v in views if in_a_window(v)])
+        log = [entry for entry in CLOSE_LOG if entry[0] == "pre_close"]
+        check("rm-clean: the clone closed before its keyed view",
+              log.index(("pre_close", CLONE.id()))
+              < log.index(("pre_close", TAB1.id())), log)
+        check("rm-clean: the window's last view still reads valid (RC-1), "
+              "and counted closed", CLONE.is_valid() and "closed 4 PDF tabs"
+              in out, (CLONE.is_valid(), out.splitlines()[-3:]))
+        check("rm-clean: no key handed to the clone",
+              CLONE.settings().get("pdf_pane_path") is None
+              and not CLONE.settings().get("pdf_pane"),
+              dict(CLONE.settings()))
+        check("rm-clean: no late line, on the bar or in the console",
+              "meanwhile" not in out
+              and not [m for m in STATUS if "meanwhile" in m],
+              (STATUS, [l for l in out.splitlines() if "meanwhile" in l]))
+        check("rm-clean: no thread started", started == [], started)
+        check("rm-clean: the copy c.pdf's Save As kept is named in the "
+              "console", KEPT in out, out.splitlines()[-3:])
+        check("rm-clean: no status line of ours (Package Control owns the "
+              "bar)", STATUS == [], STATUS)
+    else:
+        check("rm-clean-false: every tab stays, detached as today",
+              detached(TAB1, P1) and detached(TAB2, P2)
+              and in_a_window(TAB1) and in_a_window(TAB2),
+              [(t.file_name(), t.name()) for t in (TAB1, TAB2)])
+        check("rm-clean-false: nothing counted closed",
+              "closed 0 PDF tabs" in out, out.splitlines()[-3:])
+        g_check("rm-clean-false")
+
+elif ROUTE == "rm-clean-flip":
+    # RM-CLEAN's flip (data-9a): v.pdf clean with its clone in a second
+    # window; the clone's close (first: unkeyed) makes the buffer dirty.
+    # The re-check before the next close keeps v.pdf, with a kept tab's
+    # words: "changes not yet saved". Revert: drop the re-check -> v.pdf
+    # closed.
+    W2 = Window()
+    CLONE = View(W2, None, buf=TAB1.buf)
+    CLONE._file = P1
+    real_close = CLONE._close_with_events
+
+    def flipping(on_close):
+        closed = real_close(on_close)
+        TAB1.dirty = True               # his edit, at the clone's close
+        return closed
+    CLONE._close_with_events = flipping
+    remove_event()
+    off()
+    check("rm-clean-flip: the clone closed", not in_a_window(CLONE))
+    check("rm-clean-flip: v.pdf kept, not closed", kept_tab(TAB1, P1),
+          (TAB1.file_name(), TAB1.name(), in_a_window(TAB1)))
+    check("rm-clean-flip: its note says changes not yet saved",
+          TAB1.text == the_note(0, P1)
+          and "held changes not yet saved in" in TAB1.text, TAB1.text[:80])
+
+elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
+               "rm-reinstall", "rm-reinstall-hidden", "rm-savednote"):
+    # RM-DIRTY (2.1(b), speccheck 10): v.pdf with a pending mark and the
+    # Viewer one mark ahead of its mirror. Kept: nameless, the removed
+    # caption, the mark, read-only, dirty; its text the note, N = 2 (the
+    # plan's own mirror write), its PDF's path, "never save it over v.pdf";
+    # the mirror holding both marks; no scheme key, no context menu; one bar
+    # line. Reverts: no read-only lift -> the text is not the note; no plan
+    # mirror write -> N = 1 and a mark lost.
+    #   rm-dirty-copy (data-2): its Save As kept a copy -> the note and the
+    #     line name it. Revert: drop the copy clause.
+    #   rm-dirty-twin: a keyed twin of the buffer with a mirror of its own
+    #     -> N is the sum. Revert: count the first keyed view only.
+    #   rm-d7 (D7): dirty with nothing to write -> "changes not yet saved".
+    #     Revert: count marks only -> "0 marks".
+    #   rm-reinstall (RC-9's headless half; the note's premise): then the
+    #     tree back and a load -> given back, a Viewer, both marks pending,
+    #     page lines (not the note), dirty, the removed mark gone.
+    #     rm-reinstall-hidden: the kept tab not in sight (asleep after the
+    #     give-back): a Save All before it is seen leaves v.pdf as it was,
+    #     and its first activation makes the note page lines. Reverts: the
+    #     give-back's retarget skipped for a removed tab -> the note stays;
+    #     the attach's buffer rebuild dropped -> the note stays.
+    #   rm-savednote (data-4a): the kept tab saved as notes.txt, then a
+    #     reinstall -> notes.txt keeps the note, no pdf_pane_* key on the
+    #     tab, no Viewer, the K6 line. Revert: drop K6's erase for a removed
+    #     tab -> a Viewer attaches to notes.txt.
+    PRE = None
+    if ROUTE != "rm-d7":
+        add_mark(TAB1)
+        viewer = second_mark_unmirrored(TAB1)
+        PRE = (len(viewer.pending), len(TAB1.settings().get(
+            "pdf_pane_pending") or []))
+        check("the Viewer one mark ahead of its mirror", PRE == (2, 1), PRE)
+    else:
+        TAB1.dirty = True
+    KEPT = None
+    if ROUTE == "rm-dirty-copy":
+        KEPT = os.path.join(FILES, "kept-copy.pdf")
+        shutil.copy(P1, KEPT)
+        TAB1.settings().set("pdf_pane_saveas_kept", KEPT)
+    TWIN = None
+    if ROUTE == "rm-dirty-twin":
+        TWIN = View(WIN, P1, buf=TAB1.buf)
+        TWIN.settings().set("pdf_pane_pending", [dict(MIRROR_ITEM)])
+    TAB1.settings().set("color_scheme", OURS_SCHEME)
+    check("the tab is read-only before", TAB1.is_read_only())
+    remove_event()
+    out = console(off)
+    marks = {"rm-d7": 0, "rm-dirty-twin": 3}.get(ROUTE, 2)
+    check("%s: kept (nameless, caption, mark, read-only, dirty)" % ROUTE,
+          kept_tab(TAB1, P1), (TAB1.file_name(), TAB1.name(),
+                               TAB1.is_read_only(), TAB1.is_dirty()))
+    check("%s: its text is the note (N = %d)" % (ROUTE, marks),
+          TAB1.text == the_note(marks, P1, KEPT), TAB1.text)
+    check("%s: the note names the PDF's path and warns off saving over it"
+          % ROUTE, P1 in TAB1.text and "never save it over v.pdf"
+          in TAB1.text)
+    if ROUTE == "rm-d7":
+        check("rm-d7: changes not yet saved, never 0 marks",
+              "held changes not yet saved in" in TAB1.text
+              and "0 mark" not in TAB1.text, TAB1.text[:60])
+    else:
+        check("%s: the mirror holds both marks" % ROUTE,
+              len(TAB1.settings().get("pdf_pane_pending") or []) == 2,
+              TAB1.settings().get("pdf_pane_pending"))
+    check("%s: no scheme key and no context menu on it" % ROUTE,
+          TAB1.settings().get("color_scheme") is None
+          and TAB1.settings().get("context_menu") is None,
+          (TAB1.settings().get("color_scheme"),
+           TAB1.settings().get("context_menu")))
+    line = BOOT_MODULE[0].NOTE_LINE % (BOOT_MODULE[0]._what(marks), P1)
+    if KEPT:
+        line += BOOT_MODULE[0].NOTE_LINE_COPY % KEPT
+    check("%s: one bar line, the note's first, keep and discard sentences"
+          % ROUTE, bar_of(TAB1) == {"pdfpane": line}, bar_of(TAB1))
+    if KEPT:
+        check("rm-dirty-copy: the note and the line name the copy",
+              KEPT in TAB1.text and KEPT in TAB1.get_status("pdfpane"))
+    check("%s: the console names the kept tab" % ROUTE,
+          "kept the tab of v.pdf" in out, out.splitlines()[-3:])
+    if ROUTE in ("rm-reinstall", "rm-reinstall-hidden"):
+        if ROUTE == "rm-reinstall-hidden":
+            # Not in sight: the next load leaves it asleep (#6, W1).
+            real_selected = WIN.selected_sheets_in_group
+            WIN.selected_sheets_in_group = lambda group: [
+                view.sheet() for view in WIN._views
+                if view.valid and view is not TAB1]
+            WIN.front = TAB2 if TAB2 in WIN._views else None
+        PC_EVENTS.pop(("remove", PKG), None)
+        before = sha(P1)
+        reload_boot()
+        if ROUTE == "rm-reinstall-hidden":
+            settle(lambda: TAB1.file_name() == P1, 10)
+            check("rm-reinstall-hidden: given back named, asleep with the "
+                  "note", TAB1.file_name() == P1 and not loaded_tab(TAB1),
+                  (TAB1.file_name(), loaded_tab(TAB1)))
+            save_all()
+            check("rm-reinstall-hidden: a Save All before it is seen leaves "
+                  "v.pdf as it was", sha(P1) == before, sha(P1))
+            WIN.selected_sheets_in_group = real_selected
+            WIN.front = TAB1
+            sublime_plugin.on_activated(TAB1.id())
+            sublime_plugin.on_activated_async(TAB1.id())
+        settle(lambda: loaded_tab(TAB1), 20)
+        core = live()
+        check("%s: given back (named, its caption gone, the page syntax)"
+              % ROUTE, given_back(TAB1, P1), (TAB1.file_name(), TAB1.name(),
+                                              TAB1.syntax))
+        check("%s: a Viewer, both marks pending" % ROUTE, loaded_tab(TAB1)
+              and len(core.viewer.VIEWERS[TAB1.id()].pending) == 2,
+              loaded_tab(TAB1) and core.viewer.VIEWERS[TAB1.id()].pending)
+        check("%s: page lines, not the note" % ROUTE,
+              "PdfPane was removed" not in TAB1.text and TAB1.text.strip()
+              == "", TAB1.text[:60])
+        check("%s: dirty, the removed mark gone" % ROUTE, TAB1.is_dirty()
+              and TAB1.settings().get("pdf_pane_removed") is None)
+    if ROUTE == "rm-savednote":
+        NOTES = os.path.join(FILES, "notes.txt")
+        # His Save As of the nameless tab: Sublime writes its text there
+        # and names the buffer.
+        with open(NOTES, "w", newline="") as f:
+            f.write(TAB1.text)
+        for v in TAB1.buffer().views():
+            v.dirty = False
+        TAB1.retarget(NOTES)
+        written = TAB1.text
+        PC_EVENTS.pop(("remove", PKG), None)
+        out = console(reload_boot)
+        settle_a_little()
+        with open(NOTES) as f:
+            kept_text = f.read()
+        check("rm-savednote: notes.txt keeps the note, never page lines",
+              kept_text == written, kept_text[:60])
+        check("rm-savednote: no pdf_pane_* key on the tab",
+              not [k for k in TAB1.settings() if k.startswith("pdf_pane_")],
+              [k for k in TAB1.settings() if k.startswith("pdf_pane_")])
+        check("rm-savednote: no Viewer", TAB1.id()
+              not in live().viewer.VIEWERS, list(live().viewer.VIEWERS))
+        check("rm-savednote: the K6 line", "v.pdf's 2 marks were in a tab "
+              "saved as notes.txt while PdfPane was removed -- they are not "
+              "in notes.txt" in out, out.splitlines()[-4:])
+
+elif ROUTE == "rm-orphan":
+    # RM-ORPHAN (data-7): v.pdf's Split View clone left by Close Selected
+    # Tabs (no hook ran: v.pdf's Viewer is an orphan), dirty, with no key
+    # and no mirror -> kept with "cannot come back". Revert: promise the
+    # comeback unconditionally.
+    ORPHAN = View(WIN, None, buf=TAB1.buf)
+    ORPHAN._file = P1
+    ORPHAN.ro = True
+    TAB1.valid = False                  # close_selected: no hook at all
+    WIN._views.remove(TAB1)
+    ORPHAN.dirty = True
+    remove_event()
+    off()
+    check("rm-orphan: kept, nameless, captioned",
+          ORPHAN.file_name() is None and in_a_window(ORPHAN)
+          and ORPHAN.name() == "v.pdf (PdfPane removed)",
+          (ORPHAN.file_name(), ORPHAN.name()))
+    check("rm-orphan: the note says they cannot come back",
+          ORPHAN.text == BOOT_MODULE[0].ORPHAN_NOTE, ORPHAN.text[:80])
+    check("rm-orphan: and its line", ORPHAN.get_status("pdfpane")
+          == BOOT_MODULE[0].ORPHAN_LINE, bar_of(ORPHAN))
+
+elif ROUTE.startswith("rm-stuck"):
+    # RM-STUCK (2.1(c2), C15): v.pdf stuck by an earlier reload (a dead
+    # generation's mark of this process), in four kinds -- an interrupted
+    # Save As's copy (C-7), marks in its mirror, resting held, plain. At a
+    # removal: the record names its PDF, retarget("") THEN the caption
+    # (K-CAP), the mark and the record kept, not closed; say_stuck's cause
+    # plus "has since been removed", on every view, printed, never erased.
+    #   rm-stuck-reinstall: a reinstall in the same session leaves it
+    #     nameless, stuck, with say_stuck's own line, no retarget.
+    #   rm-stuck-restart: after a restart (a new process token) the mark is
+    #     erased, the record gives the name back, the mirror the marks.
+    # Reverts: keep the stuck tab named (rev 3) -> named after the removal;
+    # caption before the retarget -> K-CAP's order red.
+    kind = {"rm-stuck-copy": "copy", "rm-stuck-held": "held",
+            "rm-stuck-plain": "plain"}.get(ROUTE, "marks")
+    REFUSAL = live().pdfpane.PdfPaneListener.REFUSAL
+    at = P1 if kind == "held" else REFUSAL
+    if kind == "held":
+        fake_holds()
+        HELD[8000] = P1                 # the dead generation's hold
+    plant_stuck(TAB1, at, at)
+    if kind == "marks":
+        TAB1.settings().set("pdf_pane_pending", [dict(MIRROR_ITEM)])
+        TAB1.dirty = True
+    COPY = None
+    if kind == "copy":
+        COPY = os.path.join(tempfile.gettempdir(), "pdfpane-saveas-x.pdf")
+        shutil.copy(P1, COPY)
+        mark = mark_of(TAB1)
+        TAB1.settings().set("pdf_pane_saveas_copy",
+                            [mark[0], mark[1], COPY, P2])
+    TAB1.set_status("pdfpane", "a line of the dead generation")
+    since = len(SET_NAMES)
+    retargets = list(TAB1.retargets)
+    remove_event()
+    out = console(off)
+    leaf = "v.pdf"
+    cause = ("PdfPane: v.pdf was being saved when PdfPane reloaded, and "
+             "PdfPane has since been removed. ")
+    want = {"copy": "PdfPane: a Save As of v.pdf was interrupted when "
+                    "PdfPane reloaded, and PdfPane has since been removed. "
+                    "Your annotated PDF is in %s: copy that file over %s. "
+                    "Close this tab without saving." % (COPY, P2),
+            "marks": cause + "Its 1 mark is kept in this tab only; only "
+                             "PdfPane can save them. Closing this tab "
+                             "discards them.",
+            "held": cause + "That save still holds v.pdf until Sublime "
+                            "exits: restart Sublime before another program "
+                            "writes it.",
+            "plain": cause + "Close this tab."}[kind]
+    check("%s: not closed, nameless, the removed caption" % ROUTE,
+          in_a_window(TAB1) and TAB1.file_name() is None
+          and TAB1.name() == leaf + " (PdfPane removed)",
+          (TAB1.file_name(), TAB1.name()))
+    check("%s: retarget(\"\") first, then the caption (K-CAP)" % ROUTE,
+          TAB1.retargets[len(retargets):][-1:] == [""]
+          and captions_on_named(TAB1, since) == [],
+          (TAB1.retargets[len(retargets):], captions_on_named(TAB1, since)))
+    check("%s: the mark and a record naming v.pdf kept" % ROUTE,
+          type(mark_of(TAB1)) is list
+          and TAB1.settings().get("pdf_pane_detached") == P1,
+          (mark_of(TAB1), TAB1.settings().get("pdf_pane_detached")))
+    check("%s: its line, said and printed in full" % ROUTE,
+          TAB1.get_status("pdfpane_err") == want and want in out,
+          (TAB1.get_status("pdfpane_err"), want))
+    check("%s: no other line of ours on it" % ROUTE,
+          list(bar_of(TAB1)) == ["pdfpane_err"], bar_of(TAB1))
+    if ROUTE == "rm-stuck-reinstall":
+        PC_EVENTS.pop(("remove", PKG), None)
+        retargets = list(TAB1.retargets)
+        reload_boot()
+        settle_a_little()
+        check("rm-stuck-reinstall: stays nameless, stuck, no retarget",
+              TAB1.file_name() is None and TAB1.retargets == retargets
+              and live().viewer.stuck(TAB1),
+              (TAB1.file_name(), TAB1.retargets[len(retargets):]))
+        check("rm-stuck-reinstall: say_stuck's own line",
+              "when PdfPane reloaded" in TAB1.get_status("pdfpane_err")
+              and "has since been removed"
+              not in TAB1.get_status("pdfpane_err"),
+              TAB1.get_status("pdfpane_err"))
+    if ROUTE == "rm-stuck-restart":
+        PC_EVENTS.pop(("remove", PKG), None)
+        sublime_plugin.__dict__["_pdfpane_process"] = "a new process"
+        reload_boot()
+        settle(lambda: loaded_tab(TAB1), 20)
+        check("rm-stuck-restart: the old process's mark erased",
+              mark_of(TAB1) is None, mark_of(TAB1))
+        check("rm-stuck-restart: the record gave the name back",
+              TAB1.file_name() == P1 and given_back(TAB1, P1),
+              (TAB1.file_name(), TAB1.name()))
+        check("rm-stuck-restart: the mirror gave the mark back",
+              loaded_tab(TAB1)
+              and len(live().viewer.VIEWERS[TAB1.id()].pending) == 1)
+
+elif ROUTE == "rm-report":
+    # RM-REPORT (2.1(d), data-3): a Report a bug tab still scratch becomes
+    # a normal tab, its key erased. Revert: skip the step.
+    REPORT = View(WIN, None)
+    REPORT.scratch = True
+    REPORT.settings().set("pdfpane_report_written", 0)
+    remove_event()
+    off()
+    check("rm-report: the report tab is normal, its key gone, still open",
+          not REPORT.is_scratch()
+          and REPORT.settings().get("pdfpane_report_written") is None
+          and in_a_window(REPORT), (REPORT.is_scratch(),
+                                    dict(REPORT.settings())))
+
+elif ROUTE in ("rm-files", "rm-files-hand"):
+    # RM-FILES (2.2, 2.3, data-5, sc4-5): the generated scheme files (one an
+    # older PdfPane's or his edit, one #rrggbbaa), a file of his beside
+    # them; the four cache files and their temporary files, a cache of
+    # Sublime's beside them. Package Control's route: every one of ours
+    # gone, his and Sublime's stay, so both folders stay. The hand route
+    # (the package gone with no event): the scheme files go, the cache
+    # files stay. Revert: the 6-digit-only pattern -> the alpha file left.
+    schemes, scheme_names, his = plant_schemes()
+    caches, cache_names, sublimes = plant_caches()
+    if ROUTE == "rm-files":
+        remove_event()
+    else:
+        shutil.rmtree(TREE)             # the package deleted by hand
+    out = console(off)
+    left = sorted(os.listdir(schemes)) if os.path.isdir(schemes) else None
+    check("%s: every scheme file of ours gone, his stays" % ROUTE,
+          left == ["My notes.txt"], left)
+    cache_left = sorted(os.listdir(caches)) if os.path.isdir(caches) \
+        else None
+    if ROUTE == "rm-files":
+        check("rm-files: every cache file of ours gone, Sublime's stays",
+              cache_left == ["PdfPane Pages.sublime-syntax.rcache"],
+              cache_left)
+        check("rm-files: the console counts them",
+              "deleted 3 scheme files and 6 cache files" in out,
+              out.splitlines()[-3:])
+    else:
+        check("rm-files-hand: the cache files stay",
+              set(cache_names) <= set(cache_left or []), cache_left)
+        check("rm-files-hand: the console counts none deleted",
+              "deleted 3 scheme files and 0 cache files" in out,
+              out.splitlines()[-3:])
+
+elif ROUTE == "rm-order":
+    # RM-ORDER (2.2, RC-5): every scheme file deleted only once no view,
+    # transient view or output panel -- PdfPane's or not -- names it. A
+    # plain .py view and an `exec` panel wear one of ours too. Revert:
+    # delete before the erase.
+    schemes, scheme_names, his = plant_schemes()
+    resource = OURS_SCHEME
+    W2 = Window()
+    PLAIN = View(W2, None)
+    PLAIN._file = os.path.join(FILES, "a.py")
+    PLAIN.settings().set("color_scheme", resource)
+    EXEC = W2.create_output_panel("exec")
+    EXEC.settings().set("color_scheme", resource)
+    TAB2.settings().update({"color_scheme": "auto",
+                            "light_color_scheme": resource,
+                            "dark_color_scheme": resource.replace(
+                                "303841 d8dee9", "ffffff 000000")})
+    TAB1.dirty = True                   # kept: it stays open, wearing ours
+    TAB1.settings().set("color_scheme", resource)
+    named_at_delete = []
+    real_remove = os.remove
+
+    def remove(path, *a, **k):
+        if path.endswith(".hidden-color-scheme"):
+            name = "Packages/User/PdfPane/" + os.path.basename(path)
+            wearing = [view.id() for window in WINDOWS.values()
+                       for view in (window.views(include_transient=True)
+                                    + [p for p, _u in
+                                       window._panels.values()])
+                       if name in view.settings().values()]
+            if wearing:
+                named_at_delete.append((os.path.basename(path), wearing))
+        return real_remove(path, *a, **k)
+    os.remove = remove
+    remove_event()
+    try:
+        off()
+    finally:
+        os.remove = real_remove
+    check("rm-order: no scheme file deleted while anything named it",
+          named_at_delete == [], named_at_delete)
+    check("rm-order: the files are gone", sorted(os.listdir(schemes))
+          == ["My notes.txt"], os.listdir(schemes))
+    check("rm-order: the plain view, the exec panel and the kept tab wear "
+          "none of ours, nor auto", not [
+              (v.id(), k) for v in (PLAIN, EXEC, TAB1)
+              for k in ("color_scheme", "light_color_scheme",
+                        "dark_color_scheme") if v.settings().get(k)])
+
+elif ROUTE in ("rm-places-event", "rm-places-nowhere", "rm-places-disable"):
+    # RM-PLACES (2.3, scope-14, data-2): the event route writes no
+    # places.json at the unload (and none is left); the hand route
+    # ("nowhere") writes it, equal to the places before, and keeps
+    # pdf-choices.json; a disable writes it, equal to before (control).
+    # Revert: a boolean `removed` -> the nowhere arm loses the places.
+    core = live()
+    core.viewer.remember_page(P1, 7)
+    core.viewer.remember_page(P2, 3)
+    expected = dict(core.viewer.places())
+    choices = os.path.join(sublime.cache_path(), "PdfPane",
+                           "pdf-choices.json")
+    os.makedirs(os.path.dirname(choices), exist_ok=True)
+    with open(choices, "w") as f:
+        json.dump({"records": []}, f)
+    writes = places_writes(core)
+    if ROUTE == "rm-places-event":
+        remove_event()
+    elif ROUTE == "rm-places-nowhere":
+        shutil.rmtree(TREE)
+    out = console(off)
+    places = os.path.join(sublime.cache_path(), "PdfPane", "places.json")
+    if ROUTE == "rm-places-event":
+        check("rm-places-event: host.removed is 'event'",
+              core.host.removed == "event", core.host.removed)
+        check("rm-places-event: no places.json write at the unload, none "
+              "left", "places.json" not in writes
+              and not os.path.exists(places), (writes, os.path.exists(
+                  places)))
+    else:
+        with open(places) as f:
+            on_disk = json.load(f)
+        check("%s: places.json written, equal to the places before"
+              % ROUTE, "places.json" in writes and on_disk == expected,
+              (writes, on_disk, expected))
+        check("%s: pdf-choices.json kept" % ROUTE, os.path.exists(choices))
+        if ROUTE == "rm-places-nowhere":
+            check("rm-places-nowhere: host.removed is 'nowhere', one "
+                  "status line", core.host.removed == "nowhere"
+                  and STATUS[-1:] == ["PdfPane removed -- see the console"],
+                  (core.host.removed, STATUS[-2:]))
+
+elif ROUTE == "rm-panels":
+    # RM-PANELS (2.5): PdfPane's seven panels in two windows destroyed,
+    # Find All's results tab closed, the "looking for main.pdf" key on a
+    # .tex view erased (the .tex stays). Revert: skip the panel step.
+    W2 = Window()
+    names = BOOT_MODULE[0].PANELS
+    for window in (WIN, W2):
+        for name in names:
+            window.create_output_panel(name, unlisted=name.startswith(
+                "pdfpane_"))
+    W2.create_output_panel("exec")
+    RESULTS = View(W2, None)
+    RESULTS.scratch = True
+    RESULTS.settings().set("pdf_pane_matches_tab", True)
+    TEX = View(W2, None)
+    TEX._file = os.path.join(FILES, "main.tex")
+    TEX.set_status("pdfpane_findpdf", "PdfPane: looking for main.pdf")
+    remove_event()
+    off()
+    check("rm-panels: no panel of ours left in either window",
+          not [n for w in (WIN, W2) for n in w._panels if n in names],
+          [(w.id(), sorted(w._panels)) for w in (WIN, W2)])
+    check("rm-panels: another package's panel stays",
+          "exec" in W2._panels)
+    check("rm-panels: the results tab closed", not in_a_window(RESULTS))
+    check("rm-panels: the .tex stays, its key erased", in_a_window(TEX)
+          and not TEX.get_status("pdfpane_findpdf"), TEX._st)
+
+elif ROUTE in ("rm-print", "rm-print-disable"):
+    # RM-PRINT (2.4, detect-9): two finished prints of this instance, in
+    # the real order (printing's own unload, then the pass): a removal
+    # leaves no print folder and no pdfpane-instance-*.lock; a disable
+    # keeps the newest finished one (control). Revert: take=True -> the
+    # lock left.
+    core = live()
+    PRINTS = os.path.join(HERE, "prints")
+    os.makedirs(PRINTS)
+    core.printing.print_folder = lambda: PRINTS
+    instance = core.printing.instance_id(take=True)
+    po = core.printing.printout
+    for n, created in ((1, 100.0), (2, 200.0)):
+        job = os.path.join(PRINTS, po.JOB_PREFIX + "job%d" % n)
+        os.makedirs(job)
+        with open(os.path.join(job, po.MARKER), "w") as f:
+            f.write(po.marker_text(created, "done", instance=instance))
+    check("two finished prints and this instance's lock",
+          len([n for n in os.listdir(PRINTS) if n.startswith(
+              po.INSTANCE_PREFIX)]) == 1, sorted(os.listdir(PRINTS)))
+    if ROUTE == "rm-print":
+        remove_event()
+    off()
+    left = sorted(os.listdir(PRINTS))
+    if ROUTE == "rm-print":
+        check("rm-print: no print folder and no instance lock left",
+              left == [], left)
+    else:
+        check("rm-print-disable: the newest finished print stays, no lock",
+              left == [po.JOB_PREFIX + "job2"], left)
+
+elif ROUTE == "rm-late":
+    # RM-LATE (2.5, data-6): a note panel open on v.pdf, answered after the
+    # removal: "removed meanwhile", his text in the console; no
+    # "reloaded", no "add it again". Revert: drop say_late's removed
+    # branch.
+    note_panel(TAB1, "my note")
+    remove_event()
+    off()
+    del STATUS[:]
+    out = console(lambda: WIN.enter())
+    check("rm-late: the removed note line, his text in the console",
+          STATUS == ["PdfPane was removed meanwhile -- your note text is in "
+                     "the console"] and "my note" in out, (STATUS, out))
+    check("rm-late: never reloaded or add it again",
+          not [m for m in STATUS + [out] if "reloaded" in m
+               or "add it again" in m], STATUS)
+
+elif ROUTE == "rm-handoff":
+    # RM-HANDOFF (2.5): a removal writes no hand-over, and drops one still
+    # waiting. Revert: write the hand-over at a removal.
+    remove_event()
+    off()
+    check("rm-handoff: no hand-over after a removal", handoff() is None,
+          handoff() and sorted(handoff()))
+    # A waiting one (a load that never took it), then a second removal.
+    sys.modules[PKG]._pdfpane_handoff = {"format": -1, "views": {}}
+    PC_EVENTS.pop(("remove", PKG), None)
+    reload_boot()
+    check("a load of another form drops it with a line",
+          handoff() is None)
+    sys.modules[PKG]._pdfpane_handoff = {"format": -1, "views": {}}
+    remove_event()
+    off()
+    check("rm-handoff: a waiting hand-over is dropped at a removal",
+          handoff() is None, handoff())
+
+elif ROUTE == "rm-nocore":
+    # RM-NOCORE (2.1(b) "No core"): core failed to import at this start, so
+    # every tab was detached at its load; a removal then closes v.pdf
+    # (clean), keeps c.pdf (dirty: caption, mark and line, no note -- no
+    # command can write it), and deletes the scheme files by name. Revert:
+    # run the pass only with core.
+    TAB2.dirty = True
+    TAB2.settings().set("pdf_pane_pending", [dict(MIRROR_ITEM)])
+    schemes, scheme_names, his = plant_schemes()
+    check("no core: both tabs detached at the load", live() is None
+          and detached(TAB1, P1) and detached(TAB2, P2))
+    remove_event()
+    out = console(off)
+    check("rm-nocore: v.pdf closed", not in_a_window(TAB1))
+    check("rm-nocore: c.pdf kept, the removed caption, the mark, its line, "
+          "no note", in_a_window(TAB2) and TAB2.name()
+          == "c.pdf (PdfPane removed)"
+          and TAB2.settings().get("pdf_pane_removed") is True
+          and "held 1 mark not yet saved in" in TAB2.get_status("pdfpane")
+          and "PdfPane was removed" not in TAB2.text,
+          (TAB2.name(), bar_of(TAB2), TAB2.text[:40]))
+    check("rm-nocore: the scheme files deleted by name",
+          sorted(os.listdir(schemes)) == ["My notes.txt"],
+          os.listdir(schemes))
+
+elif ROUTE == "rm-close-events":
+    # RM-CLOSE-EVENTS (2.1(a), cal2 A): the pass's closes in the measured
+    # order -- on_pre_close; for the view in front, on_deactivated of it and
+    # on_activated of the next; on_close; on_close_buffer at a buffer's
+    # last view -- and the kept note's edit (on_modified): nothing of
+    # PdfPane acts. No hand-over, no places write, no y_everywhere, no
+    # findpdf or discovery thread, no stuck line rewritten, no FIFO entry,
+    # no raise; the _async pair is not delivered. (Control: host-failed-
+    # start's activation after the failed start runs as today.) Reverts:
+    # drop on_activated's gate -> y_everywhere runs at the next view before
+    # the closed view's on_close; the gate keyed to `retired` -> the
+    # control red.
+    P3 = os.path.join(FILES, "t.pdf")
+    shutil.copy(os.path.join(FIX, "outline.pdf"), P3)
+    TAB3 = opened(P3)
+    add_mark(TAB2)                      # c.pdf kept: it gets the note
+    WIN.front = TAB1
+    core = live()
+    calls = []
+    in_pass = [False]
+    # The pass, by its name in boot (the after-build job's instrument too).
+    real_pass = BOOT_MODULE[0]._removal_pass
+
+    def timed_pass(*a, **k):
+        in_pass[0] = True
+        try:
+            return real_pass(*a, **k)
+        finally:
+            in_pass[0] = False
+    BOOT_MODULE[0]._removal_pass = timed_pass
+    for module, names in ((core.viewer, (
+            "y_everywhere", "wake_buffer", "adopt_survivor", "hand_over",
+            "deactivated", "deactivated_async", "retry_on_activation",
+            "stuck_keep_on_activation", "lists_parked_buffer_closed",
+            "activated", "save_places", "_cache_write", "finish_hand_over",
+            "with_backend_for")),
+            (core.findpdf, ("activated",)),
+            (core.findui, ("note_inactive", "note_active", "typed"))):
+        for name in names:
+            real = getattr(module, name)
+
+            def recorded(*a, real=real, name=name, **k):
+                answer = real(*a, **k)
+                # on_pre_close is not gated: it asks hand_over, which names
+                # no heir (the close order) -- that is no hand-over.
+                if in_pass[0] and not (name == "hand_over" and answer is None):
+                    calls.append((name, [e[0] for e in CLOSE_LOG][-1:]))
+                return answer
+            setattr(module, name, recorded)
+    printed = []
+    import traceback as _tb
+    real_exc = _tb.print_exc
+    _tb.print_exc = lambda *a, **k: (printed.append(1), real_exc(*a, **k))
+    remove_event()
+    started = []
+    try:
+        out = console(lambda: started.extend(threads_started(off)))
+    finally:
+        _tb.print_exc = real_exc
+    say("  close log", CLOSE_LOG)
+    kinds = [entry[0] for entry in CLOSE_LOG]
+    check("rm-close-events: the closes fired their events in the measured "
+          "order (an activation of the next view among them)",
+          "activated" in kinds and "close_buffer" in kinds
+          and kinds.index("activated") < kinds.index("close"), kinds)
+    check("rm-close-events: the note's edit fired on_modified",
+          "modified" in kinds, kinds)
+    check("rm-close-events: nothing of PdfPane acted", calls == [], calls)
+    check("rm-close-events: no thread, no raise", started == []
+          and not printed and "Traceback" not in out, (started, printed))
+    check("rm-close-events: the _async pair posted, delivered to no "
+          "listener of ours", "activated_async" in kinds
+          and calls == [], kinds)
+    check("rm-close-events: v.pdf and t.pdf closed, c.pdf kept",
+          not in_a_window(TAB1) and not in_a_window(TAB3)
+          and kept_tab(TAB2, P2))
+
+elif ROUTE == "rm-async-across":
+    # RM-ASYNC-ACROSS (cal2 A's unexpected case): his tab's
+    # on_activated_async enters before the unload (host.removed unset) and
+    # its body resumes after the pass -- for v.pdf (clean: closed) and for
+    # c.pdf (kept, detached, in _tried with a changed file: retry_wanted).
+    # Nothing is written, said, reopened or kept, and nothing raises: every
+    # side effect posts through host, retired by then (G-7). Revert: post
+    # the reopen through the raw sublime.set_timeout -> c.pdf reopened.
+    core = live()
+    add_mark(TAB2)
+    core.viewer._tried.add(TAB2.id())
+    core.viewer._failed_at[TAB2.id()] = (0, 0)
+    acts = []
+    real_reopen, real_keep = core.viewer.reopen, core.viewer.stuck_keep
+    core.viewer.reopen = lambda *a, **k: acts.append(("reopen", a))
+    core.viewer.stuck_keep = lambda *a, **k: acts.append(("stuck_keep", a))
+    gate, entered, errors = threading.Event(), [], []
+    real_note = core.viewer.note_async_thread
+
+    def held_at_first_call():
+        entered.append(threading.get_ident())
+        gate.wait(20)
+        real_note()
+    core.viewer.note_async_thread = held_at_first_call
+    listener = [el for el in sublime_plugin.all_callbacks[
+        "on_activated_async"] if type(el).__module__ == PKG
+        + ".core.pdfpane"][0]
+
+    def body(view):
+        try:
+            listener.on_activated_async(view)
+        except Exception as e:
+            errors.append(repr(e))
+    threads = [threading.Thread(target=body, args=(tab,))
+               for tab in (TAB1, TAB2)]
+    for thread in threads:
+        thread.start()
+    end = time.time() + 10
+    while len(entered) < 2 and time.time() < end:
+        time.sleep(0.01)
+    check("both entered before the unload", len(entered) == 2, entered)
+    remove_event()
+    off()
+    seen = {tab.id(): (tab.file_name(), tab.name(), dict(tab.settings()),
+                       dict(tab._st), tab.text) for tab in (TAB1, TAB2)}
+    gate.set()
+    for thread in threads:
+        thread.join(20)
+    for _ in range(5):
+        sublime.drain()
+        sublime.drain_delayed()
+    after = {tab.id(): (tab.file_name(), tab.name(), dict(tab.settings()),
+                        dict(tab._st), tab.text) for tab in (TAB1, TAB2)}
+    check("rm-async-across: no reopen, no stuck_keep", acts == [], acts)
+    check("rm-async-across: no view written, no line", after == seen,
+          [k for k in after if after[k] != seen[k]])
+    check("rm-async-across: nothing raised", errors == [], errors)
+    check("rm-async-across: c.pdf kept, v.pdf closed",
+          kept_tab(TAB2, P2) and not in_a_window(TAB1))
+
+elif ROUTE in ("rm-zip-disable", "rm-zip-removed", "rm-lateunload",
+               "rm-corruptzip"):
+    # The zip shape (5a.4, ds-3): PdfPane as Package Control installs it,
+    # a .sublime-package in Installed Packages, loaded through the real
+    # loader's PackagePathFinder, no folder in Packages.
+    #   rm-zip-disable (RM-ZIP a): a disable -> today's detach, nothing
+    #     closed or deleted. Revert: drop package_nowhere()'s zip half -> a
+    #     false removal.
+    #   rm-zip-removed (RM-ZIP b): the zip deleted -> a removal.
+    #   rm-lateunload (RM-LATEUNLOAD, detect-2, RC-4): no event, the zip
+    #     deleted by hand -> a removal on the "nowhere" route: tabs
+    #     closed, the cache files kept, places.json written, one status
+    #     line. Revert: drop the package_nowhere() term -> detach only.
+    #   rm-corruptzip (RM-CORRUPTZIP, ds-4): the zip is bytes zipfile
+    #     rejects, the loader still serves boot.py -> boot imports,
+    #     unmanaged, today's detach. Revert: drop the try -> no import.
+    b = BOOT_MODULE[0]
+    check("%s: boot loaded from the zip" % ROUTE, b is not None
+          and b.__file__ == os.path.join(ZIP_PATH, "boot.py")
+          and not os.path.isdir(os.path.join(sublime.packages_path(), PKG)),
+          b and b.__file__)
+    managed = ROUTE != "rm-corruptzip"
+    check("%s: MANAGED_AT_LOAD is %s, REMOVE_AT_LOAD False" % (
+          ROUTE, managed), b is not None and b.MANAGED_AT_LOAD is managed
+          and b.REMOVE_AT_LOAD is False,
+          b and (b.MANAGED_AT_LOAD, b.REMOVE_AT_LOAD))
+    schemes, scheme_names, his = plant_schemes()
+    caches, cache_names, sublimes = plant_caches()
+    core = live()
+    if ROUTE in ("rm-zip-removed", "rm-lateunload"):
+        core.viewer.remember_page(P1, 5)
+        expected = dict(core.viewer.places())
+        os.remove(ZIP_PATH)
+    del STATUS[:]
+    off()
+    removal = ROUTE in ("rm-zip-removed", "rm-lateunload")
+    if removal:
+        check("%s: a removal on the hand route" % ROUTE,
+              core.host.removed == "nowhere" and not in_a_window(TAB1)
+              and not in_a_window(TAB2), core.host.removed)
+        check("%s: the scheme files gone, the cache files kept" % ROUTE,
+              sorted(os.listdir(schemes)) == ["My notes.txt"]
+              and set(cache_names) <= set(os.listdir(caches)))
+        with open(os.path.join(caches, "places.json")) as f:
+            check("%s: places.json written" % ROUTE,
+                  json.load(f) == expected)
+        check("%s: one status line" % ROUTE,
+              STATUS == ["PdfPane removed -- see the console"], STATUS)
+    else:
+        check("%s: today's detach, nothing closed" % ROUTE,
+              detached(TAB1, P1) and detached(TAB2, P2)
+              and in_a_window(TAB1) and in_a_window(TAB2),
+              [(t.file_name(), t.name()) for t in TABS])
+        check("%s: nothing deleted" % ROUTE,
+              set(scheme_names) <= set(os.listdir(schemes))
+              and set(cache_names) <= set(os.listdir(caches)))
+        g_check(ROUTE)
+
+elif ROUTE in ("rm-override", "rm-bootgone", "rm-unmanaged", "rm-upgrade",
+               "rm-stale", "rm-routes-missing", "rm-routes-raises",
+               "rm-routes-unmanaged"):
+    # The unloads that are NOT a removal: each gives today's detach, and
+    # nothing is closed or deleted.
+    #   rm-override (RM-OVERRIDE, data-5): his managed folder over the zip,
+    #     the folder removed (the zip stays). Revert: drop
+    #     package_nowhere()'s zip half.
+    #   rm-bootgone (RM-BOOTGONE, scope-2): a managed folder, boot.py
+    #     deleted, the folder and core/ stay. Revert: test boot.py instead
+    #     of the package's places.
+    #   rm-unmanaged (RM-UNMANAGED, detect-1): a dev tree, no metadata,
+    #     removed before the unload. Revert: drop the MANAGED_AT_LOAD term.
+    #   rm-upgrade (RM-UPGRADE, detect-3): pre_upgrade set and the package
+    #     nowhere (the swap's gap). Revert: drop the pre_upgrade term.
+    #   rm-stale (RM-STALE, detect-5): the remove event set at load, then
+    #     a disable. Revert: drop REMOVE_AT_LOAD.
+    #   rm-routes-missing / -raises (RM-ROUTES, C9''): the event cannot be
+    #     read -- no Package Control, its injector raising -- so no removal,
+    #     and no traceback.
+    #   rm-routes-unmanaged (RM-ROUTES): a dev tree with the event set:
+    #     Package Control is never imported. Revert: ask pc_event before
+    #     the managed term -> imported.
+    schemes, scheme_names, his = plant_schemes()
+    if ROUTE == "rm-override":
+        check("rm-override: loaded from his folder, managed, the zip there",
+              BOOT_MODULE[0].ROOT == TREE and BOOT_MODULE[0].MANAGED_AT_LOAD
+              and os.path.isfile(ZIP_PATH))
+        shutil.rmtree(TREE)
+    elif ROUTE == "rm-bootgone":
+        os.remove(os.path.join(TREE, "boot.py"))
+    elif ROUTE in ("rm-unmanaged", "rm-upgrade"):
+        shutil.rmtree(TREE)
+        if ROUTE == "rm-upgrade":
+            PC_EVENTS[("pre_upgrade", PKG)] = "1.0.0"
+    elif ROUTE != "rm-stale":
+        remove_event()
+    if ROUTE == "rm-stale":
+        check("rm-stale: REMOVE_AT_LOAD", BOOT_MODULE[0].REMOVE_AT_LOAD
+              is True)
+    core = live()
+    out = console(off)
+    check("%s: not a removal (host.removed unset)" % ROUTE,
+          core.host.removed is None, core.host.removed)
+    check("%s: today's detach, nothing closed" % ROUTE,
+          detached(TAB1, P1) and detached(TAB2, P2) and in_a_window(TAB1)
+          and in_a_window(TAB2), [(t.file_name(), t.name()) for t in TABS])
+    check("%s: no scheme file deleted" % ROUTE,
+          set(scheme_names) <= set(os.listdir(schemes)))
+    check("%s: no traceback" % ROUTE, "Traceback" not in out, out[-400:])
+    if ROUTE in ("rm-unmanaged", "rm-routes-unmanaged"):
+        check("%s: Package Control never imported" % ROUTE,
+              PC_IMPORTS == [], PC_IMPORTS)
+    g_check(ROUTE)
+
+elif ROUTE == "rm-routes-stub":
+    # RM-ROUTES (C9''): the event read through the import -> a removal.
+    remove_event()
+    core = live()
+    off()
+    check("rm-routes-stub: Package Control imported, the event read: a "
+          "removal", PC_IMPORTS and core.host.removed == "event"
+          and not in_a_window(TAB1), (PC_IMPORTS, core.host.removed))
+
 
 # B40, after every row: no PdfPane data in any PDF the row made under
 # FILES (each head is %PDF), not only P1 and P2;

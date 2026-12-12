@@ -7,6 +7,9 @@
 boot.py:197	_keyed	settings.key	pdf_pane_path	T	boot's detach and give-back act on the keyed buffer
 boot.py:260	_detach_group	settings.key	pdf_pane_path	T	boot's detach and give-back act on the keyed buffer
 boot.py:361	_give_back_group	settings.key	pdf_pane_path	T	boot's detach and give-back act on the keyed buffer
+boot.py:0	_plan	settings.key	pdf_pane_path	T	the removal's plan names a buffer's PDF from its keyed view
+boot.py:0	_erase_status	id.keyed	own.get	P	the removal's erase: which line it keeps on each view (kept, stuck)
+boot.py:0	_erase_status	id.keyed	own[id]	P	the removal's erase: which line it keeps on each view (kept, stuck)
 core/findui.py:47	bar_for	id.keyed	_BARS.get	N	a window's (or a widget's) state, not a view's
 core/findui.py:49	bar_for	id.keyed	_BARS[id]	N	a window's (or a widget's) state, not a view's
 core/findui.py:55	close_for	id.keyed	_BARS.pop	N	a window's (or a widget's) state, not a view's

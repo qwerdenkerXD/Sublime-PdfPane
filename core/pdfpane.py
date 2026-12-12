@@ -3156,7 +3156,14 @@ class PdfPaneListener(sublime_plugin.EventListener):
         that went missing. That widgets reach a listener at all is what the
         paragraph above is about: this callback is how the find panel is
         found.
+
+        Nothing at all after a removal (host.removed): the removal pass's
+        own closes activate the next view inside the unload (cal2 A), and
+        nothing of PdfPane may act on a buffer it is closing or dressing --
+        one of the five gated hooks (the removal design 2.1(a)).
         """
+        if sublime.removed:
+            return                      # the removal's own closes (2.1(a))
         # R6: an activation in the window: the side bar has the keyboard no
         # more (the take-over design 2.3 step 6).
         side_bar_keys(view.window() or sublime.active_window(), False)
@@ -3228,7 +3235,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         """F's second clear (pwfocus #6): the widget it names, if any, holds
         the focus no more. And the declined-reload rule's (1.5): `focus`
         lets go, and the deactivation goes into its view's FIFO, tagged by
-        whether it came in one of our modals."""
+        whether it came in one of our modals. Nothing after a removal
+        (host.removed; the removal design 2.1(a))."""
+        if sublime.removed:
+            return                      # the removal's own closes (2.1(a))
         findui.note_inactive(view)
         V.deactivated(view)
         # R6: a view's deactivation with no activation after it: the side
@@ -3250,7 +3260,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_deactivated_async(self, view):
         """The declined-reload rule (1.5 b): the view's oldest deactivation
-        is answered here, and the async thread's id read."""
+        is answered here, and the async thread's id read. Nothing after a
+        removal (host.removed; the removal design 2.1(a))."""
+        if sublime.removed:
+            return                      # the removal's own closes (2.1(a))
         V.deactivated_async(view)
 
     def on_pre_close_window(self, window):
@@ -3401,6 +3414,13 @@ class PdfPaneListener(sublime_plugin.EventListener):
     def on_activated_async(self, view):
         # A clone's activation is its tab's (T-wrong-3, 4): it repairs,
         # restyles (an OS switch reaches it), and Q-ACT heals its kept tab.
+        # Nothing after a removal (host.removed; the removal design
+        # 2.1(a)). One that entered before it (Package Control's panel
+        # closing re-activates the tab, cal2 A) runs on across the unload:
+        # everything it does posts through host, which is retired by then
+        # (G-7, pinned by boot_probe's rm-async-across) -- keep it so.
+        if sublime.removed:
+            return                      # the removal's own closes (2.1(a))
         V.note_async_thread()
         viewer = V.viewer_of(view)
         if viewer:
@@ -5408,7 +5428,10 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # fires this hook too, after every view's on_close (closecmds rig,
         # 2026-11-24, 4215 + 4213); the on_close call stays because
         # matches.view_closed (view_gone), right after it, takes the parked
-        # lists as told at that on_close (E10).
+        # lists as told at that on_close (E10). Nothing after a removal
+        # (host.removed; the removal design 2.1(a)).
+        if sublime.removed:
+            return
         try:
             V.lists_parked_buffer_closed(buffer.id())
         except Exception:

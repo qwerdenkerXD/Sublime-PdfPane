@@ -18360,8 +18360,16 @@ PLACES_HOOKS = []
 
 def save_places():
     """Write the map out, if anything changed. Cheap enough to call often.
-    The hooks' batches (PLACES_HOOKS) are written with it."""
+    The hooks' batches (PLACES_HOOKS) are written with it.
+
+    Nothing at all once Package Control's removal is under way (host.removed
+    "event"): it deletes Cache/PdfPane after this unload, and no write may
+    race that delete (the removal design 2.3, scope-14) -- neither
+    shutdown's nor each Viewer's close's, which comes first. On the
+    hand-delete route ("nowhere") nothing deletes them: they are written."""
     global _places_dirty
+    if sublime.removed == "event":
+        return
     for hook in list(PLACES_HOOKS):
         try:
             hook()

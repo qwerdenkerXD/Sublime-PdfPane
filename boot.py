@@ -18,6 +18,14 @@ core/ as one GENERATION:
                       generation; with no core, or a start that raises,
                       detach every tab.
 
+At PdfPane's REMOVAL -- Package Control removing a package it installed, or
+that package deleted by hand while Sublime runs (_removal) -- the unload
+does the same with no hand-over, and then the removal pass (_removal_pass,
+the removal design rev 4.2): clean tabs closed, a tab with unsaved marks
+kept with a note, the generated colour schemes and (Package Control's
+route only) the cache files deleted. Only for an install Package Control
+manages (MANAGED_AT_LOAD): a git clone or a folder of his never runs it.
+
 Sublime's exit runs none of these, and no atexit either (4215, Windows, a
 normal exit; rig 'Scratch at exit', 2026-11-21). Only the listeners' on_exit
 runs: core/pdfpane.py's at_exit.
@@ -35,9 +43,11 @@ when core/ does not.
 """
 import importlib
 import os
+import re
 import sys
 import traceback
 import uuid
+import zipfile
 
 import sublime
 import sublime_plugin
@@ -80,6 +90,50 @@ REFUSAL_LEAF = "not-saved"
 DECOY_PREFIX = "pdfpane-save-"
 COPY_PREFIX = "pdfpane-saveas-"
 
+# The removal's names (the removal design rev 4.2), core's own spelled here
+# because the pass runs with no core too: pinned equal by tests/test_wiring.py.
+#: What Package Control writes into a package it installs (is_managed).
+METADATA = "package-metadata.json"
+#: A kept tab's mark (for the reinstall's K6) and caption.
+REMOVED_MARK = "pdf_pane_removed"
+REMOVED = " (PdfPane removed)"
+#: The view setting holding a tab's mirror of its unwritten marks.
+MIRROR = "pdf_pane_pending"
+#: The tab's pointer to the copy its last Save As kept (viewer.SAVE_AS_KEPT).
+SAVE_AS_KEPT = "pdf_pane_saveas_kept"
+#: The context menu PdfPane names on its tabs (viewer.VIEW_SETTINGS).
+CONTEXT_MENU = ("context_menu", "PdfPane Context.sublime-menu")
+#: Find All's results tab (viewer.RESULTS_TAB_SETTING) and the Report a bug
+#: tab still scratch (status.REPORT_WRITTEN).
+RESULTS_TAB = "pdf_pane_matches_tab"
+REPORT_WRITTEN = "pdfpane_report_written"
+#: Every output panel PdfPane makes: status.PANEL, matches.NAME,
+#: viewer.ANNOT_PANEL, viewer.SCHEME_PANEL and its two, findui.REGEX_PANEL.
+PANELS = ("PdfPane Status", "Find All (PdfPane)", "pdfpane_note",
+          "pdfpane_scheme", "pdfpane_scheme_light", "pdfpane_scheme_dark",
+          "pdfpane_regex")
+#: Every status key PdfPane sets on a view.
+STATUS_KEYS = ("pdfpane", "pdfpane_err", "pdfpane_sync", "pdfpane_forward",
+               "pdfpane_find", "pdfpane_disk", "pdfpane_findpdf",
+               "pdfpane_matches", "pdfpane_save", "pdfpane_saveas",
+               "pdf_tool_gone", "pdf_overwritten")
+#: The generated colour schemes: their folder under Packages, their resource
+#: prefix (viewer._is_pages), the keys a tab wears them by (scheme.
+#: SCHEME_KEYS), and the name scheme.file_name gives each, one per pair of
+#: #rrggbb or #rrggbbaa colours (scheme._COLOUR).
+SCHEME_FOLDER = ("User", "PdfPane")
+SCHEME_RESOURCES = "Packages/User/PdfPane/"
+SCHEME_EXTENSION = ".hidden-color-scheme"
+SCHEME_KEYS = ("color_scheme", "light_color_scheme", "dark_color_scheme")
+SCHEME_FILE = re.compile(r"Pages [0-9a-f]{6}(?:[0-9a-f]{2})? "
+                         r"[0-9a-f]{6}(?:[0-9a-f]{2})?\.hidden-color-scheme\Z",
+                         re.IGNORECASE)
+#: PdfPane's cache files, in cache_path()/PdfPane (viewer.PLACES_FILE,
+#: OWN_SAVES_FILE, NOTICES_FILE, findpdf.CHOICES_FILE).
+CACHE_FOLDER = "PdfPane"
+CACHE_FILES = ("places.json", "own-saves.json", "notices.json",
+               "pdf-choices.json")
+
 # A re-run of this file is over the same module dict. The classes the last
 # run exported must not survive into this run, or a class that is gone from
 # core/ would be registered again (load_module reads this dict).
@@ -99,6 +153,69 @@ def _read_self():
 #: What this run was loaded from: the same bytes on disk at an unload mean
 #: the same code runs again (see _vouched).
 _SOURCE = _read_self() if FOLDER_INSTALL else None
+
+
+# ------------------------------------------------------- telling a removal
+#
+# The removal design rev 4.2, section 3. The removal logic exists only for an
+# install Package Control manages (his: "if it works, our code doesn't need
+# to work without package control"): two facts taken here at import, never
+# changed after, and at the unload _removal.
+
+def pc_event(kind):
+    """Package Control's `kind` event ("remove", "pre_upgrade") for this
+    package: the one Package Control touchpoint. Any failure -- no Package
+    Control, its injector raising -- is "not a removal", silently."""
+    try:
+        from package_control import events
+        return bool(getattr(events, kind)(PACKAGE))
+    except Exception:
+        return False
+
+
+def _managed_at_load():
+    """Does ROOT carry Package Control's metadata (detect-1: reading it proves
+    ROOT existed)? A folder's file, or a .sublime-package's member. Any
+    exception -- a zip Python rejects, a file held -- is False (unmanaged):
+    this file must always import (ds-4)."""
+    try:
+        if os.path.isdir(ROOT):
+            return os.path.isfile(os.path.join(ROOT, METADATA))
+        with zipfile.ZipFile(ROOT) as packed:
+            return METADATA in packed.namelist()
+    except Exception:
+        return False
+
+
+#: Installed by Package Control (detect-1): a git clone, a junction or a
+#: folder of his has no metadata, so nothing it does is ever a removal.
+MANAGED_AT_LOAD = _managed_at_load()
+#: A remove event already set at load is stale (detect-5: a deferred
+#: removal re-enabled): it never makes a later unload a removal.
+REMOVE_AT_LOAD = MANAGED_AT_LOAD and pc_event("remove")
+
+
+def package_nowhere():
+    """Is this package in neither Packages (a folder) nor Installed Packages
+    (a zip)? ROOT's own kind is never asked (scope-1): an override folder
+    over a zip leaves the zip, and the zip leaves the override."""
+    return not os.path.isdir(os.path.join(sublime.packages_path(), PACKAGE)) \
+        and not os.path.isfile(os.path.join(
+            sublime.installed_packages_path(), PACKAGE + ".sublime-package"))
+
+
+def _removal(vouched):
+    """The removal's route, or None: "event" when Package Control's fresh
+    remove event decided it, "nowhere" when package_nowhere() alone did (an
+    unload after the event cleared, or the managed zip deleted by hand).
+    An unmanaged install is None before Package Control is imported."""
+    if vouched or not MANAGED_AT_LOAD or pc_event("pre_upgrade"):
+        return None
+    if pc_event("remove") and not REMOVE_AT_LOAD:
+        return "event"
+    if package_nowhere():
+        return "nowhere"
+    return None
 
 
 def _package():
@@ -425,6 +542,16 @@ def _give_back_group(views):
             name = keyed[0].settings().get("pdf_pane_path") if keyed \
                 else None
         now = views[0].file_name()
+        if now is not None and now != name and any(
+                view.settings().get(REMOVED_MARK) for view in views):
+            # K6 for a tab a removal kept (2.1(b), data-4a): saved as his
+            # text file meanwhile, it holds only the note -- his file now,
+            # and nothing of PdfPane's stays on it, so no Viewer attaches.
+            leaf = os.path.basename(now)
+            print(SAVED_NOTE % (os.path.basename(name or ""),
+                                _what(_mirrored(views)), leaf, leaf))
+            _each(views, _forget_pdfpane)
+            return
         if now is not None and now != name:
             # K6: saved as another file while off (RS2's Save As dialog):
             # left at his file, never retargeted off it.
@@ -450,10 +577,20 @@ def _give_back_group(views):
             _each(views, lambda view: view.assign_syntax(
                 _core.viewer.page_syntax()))
             _each(views, lambda view: view.settings().erase(DETACHED))
+            _each(views, lambda view: view.settings().erase(REMOVED_MARK))
         else:
             print("PdfPane: could not give %s its name back -- the next "
                   "load tries again" % name)
     _each(views, _core.viewer.give_back_caption)
+
+
+def _forget_pdfpane(view):
+    """Every pdf_pane_* key off `view`, its PDF's first."""
+    settings = view.settings()
+    settings.erase("pdf_pane_path")
+    for key in list(settings.to_dict()):
+        if key.startswith("pdf_pane_"):
+            settings.erase(key)
 
 
 def _give_back_all():
@@ -574,6 +711,444 @@ def _vouched():
     return _in_reload()
 
 
+# ----------------------------------------------------------------- removal
+#
+# The removal design rev 4.2: what PdfPane does when it is removed while it
+# runs. Decided per buffer while core is live (_plan, before the detach),
+# done after core stopped (_removal_pass). Every word a tab or the console
+# gets is written here, once.
+
+#: A kept tab's note, its buffer text (his decision 2026-12-12: "A note in
+#: the tab"): (what, PDF), then the copy line when a Save As kept one.
+NOTE = ("PdfPane was removed while this tab held %s not yet saved in\n"
+        "%s.\n"
+        "\n"
+        "They are kept in this tab only. Install PdfPane again and they come\n"
+        "back, ready to save -- before you close this tab, and before you close\n"
+        "Sublime unless it keeps unsaved tabs when it closes (hot exit).\n"
+        "Closing this tab (its last view) discards them. Saving it writes only\n"
+        "this note to a file -- never save it over %s -- and the marks\n"
+        "do not come back after that.\n")
+NOTE_COPY = "\nYour annotated PDF from an earlier Save As is kept in %s.\n"
+#: The note's sentences its one bar line says: the first, keep, discard.
+NOTE_LINE = ("PdfPane was removed while this tab held %s not yet saved in "
+             "%s. They are kept in this tab only. Closing this tab (its last "
+             "view) discards them.")
+NOTE_LINE_COPY = " Your annotated PDF from an earlier Save As is kept in %s."
+#: A dirty buffer with neither key nor mirror: an orphan clone whose marks
+#: only the orphan Viewer held (data-7).
+ORPHAN_NOTE = ("PdfPane was removed while this tab held changes that only\n"
+               "PdfPane's memory had. They cannot come back. Close this tab\n"
+               "without saving.\n")
+ORPHAN_LINE = ("PdfPane was removed while this tab held changes that only "
+               "PdfPane's memory had. They cannot come back. Close this tab "
+               "without saving.")
+#: A stuck tab's line (2.1(c2)): say_stuck's cause, and the removal.
+STUCK_CAUSE = ("PdfPane: %s was being saved when PdfPane reloaded, and "
+               "PdfPane has since been removed. ")
+STUCK_COPY = ("PdfPane: a Save As of %s was interrupted when PdfPane "
+              "reloaded, and PdfPane has since been removed. Your annotated "
+              "PDF is in %s: copy that file over %s. Close this tab without "
+              "saving.")
+STUCK_MARKS = ("Its %s kept in this tab only; only PdfPane can save them. "
+               "Closing this tab discards them.")
+STUCK_HELD = ("That save still holds %s until Sublime exits: restart Sublime "
+              "before another program writes it.")
+STUCK_PLAIN = "Close this tab."
+#: The reinstall's K6 for a kept tab he saved as a file of his.
+SAVED_NOTE = ("PdfPane: %s's %s were in a tab saved as %s while PdfPane was "
+              "removed -- they are not in %s")
+#: The console summary, and the hand route's one status line.
+SUMMARY = "PdfPane: removed -- closed %s; deleted %s and %s"
+HAND_STATUS = "PdfPane removed -- see the console"
+
+
+def _counted(count, one, many=None):
+    return "%d %s" % (count, one if count == 1 else (many or one + "s"))
+
+
+def _what(count):
+    """What a kept tab held: its marks, or D7's changes (dirty, nothing to
+    write)."""
+    return _counted(count, "mark") if count else "changes"
+
+
+def _dirty(view):
+    try:
+        return view.is_dirty()
+    except Exception:
+        traceback.print_exc()
+        return False
+
+
+def _mirrored(views):
+    """N (speccheck 10): the marks the mirror holds, which is what a
+    reinstall gives back -- summed over the buffer's distinct keyed views (a
+    keyed twin has its own); with no keyed view, over the views carrying
+    one."""
+    owners = _keyed(views) or [view for view in views
+                               if view.settings().get(MIRROR)]
+    return sum(len(view.settings().get(MIRROR) or []) for view in owners)
+
+
+def _kept_copy(views):
+    """The copy a Save As of this buffer kept, if the file is still there."""
+    for view in views:
+        kept = view.settings().get(SAVE_AS_KEPT)
+        if isinstance(kept, str) and kept and os.path.exists(kept):
+            return kept
+    return None
+
+
+def _bar(core, line, *paths):
+    """`line` as the bar says it (core's bar_text: %TEMP% on Windows), or
+    as it is with no core."""
+    if core is None:
+        return line
+    try:
+        return core.viewer.bar_text(line, *paths)
+    except Exception:
+        traceback.print_exc()
+        return line
+
+
+def _kept_words(core, entry):
+    """2.1(b): a kept buffer's note and bar line, by whether a view of it
+    carries a key or a mirror (data-7)."""
+    views, pdf = entry["views"], entry["pdf"] or ""
+    if not _keyed(views) and not any(view.settings().get(MIRROR)
+                                     for view in views):
+        entry.update(note=ORPHAN_NOTE, line=ORPHAN_LINE, marks=None)
+        return
+    marks = _mirrored(views)
+    copy = _kept_copy(views)
+    leaf = os.path.basename(pdf)
+    note = NOTE % (_what(marks), pdf, leaf)
+    line = NOTE_LINE % (_what(marks), pdf)
+    if copy:
+        note += NOTE_COPY % copy
+        line += NOTE_LINE_COPY % copy
+    entry.update(note=note, line=_bar(core, line, copy) if copy else line,
+                 marks=marks)
+
+
+def _stuck_words(core, entry):
+    """2.1(c2): say_stuck's cause, and the removal; its branches in
+    say_stuck's order, each from core's own knowledge. With no core, the
+    mirror alone tells marks from none."""
+    views, pdf = entry["views"], entry["pdf"] or ""
+    leaf = os.path.basename(pdf)
+    copy = held = None
+    marks = _mirrored(views)
+    if core is not None:
+        V = core.viewer
+        keyed = _keyed(views)
+        copy = V.save_as_copy(views[0])
+        marks = sum(V.unwritten(view) for view in keyed) if keyed else marks
+        held = V._rests_held(views[0])
+    if copy is not None:
+        line = STUCK_COPY % (leaf, copy[0], copy[1])
+        entry.update(line=line, bar=_bar(core, line, copy[0]))
+        return
+    if marks:
+        line = STUCK_CAUSE % leaf + STUCK_MARKS % (
+            _counted(marks, "mark is", "marks are"))
+    elif held:
+        line = STUCK_CAUSE % leaf + STUCK_HELD % leaf
+    else:
+        line = STUCK_CAUSE % leaf + STUCK_PLAIN
+    entry.update(line=line, bar=line)
+
+
+def _plan(core):
+    """Step 2: each buffer of PdfPane's, decided while core is live --
+    "clean" (to close), "kept" (dirty: a note) or "stuck" (a save open or
+    stuck: detached nameless). Each live Viewer's mirror is written first,
+    synchronously, so N counts every mark (speccheck 10)."""
+    if core is not None:
+        for viewer in list(core.viewer.VIEWERS.values()):
+            _step(viewer._save_pending)
+    plan = []
+    for views in _groups().values():
+        try:
+            ours, saving = _facts(views)
+        except Exception:
+            traceback.print_exc()           # the guard's own copy
+            ours = bool(_keyed(views)) or any(ours_by_content(view)
+                                              for view in views)
+            saving = ours and _marked(views[0])
+        if not ours:
+            continue
+        keyed = _keyed(views)
+        entry = {"views": views, "closed": 0, "copy": None,
+                 "pdf": (keyed[0].settings().get("pdf_pane_path") if keyed
+                         else None) or views[0].file_name()}
+        try:
+            if saving:
+                entry["kind"] = "stuck"
+                _stuck_words(core, entry)
+            elif any(_dirty(view) for view in views):
+                entry["kind"] = "kept"
+                _kept_words(core, entry)
+            else:
+                entry["kind"] = "clean"
+                entry["copy"] = _kept_copy(views)
+        except Exception:
+            traceback.print_exc()
+            entry["kind"] = "left"          # today's detach, as it is
+        plan.append(entry)
+    return plan
+
+
+def _close_clean(core, entry):
+    """2.1(a): a clean buffer closed, its views without pdf_pane_path first
+    (data-1: a keyed view closed first hands the tab to its clone), each
+    close judged by close()'s return (RC-1: a window's last view still reads
+    valid), every view re-checked clean before each close (data-9a): one
+    that now reads dirty keeps the rest, with a kept tab's words."""
+    views = entry["views"]
+    keyed = _keyed(views)
+    order = [view for view in views if view not in keyed] + keyed
+    for at, view in enumerate(order):
+        if any(_dirty(other) for other in order[at:]):
+            entry["views"] = order[at:]
+            entry["kind"] = "kept"
+            _kept_words(core, entry)
+            return
+        try:
+            closed = view.close() is True
+        except Exception:
+            traceback.print_exc()
+            closed = False
+        if not closed:
+            entry["kind"] = "left"          # detached, as today
+            entry["views"] = order[at:]
+            return
+        entry["closed"] += 1
+    entry["kind"] = "closed"
+
+
+def _all_views():
+    return [view for window in sublime.windows()
+            for view in window.views(include_transient=True)]
+
+
+def _close_results():
+    """2.5: Find All's results tabs."""
+    for view in _all_views():
+        if view.settings().get(RESULTS_TAB):
+            _step(view.close)
+
+
+def _report_tabs():
+    """2.1(d): a Report a bug tab still scratch is made normal, so closing
+    it with his text asks (data-3); nothing of PdfPane notices his first
+    edit any more."""
+    for view in _all_views():
+        settings = view.settings()
+        if settings.get(REPORT_WRITTEN) is not None:
+            settings.erase(REPORT_WRITTEN)
+            view.set_scratch(False)
+
+
+def _erase_furniture(views):
+    """A kept or stuck tab: PdfPane's context menu goes."""
+    for view in views:
+        if view.settings().get(CONTEXT_MENU[0]) == CONTEXT_MENU[1]:
+            view.settings().erase(CONTEXT_MENU[0])
+
+
+def _dress_kept(core, entry):
+    """2.1(b): a kept buffer -- the caption, the mark, the note as its text
+    (through a keyed view, read-only lifted around the edit; with no core
+    there is no command to write it), and its one line."""
+    views = [view for view in entry["views"] if view.is_valid()]
+    pdf = entry["pdf"]
+    caption = os.path.basename(pdf) + REMOVED if pdf else REMOVED.strip()
+    _each(views, lambda view: caption_if_nameless(view, caption))
+    _each(views, lambda view: view.settings().set(REMOVED_MARK, True))
+    _each(views, lambda view: _erase_furniture([view]))
+    if core is not None and views and not _named(views[0]):
+        through = (_keyed(views) or views)[0]
+        through.set_read_only(False)
+        try:
+            through.run_command("pdf_pane_replace", {"text": entry["note"]})
+        finally:
+            through.set_read_only(True)
+    for view in views:
+        for key in STATUS_KEYS:
+            view.erase_status(key)
+        view.set_status("pdfpane", entry["line"])
+
+
+def _detach_stuck(entry):
+    """2.1(c2), C15: a stuck buffer detached nameless, keeping its open-save
+    mark -- the record naming its PDF, then the retarget, then the caption
+    (K-CAP) -- and its line on every view, printed in full."""
+    views = [view for view in entry["views"] if view.is_valid()]
+    pdf = entry["pdf"]
+    if not views:
+        return
+    if pdf:
+        _each(views, lambda view: view.settings().set(DETACHED, pdf))
+    if _named(views[0]):
+        try:
+            (_keyed(views) or views)[0].retarget("")
+        except Exception:
+            traceback.print_exc()
+    caption = os.path.basename(pdf) + REMOVED if pdf else REMOVED.strip()
+    _each(views, lambda view: caption_if_nameless(view, caption))
+    _erase_furniture(views)
+    _each(views, lambda view: view.set_status("pdfpane_err", entry["bar"]))
+    print(entry["line"])
+
+
+def _destroy_panels():
+    """2.5: every panel of PdfPane's, in every window."""
+    for window in sublime.windows():
+        for name in PANELS:
+            try:
+                window.destroy_output_panel(name)
+            except Exception:
+                traceback.print_exc()
+
+
+def _erase_status(plan):
+    """2.5: every PdfPane status key on every view, but the lines the pass
+    set on kept and stuck buffers."""
+    own = {}
+    for entry in plan:
+        key = {"kept": "pdfpane", "stuck": "pdfpane_err"}.get(entry["kind"])
+        for view in entry["views"] if key else ():
+            own[view.id()] = key
+    for view in _all_views():
+        for key in STATUS_KEYS:
+            if own.get(view.id()) != key:
+                try:
+                    view.erase_status(key)
+                except Exception:
+                    traceback.print_exc()
+
+
+def _is_pages(value):
+    """viewer._is_pages."""
+    return isinstance(value, str) and value.startswith(SCHEME_RESOURCES) \
+        and value.endswith(SCHEME_EXTENSION)
+
+
+def _drop_schemes():
+    """2.2 [his]: the keys first -- every view and output panel of every
+    window, transient views included: each scheme key naming one of the
+    generated files, and the "auto" PdfPane put beside two of them -- then
+    the files, by their name only (one per pair of #rrggbb or #rrggbbaa
+    colours), the folder only if empty. The number of files deleted."""
+    for window in sublime.windows():
+        views = window.views(include_transient=True)
+        for name in window.panels():
+            if name.startswith("output."):
+                panel = window.find_output_panel(name[len("output."):])
+                if panel is not None:
+                    views.append(panel)
+        for view in views:
+            try:
+                settings = view.settings()
+                ours = [key for key in SCHEME_KEYS
+                        if _is_pages(settings.get(key))]
+                if ours and settings.get(SCHEME_KEYS[0]) == "auto":
+                    ours.append(SCHEME_KEYS[0])
+                for key in ours:
+                    settings.erase(key)
+            except Exception:
+                traceback.print_exc()
+    return _delete_named(os.path.join(sublime.packages_path(),
+                                      *SCHEME_FOLDER), SCHEME_FILE.match)
+
+
+def _cache_name(name):
+    return name in CACHE_FILES or any(
+        name == file + ".tmp" or (name.startswith(file + ".")
+                                  and name.endswith(".tmp"))
+        for file in CACHE_FILES)
+
+
+def _drop_caches():
+    """2.3, Package Control's route only: PdfPane's own cache files and
+    their temporary files; the folder only if empty (Sublime's caches there
+    are Sublime's). The number of files deleted."""
+    return _delete_named(os.path.join(sublime.cache_path(), CACHE_FOLDER),
+                         _cache_name)
+
+
+def _delete_named(folder, wanted):
+    """Every file in `folder` whose name is `wanted`, then the folder if it
+    is empty. How many went."""
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return 0
+    gone = 0
+    for name in names:
+        path = os.path.join(folder, name)
+        if wanted(name) and os.path.isfile(path):
+            try:
+                os.remove(path)
+                gone += 1
+            except OSError as e:
+                print("PdfPane: could not delete %s (%s)" % (path, e))
+    try:
+        if not os.listdir(folder):
+            os.rmdir(folder)
+    except OSError:
+        pass
+    return gone
+
+
+def _summary(plan, closed, schemes, caches, route):
+    """Step 6.10: one console summary -- what was closed and deleted, every
+    closed tab's kept Save As copy, every kept or stuck tab -- and on the
+    hand route one status line (no Package Control progress owns the bar
+    there)."""
+    lines = [SUMMARY % (_counted(closed, "PDF tab"),
+                        _counted(schemes, "scheme file"),
+                        _counted(caches, "cache file"))]
+    for entry in plan:
+        leaf = os.path.basename(entry["pdf"] or "")
+        if entry["kind"] == "closed" and entry["copy"]:
+            lines.append("PdfPane: your annotated PDF of %s from an earlier "
+                         "Save As is kept in %s" % (leaf, entry["copy"]))
+        elif entry["kind"] == "kept":
+            lines.append("PdfPane: kept the tab of %s: %s" % (
+                leaf, entry["line"]))
+        elif entry["kind"] == "stuck":
+            lines.append("PdfPane: kept the tab of %s: %s" % (
+                leaf, entry["line"]))
+    print("\n".join(lines))
+    if route == "nowhere":
+        sublime.status_message(HAND_STATUS)
+
+
+def _removal_pass(core, plan, route):
+    """Step 6, after core stopped: each step on its own (_step)."""
+    if core is not None:
+        _step(lambda: core.printing.sweep_now(keep_latest=False, take=False))
+    for entry in plan:
+        if entry["kind"] == "clean":
+            _step(lambda: _close_clean(core, entry))
+    _step(_close_results)
+    _step(_report_tabs)
+    for entry in plan:
+        if entry["kind"] == "kept":
+            _step(lambda: _dress_kept(core, entry))
+        elif entry["kind"] == "stuck":
+            _step(lambda: _detach_stuck(entry))
+    _step(_destroy_panels)
+    _step(lambda: _erase_status(plan))
+    schemes = _step(_drop_schemes, 0)
+    caches = _step(_drop_caches, 0) if route == "event" else 0
+    closed = sum(entry["closed"] for entry in plan)
+    _step(lambda: _summary(plan, closed, schemes, caches, route))
+
+
 # ------------------------------------------------------------------ hooks
 
 def plugin_loaded():
@@ -638,6 +1213,13 @@ def _hand_over(vouched):
         _strip_passwords(waiting)
 
 
+def _drop_handoff():
+    """A removal writes no hand-over, and drops one still waiting (2.5)."""
+    package = _package()
+    if package is not None:
+        package.__dict__.pop(HANDOFF, None)
+
+
 def _strip_passwords(handoff):
     """Every tab's password out of a hand-over (his S-7 answer: never held
     while PdfPane is off)."""
@@ -661,18 +1243,33 @@ def plugin_unloaded():
     # running, or unforgotten, beside the next one. A vouch that raises is
     # no vouch.
     vouched = _step(_vouched, False)
-    _step(lambda: _hand_over(vouched))
+    # A removal (section 3's order): its route set on the generation's host
+    # before it stops (late lines, the cache files, the five gated hooks),
+    # its plan made while core is live, and no hand-over -- a waiting one
+    # is dropped.
+    route = _step(lambda: _removal(vouched))
+    core = _core
+    plan = []
+    if route:
+        if core is not None:
+            _step(lambda: setattr(_host_of(core), "removed", route))
+        plan = _step(lambda: _plan(core), [])
+        _step(_drop_handoff)
+    else:
+        _step(lambda: _hand_over(vouched))
     if not vouched:
         _step(_detach_all)
-    if _core is not None:
-        for module in reversed(_core.HOOKED):
+    if core is not None:
+        for module in reversed(core.HOOKED):
             _step(module.plugin_unloaded)
-        _step(_core.renderer.release_scratch)       # G-5
-        _step(lambda: setattr(_package(), DEAD, _host_of(_core).GENERATION))
+        _step(core.renderer.release_scratch)        # G-5
+        _step(lambda: setattr(_package(), DEAD, _host_of(core).GENERATION))
     # Stopped: a second unload of this dict (a re-run of this file that
     # raised leaves the old one in place for Sublime's next save) must not
     # stop it again.
     _core = None
+    if route:
+        _step(lambda: _removal_pass(core, plan, route))
     _step(lambda: _forget_generation(_package()))
 
 

@@ -40,11 +40,25 @@ GENERATION = uuid.uuid4().hex
 #: Set when this generation stops (viewer.shutdown), never cleared: its late
 #: callbacks do nothing from then on.
 retired = False
+#: Set by boot.py before this generation stops, when the unload is PdfPane's
+#: removal (the removal design rev 4.2, section 3), to its route: "event"
+#: (Package Control's fresh remove event) or "nowhere" (the package is in
+#: neither Packages nor Installed Packages: a hand delete). None otherwise.
+#: Never cleared. It words the late lines (REMOVED_LATE), keeps the cache
+#: files unwritten on the event route (viewer.shutdown), and gates five
+#: listener hooks (pdfpane.PdfPaneListener) -- keyed to this, not to
+#: `retired`, so a start that raised keeps its behaviour.
+removed = None
 #: What a user action that reached a stopped generation says (C-2, K-8).
 LATE = "PdfPane was reloaded meanwhile -- nothing changed; try again"
 #: And a note panel's Enter or Escape there: the text goes to the console.
 LATE_NOTE = ("PdfPane was reloaded meanwhile -- your note text is in the "
              "console; add it again")
+#: The two after a removal (data-6): nothing comes back to try again in,
+#: or to add the note to.
+REMOVED_LATE = "PdfPane was removed meanwhile -- nothing changed"
+REMOVED_LATE_NOTE = ("PdfPane was removed meanwhile -- your note text is in "
+                     "the console")
 #: What a stopped generation's command says when Sublime runs it (F2). A
 #: plugin reload started from Python -- a reloader package's
 #: sublime_plugin.reload_plugin -- is followed by no create_*_commands, so
@@ -102,7 +116,11 @@ def last_posted():
 
 
 def say_late(detail=None, line=LATE):
-    """The K-8 line, on the status bar and, with `detail`, in the console."""
+    """The K-8 line, on the status bar and, with `detail`, in the console;
+    after a removal (`removed`), its removed wording."""
+    if removed:
+        line = {LATE: REMOVED_LATE, LATE_NOTE: REMOVED_LATE_NOTE}.get(line,
+                                                                      line)
     print(line if detail is None else "%s -- %s" % (line, detail))
     _sublime.status_message(line)
 
