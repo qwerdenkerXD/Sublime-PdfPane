@@ -835,6 +835,9 @@ check("F6 a landing under an older answer: no notice -- no box, master's bar",
 
 
 # ====================================================================== (c)
+# T20'' (d): the status names the PDF on Windows, Linux and macOS (xplat-
+# fix part 1 §E: the gate is the verdicts, no more the platform); without a
+# path it keeps its form. Revert: the win32 gate back in report_no_backend.
 fresh_world({None: (None, [ABSENT_WIN, UNAVAILABLE])})
 V._backend_error = "the R-TEXT text"
 posted = []
@@ -842,18 +845,62 @@ real_status = sublime.status_message
 sublime.status_message = posted.append
 said = io.StringIO()
 try:
-    with windows(), contextlib.redirect_stdout(said):
-        V.report_no_backend(os.path.join(TMP, "c-c.pdf"))
+    for platform in ("win32", "linux", "darwin"):
+        with sublime.on_platform(platform), contextlib.redirect_stdout(said):
+            V.report_no_backend(os.path.join(TMP, "c-c.pdf"))
     with contextlib.redirect_stdout(io.StringIO()):
-        V.report_no_backend(os.path.join(TMP, "c-c.pdf"))
+        V.report_no_backend()
 finally:
     sublime.status_message = real_status
-check("T20'' (d) (c) on Windows: the status names the PDF; off Windows "
-      "master's",
+check("T20'' (d) (c) on every OS: the status names the PDF; with no path "
+      "its own form",
       posted == ["PdfPane: no PDF renderer for c-c.pdf -- see the console "
-                 "(ctrl+`)", "PdfPane: no PDF renderer found -- see the "
-                 "console (ctrl+`)"] and "the R-TEXT text" in said.getvalue(),
-      repr(posted))
+                 "(ctrl+`)"] * 3 + ["PdfPane: no PDF renderer found -- see "
+                                    "the console (ctrl+`)"]
+      and "the R-TEXT text" in said.getvalue(), repr(posted))
+
+# XP-V6d (xplat-fix part 1 §E): "Then open the PDF with PdfPane: Open PDF."
+# goes only where there is a declined PDF: report_no_backend(path)'s console
+# ends with it before the Disable line; the console without a path, a kept
+# tab's (_kept) and Status's Tools part say the same error text without it.
+# Revert: the sentence moved into no_renderer_help (Status contains it).
+import PdfPane.core.status as S                 # noqa: E402
+LINUX_ROW = [("Linux", "mutool", R.ABSENT, "", "", ""),
+             ("Linux", "pdftoppm", R.ABSENT, "", "", "")]
+fresh_world({None: (None, LINUX_ROW)})
+with sublime.on_platform("linux"):
+    V._backend_error = R._no_backend_text("auto", [], verdicts=LINUX_ROW)
+    window, views = window_of(["c-k.pdf"], "c-k.pdf")
+    kept_path = views["c-k.pdf"].settings().get("pdf_pane_path")
+    consoles = []
+    for args in ((os.path.join(TMP, "c-d.pdf"),), ()):
+        out = io.StringIO()
+        sublime.status_message = lambda text: None
+        try:
+            with contextlib.redirect_stdout(out):
+                V.report_no_backend(*args)
+        finally:
+            sublime.status_message = real_status
+        consoles.append(out.getvalue())
+    kept = io.StringIO()
+    with contextlib.redirect_stdout(kept):
+        V._kept(views["c-k.pdf"], kept_path, V.error_for(kept_path))
+    tools = "\n".join(S.tools_lines())
+check("XP-V6d the declined PDF's console ends with how it comes back, "
+      "before the Disable line; the pathless console, _kept's and Status "
+      "do not say it",
+      consoles[0].endswith(
+          "\nInstall mutool (see PdfPane's README), then restart Sublime. "
+          "To choose a mutool PdfPane did not find: PdfPane: Choose the "
+          "tools\u2026.\n" + R.REOPEN_DECLINED + "\n\nTo stop PdfPane "
+          "taking over .pdf tabs, run 'PdfPane: Disable auto-open' from the "
+          "command palette.\n")
+      and R.REOPEN_DECLINED not in consoles[1]
+      and R.REOPEN_DECLINED not in kept.getvalue()
+      and "No mutool or pdftoppm on the PATH" in kept.getvalue()
+      and R.REOPEN_DECLINED not in tools
+      and "No mutool or pdftoppm on the PATH" in tools,
+      repr((consoles, kept.getvalue()[-300:], tools[-400:])))
 
 # K4 (xplat-fix part 1, section A), plumbing only: the console's key is
 # Sublime's own ctrl+` on every platform (its OSX keymap's ctrl+backquote).

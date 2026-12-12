@@ -789,6 +789,31 @@ class TestTheOpenList(unittest.TestCase):
         self.assertEqual(int(his.group(1)), len(boxes) - len(rig))
 
 
+class TestNoInstallCommand(unittest.TestCase):
+    """XP-V6b (xplat-fix part 1 §E): his "Generic + README" -- no text
+    PdfPane's code shows names an install command; the README has them.
+    Revert: _INSTALL_HELP back (red, naming it)."""
+
+    PATTERN = re.compile(r"\b(apt(-get)?|brew|dnf|yum|pacman|apk|zypper|port"
+                         r"|winget|scoop|choco)\s+(install|add|-S)\b")
+
+    def commands(self, source, name="<source>"):
+        return ["%s:%d %r" % (name, node.lineno, node.value[:80])
+                for node in ast.walk(ast.parse(source, name))
+                if isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and self.PATTERN.search(node.value)]
+
+    def test_the_scan_catches_a_planted_one(self):
+        self.assertEqual(len(self.commands('x = "apt " "install x"\n')), 1)
+
+    def test_no_install_command_in_core(self):
+        found = []
+        for name in _core_files():
+            found += self.commands(_read("core/" + name), name)
+        self.assertEqual(found, [])
+
+
 class TestTheIndexingRow(unittest.TestCase):
     """M-I2 (design v4.1 10.10): the "Indexing ... page N" row is the page
     menu's first entry, named by its description() (TestMenuCaptions holds
@@ -5608,8 +5633,7 @@ STATE = {
                  "_running_folder": "restart"},
     "printout": {"BYTES_PER_PIXEL": "constant"},
     "renderer": {"PopplerBackend._DRAW_FLAGS": "constant",
-                 "_CANDIDATE_DIRS": "constant", "_INSTALL_HELP": "constant",
-                 "_MUPDF_TOOLS": "constant",
+                 "_CANDIDATE_DIRS": "constant", "_MUPDF_TOOLS": "constant",
                  "_POPPLER_PRINT_TOOLS": "constant",
                  "_POPPLER_TOOLS": "constant",
                  "_VERSION_PATTERNS": "constant", "_exiting": "restart",

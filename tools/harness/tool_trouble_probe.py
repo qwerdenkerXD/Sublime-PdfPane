@@ -85,15 +85,14 @@ def fix(name):
 FIX_WIN = " Fix or clear that setting (%s)." % R.CHOOSE_TOOLS
 HINT = ("\n\nTo stop PdfPane taking over .pdf tabs, run 'PdfPane: Disable "
         "auto-open' from the command palette.\n")
-LINUX_HELP = R._INSTALL_HELP_DEFAULT
-WIN_HELP = R._INSTALL_HELP["win32"]
 #: The tool map's R-TEXT on Windows (step 5, knowingly changed from the
 #: install help): the places looked in, then each verdict's remedy.
+# Since xplat-fix part 1 §E each place's absent tools are said once.
 WIN_SAID_SEARCH = (
-    "No mutool on the PATH Sublime started with; WSL could not run it: %s; "
-    "no pdftoppm on the PATH Sublime started with.\nInstall mutool for "
-    "Windows (see PdfPane's README), then restart Sublime. To choose a "
-    "mutool PdfPane did not find: %s." % (SAID, R.CHOOSE_TOOLS))
+    "No mutool or pdftoppm on the PATH Sublime started with; WSL could not "
+    "run it: %s.\nInstall mutool for Windows (see PdfPane's README), then "
+    "restart Sublime. To choose a mutool PdfPane did not find: %s."
+    % (SAID, R.CHOOSE_TOOLS))
 U_STATUS = "PdfPane: no PDF renderer found -- see the console (ctrl+`)"
 LOST = "searching, links, annotations, the outline, the scheme, readable and invert appearances and SyncTeX"
 SEE_STATUS_TAIL = ' -- ' + R.SEE_STATUS
@@ -268,11 +267,40 @@ class PanelWindow:
         PANELS.append(items)
 
 
-def panel_row0():
+class Item:
+    """sublime.QuickPanelItem, as findpdf_probe's: the details themselves
+    (Sublime reads them as HTML), never the list fallback's join."""
+
+    def __init__(self, trigger, details=None, annotation="", kind=None):
+        self.trigger = trigger
+        self.details = list(details or [])
+        self.annotation = annotation
+
+
+def panel_row0(path=None):
+    """The no-renderer panel's first row: its details (a QuickPanelItem's,
+    xplat-fix part 1 §E), or the plain list's second field (no verdicts:
+    today's text)."""
     del PANELS[:]
     P._offered_disable = False
-    P.offer_disable_auto_open(PanelWindow())
-    return PANELS[-1][0][1]
+    had = getattr(sublime, "QuickPanelItem", None)
+    sublime.QuickPanelItem = Item
+    try:
+        P.offer_disable_auto_open(PanelWindow(), path)
+    finally:
+        if had is None:
+            del sublime.QuickPanelItem
+        else:
+            sublime.QuickPanelItem = had
+    first = PANELS[-1][0]
+    return first.details if isinstance(first, Item) else first[1]
+
+
+def row0_of(text):
+    """Row 0's details for a console text "sentence\nremedies": the
+    sentence, then the remedies and how the declined PDF comes back."""
+    sentence, remedies = text.split("\n")
+    return [sentence, "%s %s" % (remedies, R.REOPEN_DECLINED)]
 
 
 def merged(*answers):
@@ -407,6 +435,33 @@ PDFTOPPM_LINE = ("pdftoppm_path is set to '/opt/nope/pdftoppm', which does "
                  "not run as pdftoppm." + fix("pdftoppm"))
 
 
+#: (c)'s text off Windows (xplat-fix part 1 §E): R-TEXT's, as on Windows --
+#: the verdicts (each place's absent tools once), then the remedies;
+#: LINUX_HELP and WIN_HELP, the install commands, are gone.
+SEARCHED = ("the PATH Sublime started with or in /usr/local/bin, /usr/bin or "
+            "/bin")
+NO_PDFTOPPM = "no pdftoppm on " + SEARCHED
+UNFOUND = "To choose a mutool PdfPane did not find: %s." % R.CHOOSE_TOOLS
+FIX_MUTOOL = "Fix or clear mutool_path (%s)." % R.CHOOSE_TOOLS
+U_TEXT = ("No mutool or pdftoppm on %s.\nInstall mutool (see PdfPane's "
+          "README), then restart Sublime. %s" % (SEARCHED, UNFOUND))
+REFUSED_TEXT = ("mutool_path is set to '/usr/bin/nope', which does not run as "
+                "mutool; %s.\n%s" % (NO_PDFTOPPM, FIX_MUTOOL))
+FAILED_TEXT = ("mutool_path is set to '/opt/x/mutool', and PdfPane stopped its "
+               "probe after 20 s; %s.\nRestart Sublime to ask again. %s"
+               % (NO_PDFTOPPM, UNFOUND))
+UNSTARTABLE_TEXT = ("mutool_path is set to '/usr/bin', which could not be "
+                    "started (PermissionError: [Errno 13] Permission denied: "
+                    "'/usr/bin'); %s.\n%s" % (NO_PDFTOPPM, FIX_MUTOOL))
+BOTH_TEXT = ("mutool_path is set to '/usr/bin/nope', which does not run as "
+             "mutool; pdftoppm_path is set to '/opt/nope/pdftoppm', which "
+             "does not run as pdftoppm.\n%s Fix or clear pdftoppm_path."
+             % FIX_MUTOOL)
+UNUSABLE_TEXT = ("Linux has a mutool that failed its JavaScript check: "
+                 "unknown command: run; %s.\nReplace mutool, or choose "
+                 "another mutool (%s)." % (NO_PDFTOPPM, R.CHOOSE_TOOLS))
+
+
 def console(lines, helptext, again):
     return ("PdfPane: no PDF renderer found.\n"
             + ("\n".join(lines) + "\n\n" if lines else "") + helptext
@@ -421,16 +476,16 @@ def _():
     look can change is named -- never for WSL's own diagnostic, as a
     search or as a setting (Re-check R10)."""
     for label, case, status, lines, helptext, again, kind in (
-            ("U", U_LINUX, U_STATUS, [], LINUX_HELP, False, None),
+            ("U", U_LINUX, U_STATUS, [], U_TEXT, False, None),
             ("refused", REFUSED, "PdfPane: no PDF renderer -- mutool_path "
              "does not work; see the console (ctrl+`)", [REFUSED_LINE],
-             LINUX_HELP, True, "refused"),
+             REFUSED_TEXT, True, "refused"),
             ("failed", FAILED, "PdfPane: no PDF renderer -- mutool_path did "
              "not answer; see the console (ctrl+`)", [FAILED_LINE],
-             LINUX_HELP, True, "failed"),
+             FAILED_TEXT, True, "failed"),
             ("unstartable", UNSTARTABLE, "PdfPane: no PDF renderer -- "
              "mutool_path could not be started; see the console (ctrl+`)",
-             [UNSTARTABLE_LINE], LINUX_HELP, True, "unstartable"),
+             [UNSTARTABLE_LINE], UNSTARTABLE_TEXT, True, "unstartable"),
             ("wsl_said search", WSL_SAID_SEARCH, U_STATUS,
              [SEARCH_SAID % ("mutool", SAID), SEARCH_SAID % ("pdftoppm", SAID)],
              WIN_SAID_SEARCH, False, "wsl_said"),
@@ -442,18 +497,20 @@ def _():
              % R.CHOOSE_TOOLS, False, "wsl_said"),
             ("both settings", BOTH, "PdfPane: no PDF renderer -- mutool_path "
              "does not work; pdftoppm_path does not work; see the console "
-             "(ctrl+`)", [REFUSED_LINE, PDFTOPPM_LINE], LINUX_HELP, True,
+             "(ctrl+`)", [REFUSED_LINE, PDFTOPPM_LINE], BOTH_TEXT, True,
              "refused"),
             # review F4 (V6): a mutool that fails its JavaScript check is a
             # probe a new look can change: LOOK_AGAIN shows.
             ("unusable", UNUSABLE, "PdfPane: no PDF renderer -- mutool "
              "failed its JavaScript check; see the console (ctrl+`)",
-             [UNUSABLE_LINE], LINUX_HELP, True, "unusable")):
+             [UNUSABLE_LINE], UNUSABLE_TEXT, True, "unusable")):
         said = look(**case)
         got_status, got_console = no_backend_report()
-        # On Windows (R-TEXT, step 5) the console's text is the verdicts
-        # and their remedies: the entries' lines are not repeated there.
-        want = console([] if kind == "wsl_said" else lines, helptext, again)
+        # On every OS (R-TEXT, step 5; xplat-fix part 1 §E) the console's
+        # text is the verdicts and their remedies: the entries' lines are
+        # not repeated there. report_no_backend() has no path, so no
+        # "Then open the PDF with PdfPane: Open PDF." (XP-V6d).
+        want = console([], helptext, again)
         check("tt1 %s: the status bar" % label, got_status == [status],
               repr(got_status))
         check("tt1 %s: the console, whole" % label,
@@ -467,22 +524,78 @@ def _():
 
 @row("tt2")
 def _():
-    """tt2: the quick panel's row 0: the short form when there is one, else
-    today's "install a renderer"."""
+    """tt2: the quick panel's row 0 (xplat-fix part 1 §E, his "Quick panel,
+    better text"): what is missing and where PdfPane looked, what to do,
+    and how the declined PDF comes back -- the console's own parts, on
+    every OS. Revert: the panel from tool_trouble (the short form)."""
     for label, case, want in (
-            ("U", U_LINUX, "install a renderer and it will work -- see the "
-             "console"),
-            ("refused", REFUSED, "mutool_path does not work -- see the "
-             "console"),
-            ("unstartable", UNSTARTABLE, "mutool_path could not be started "
-             "-- see the console"),
-            ("wsl_said setting", WSL_SAID_SETTING, "WSL could not be asked "
-             "for mutool_path -- see the console"),
-            ("wsl_said search", WSL_SAID_SEARCH, "install a renderer and it "
-             "will work -- see the console")):
+            ("U", U_LINUX, row0_of(U_TEXT)),
+            ("refused", REFUSED, row0_of(REFUSED_TEXT)),
+            ("unstartable", UNSTARTABLE, row0_of(UNSTARTABLE_TEXT)),
+            ("wsl_said setting", WSL_SAID_SETTING, row0_of(
+                WSL_SAID_LINE[:-1] + "; no pdftoppm on the PATH Sublime "
+                "started with.\n" + FIX_MUTOOL)),
+            ("wsl_said search", WSL_SAID_SEARCH, row0_of(WIN_SAID_SEARCH))):
         look(**case)
-        got = panel_row0()
+        with world(None, case.get("platform")):   # the panel's own platform
+            got = panel_row0()
         check("tt2 %s: row 0" % label, got == want, repr(got))
+
+
+@row("XP-V6a")
+def _():
+    """XP-V6a (xplat-fix part 1 §E): the no-renderer panel's first row is
+    a QuickPanelItem whose details are the console's parts -- on macOS too
+    -- read through the harness's stand-in, never the list fallback's
+    join; a set path's & and < come out escaped (Sublime reads the details
+    as HTML); with no verdicts (a lookup that raised) today's text; a PDF
+    on a network share on Windows: WSL cannot reach it, and no WSL remedy.
+    Reverts: the panel from tool_trouble; the sentence dropped from the
+    panel; no escape; home_and_verdicts without the share adjustment."""
+    def published(verdicts):
+        reset()
+        V._publish_for(V._NATIVE, None, "the error", (),
+                       resolution=R.Resolution(None, "the error", [],
+                                               verdicts))
+    odd = "/a&b/<x>/mutool"
+    published([("macOS", "mutool", R.ENTRY_WRONG,
+                "mutool_path is set to %r, which does not run as mutool. Fix "
+                "or clear that setting (%s); PdfPane will not fall back to a "
+                "different mutool." % (odd, R.CHOOSE_TOOLS), "mutool_path",
+                odd),
+               ("macOS", "pdftoppm", R.ABSENT, "", "", "")])
+    with world(None, "darwin"):
+        got = panel_row0()
+    check("XP-V6a (macOS) row 0's details: the sentence, the remedies and "
+          "how the PDF comes back; the set path escaped",
+          got == ["mutool_path is set to '/a&amp;b/&lt;x&gt;/mutool', which "
+                  "does not run as mutool; no pdftoppm on the PATH Sublime "
+                  "started with or in /opt/homebrew/bin, /usr/local/bin, "
+                  "/opt/local/bin or /usr/bin.",
+                  "Fix or clear mutool_path (%s). %s" % (
+                      R.CHOOSE_TOOLS, R.REOPEN_DECLINED)], repr(got))
+    published([])
+    with world(None, "darwin"):
+        got = panel_row0()
+    check("XP-V6a no verdicts: today's text", got == "install a renderer and "
+          "it will work -- see the console", repr(got))
+    published([("Windows", "mutool", R.ABSENT, "", "", ""),
+               ("Ubuntu", "mutool", R.FOUND, "", "", ""),
+               ("Windows", "pdftoppm", R.ABSENT, "", "", "")])
+    real_on_share = R.on_share
+    R.on_share = lambda path: bool(path)
+    try:
+        with world(None, "win32"):
+            got = panel_row0("\\\\server\\share\\a.pdf")
+    finally:
+        R.on_share = real_on_share
+    check("XP-V6a (Windows) a PDF on a network share: WSL cannot reach it, "
+          "the Windows install only",
+          got == ["No mutool or pdftoppm on the PATH Sublime started with; WSL "
+                  "cannot reach a PDF on a network share.",
+                  "Install mutool for Windows (see PdfPane's README), then "
+                  "restart Sublime. %s %s" % (UNFOUND, R.REOPEN_DECLINED)],
+          repr(got))
 
 
 @row("tt3")
@@ -493,13 +606,14 @@ def _():
     with no distribution: the commonest Windows install) and a file WSL
     does not have. "looked for at", LOOK_AGAIN and "restart" only beside a
     refused path or a failed search."""
-    help_lines = ["  " + line for line in LINUX_HELP.splitlines()]
+    refused_lines = ["  " + line for line in REFUSED_TEXT.splitlines()]
+    unusable_lines = ["  " + line for line in UNUSABLE_TEXT.splitlines()]
     win_lines = ["  " + line for line in WIN_SAID_SEARCH.splitlines()]
     poppler_win = dict(POPPLER)
     cases = (
         ("no backend + refused", REFUSED, lambda: (
-            ["backend           NONE FOUND", "  " + REFUSED_LINE, "  "]
-            + help_lines + [looked_line()])),
+            ["backend           NONE FOUND"] + refused_lines
+            + [looked_line()])),
         ("no backend + wsl_said", WSL_SAID_SEARCH, lambda: (
             ["backend           NONE FOUND"] + win_lines)),
         ("found + refused", dict(REFUSED, answers=POPPLER), lambda: (
@@ -519,8 +633,8 @@ def _():
                 "default distribution, Ubuntu, has none on its PATH."])),
         # review F4 (V6): `unusable` shows the time and LOOK_AGAIN.
         ("no backend + unusable (failed check)", UNUSABLE, lambda: (
-            ["backend           NONE FOUND", "  " + UNUSABLE_LINE, "  "]
-            + help_lines + [looked_line()])))
+            ["backend           NONE FOUND"] + unusable_lines
+            + [looked_line()])))
     for label, case, want in cases:
         look(**case)
         got = self_check()
@@ -985,24 +1099,38 @@ def _():
 @row("tt10")
 def _():
     """tt10 (A1): nothing set, a discovery probe that did not answer (a
-    win32 timeout of wsl.exe -e mutool): the bar and the panel say so,
-    never "install", and Status's block says none was found; WSL's no-distribution diagnostic keeps today's
-    install help (true: there is no distribution to hold a tool)."""
+    win32 timeout of wsl.exe -e mutool): the bar says so, never "install",
+    and Status's block says none was found. The panel's first row is the
+    console's text since xplat-fix part 1 §E (his "Quick panel, better
+    text"): the places looked in -- WSL's default distribution could not
+    be asked -- and each verdict's remedy, the Windows install among them
+    (true: the Windows PATH has none). WSL's no-distribution diagnostic:
+    the places and the install for Windows (true: there is no
+    distribution to hold a tool)."""
     look(platform="win32", answers={wsl("mutool"): TIMEOUT})
     status, _console = no_backend_report()
-    row0 = panel_row0()
+    with world(None, "win32"):
+        row0 = panel_row0()
     got = (status, row0, self_check()[0])
     want = (["PdfPane: no PDF renderer -- mutool did not answer; see the "
-             "console (ctrl+`)"], "mutool did not answer -- see the console",
+             "console (ctrl+`)"], [
+                "No mutool or pdftoppm on the PATH Sublime started with; WSL's "
+                "default distribution could not be asked: PdfPane stopped its "
+                "probe after 20 s.",
+                "Install mutool for Windows (see PdfPane's README), then "
+                "restart Sublime. Restart Sublime to ask again. %s %s"
+                % (UNFOUND, R.REOPEN_DECLINED)],
             "backend           NONE FOUND")
     check("tt10 a timeout: the fixed texts", got == want, repr(got))
     look(**WSL_SAID_SEARCH)
     status, _console = no_backend_report()
-    got = (status, panel_row0(), self_check()[0])
-    want = ([U_STATUS], "install a renderer and it will work -- see the "
-            "console", "backend           NONE FOUND")
-    check("tt10 no distribution: today's install help", got == want,
-          repr(got))
+    with world(None, "win32"):
+        row0 = panel_row0()
+    got = (status, row0, self_check()[0])
+    want = ([U_STATUS], row0_of(WIN_SAID_SEARCH), "backend           NONE "
+            "FOUND")
+    check("tt10 no distribution: the places looked in and the install for "
+          "Windows", got == want, repr(got))
 
 
 @row("tt11")
@@ -1738,7 +1866,7 @@ def _():
         discover()
     got = no_backend_report()
     check("tt14 ... and with no renderer, U's report",
-          got == ([U_STATUS], console([], LINUX_HELP, False)), repr(got))
+          got == ([U_STATUS], console([], U_TEXT, False)), repr(got))
 
 
 @row("tt15")

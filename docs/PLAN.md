@@ -2811,9 +2811,11 @@ box b and b′ show on every OS; a1 and a2 are WSL's, Windows only.
   Debian; slower saves of large PDFs)", "a.pdf: Ubuntu-24.04's mutool (...)", "a.pdf: view only (Poppler) -- <short
   verdicts>", "a.pdf: view only (Poppler) for now -- <...> -- restart Sublime to ask again". `DOES_NOT_WORK` and
   `VIEW_ONLY` are one writer each (tp20).
-- **(c)** on Windows: the status "PdfPane: no PDF renderer for a.pdf -- see the console (ctrl+`)", the console the
-  verdict list and the remedies (`no_renderer_help`); under "mupdf"/"poppler" '"backend" is "mupdf", so PdfPane
-  looked for mutool only.' first. Off Windows master's.
+- **(c)** on every OS since xplat-fix part 1 §E: the status "PdfPane: no PDF renderer for a.pdf -- see the console
+  (ctrl+`)", the console the verdict list and the remedies (`no_renderer_parts`; each place's absent tools said
+  once, "No mutool or pdftoppm on ..."); under "mupdf"/"poppler" '"backend" is "mupdf", so PdfPane looked for
+  mutool only.' first; for a declined PDF "Then open the PDF with PdfPane: Open PDF." after the remedies. With no
+  verdicts (`detect_backend` alone) the trouble lines and `GENERIC_INSTALL`, no install command.
 - **The interim lines step 4 added, replaced:** `_INSTALL_HELP_WSL` and `INSTALL_HELP_SHARE` are gone (R-TEXT says
   both); a set path's line on Windows ends "Fix or clear that setting (PdfPane: Choose the tools…)."; the settings
   comment says "and tells you once" and "After installing a mutool, restart Sublime.". Kept, still true:

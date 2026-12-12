@@ -3514,9 +3514,9 @@ def report_no_backend(path=None):
     trouble = state.trouble
     error = error_for(path) if path else state.error
     short = R.tool_trouble(trouble)
-    if path and sys.platform == "win32" and state.verdicts:
-        # (c) on Windows (R-TEXT): the PDF is named, the console says the
-        # places looked in and what to do.
+    if path and state.verdicts:
+        # (c) (R-TEXT, on every OS since xplat-fix part 1 §E): the PDF is
+        # named, the console says the places looked in and what to do.
         sublime.status_message(
             "PdfPane: no PDF renderer for %s -- see the console (%s)"
             % (os.path.basename(path), keys.name(keys.CONSOLE)))
@@ -3529,7 +3529,12 @@ def report_no_backend(path=None):
             "PdfPane: no PDF renderer found -- see the console (%s)"
             % keys.name(keys.CONSOLE))
     again = ("\n" + R.look_again()) if R.look_again_said(trouble) else ""
-    print("PdfPane: no PDF renderer found.\n" + (error or "") +
+    # The console's order (xplat-fix part 1 §E): the error text -- the
+    # requested preference, the sentence, the remedies -- then, for a PDF
+    # declined here, how it comes back once a tool is there (it completes
+    # the remedies), then when PdfPane looks again, then the way out.
+    reopen = ("\n" + R.REOPEN_DECLINED) if path else ""
+    print("PdfPane: no PDF renderer found.\n" + (error or "") + reopen +
           again + "\n\nTo stop PdfPane taking over .pdf tabs, run "
           "'PdfPane: Disable auto-open' from the command palette.")
 
@@ -21181,16 +21186,26 @@ def take_notice(viewer):
     viewer._notice_taken = True
     if not _same_tool(backend_for(viewer.path), viewer.backend):
         return None
-    state = location_of(viewer.path)
-    verdicts = state.verdicts
-    home = R.native_place() if state.key == R.NATIVE else state.name
-    if state.key == R.NATIVE and R.on_share(viewer.path):
-        verdicts = R.share_verdicts(verdicts)
+    home, verdicts = home_and_verdicts(viewer.path)
     notice = R.tool_notice(home, viewer.backend, verdicts)
     if notice is not None:
         notice.tool_path = _note_path(notice.tool)
     viewer.tool_notice = notice
     return notice
+
+
+def home_and_verdicts(path):
+    """(the location's own place, its published verdicts) for the PDF at
+    `path`: this system's place is native_place(), a WSL distribution's its
+    name; a network share's verdicts are share-adjusted (WSL cannot reach
+    it, R-CROSS RL4). The one reader for a tab's notice and the no-renderer
+    panel."""
+    state = location_of(path)
+    verdicts = state.verdicts
+    home = R.native_place() if state.key == R.NATIVE else state.name
+    if state.key == R.NATIVE and R.on_share(path):
+        verdicts = R.share_verdicts(verdicts)
+    return home, verdicts
 
 
 def _main_tool(backend):

@@ -7,6 +7,7 @@ before it can put a page in its place.
 """
 
 import contextlib
+import html
 import json
 import os
 import subprocess
@@ -72,15 +73,29 @@ def offer_disable_auto_open(window, path=None):
     if _offered_disable or window is None:
         return
     _offered_disable = True
-    # A setting or a probe that kept a tool out is what to fix, not an
-    # install (R3-9 row 5).
-    short = R.tool_trouble(V.discovery_trouble(path))
+    home, verdicts = V.home_and_verdicts(path)
+    if verdicts:
+        # The first row names what is missing and where PdfPane looked,
+        # what to do, and how the PDF comes back (xplat-fix part 1 §E, his
+        # "Quick panel, better text"): the console's own parts. Its details
+        # are HTML, and a set path can reach them: escaped.
+        sentence, remedies = R.no_renderer_parts(
+            V.settings().get("backend", "auto"), verdicts, home)
+        keep = _item("Keep opening PDFs in PdfPane",
+                     [sentence, "%s %s" % (remedies, R.REOPEN_DECLINED)],
+                     None, escape=True)
+    else:
+        # No verdicts (a lookup that raised): what kept a tool out, if
+        # anything did, is what to fix, not an install (R3-9 row 5).
+        short = R.tool_trouble(V.discovery_trouble(path))
+        keep = ["Keep opening PDFs in PdfPane",
+                "%s -- see the console" % short if short
+                else "install a renderer and it will work -- see the console"]
     items = [
-        ["Keep opening PDFs in PdfPane",
-         "%s -- see the console" % short if short
-         else "install a renderer and it will work -- see the console"],
-        ["Turn off auto-open for PDFs",
-         "PDFs stay ordinary tabs; open them from the palette instead"],
+        keep,
+        _item("Turn off auto-open for PDFs",
+              ["PDFs stay ordinary tabs; open them from the palette instead"],
+              None),
     ]
 
     def chosen(index):
@@ -6879,10 +6894,15 @@ ANNOTATIONS = {
 }
 
 
-def _item(trigger, details, annotation):
+def _item(trigger, details, annotation, escape=False):
+    """A quick panel row: a QuickPanelItem, whose `details` Sublime reads
+    as HTML -- `escape` for details that may carry a set path's & or < --
+    else the plain-text list (a build before QuickPanelItem; not reached
+    at MIN_BUILD)."""
     try:
-        return sublime.QuickPanelItem(trigger, details=details,
-                                      annotation=annotation)
+        return sublime.QuickPanelItem(
+            trigger, details=[html.escape(d, quote=False) for d in details]
+            if escape else details, annotation=annotation)
     except Exception:
         return [trigger, " -- ".join([d for d in details if d]
                                      + ([annotation] if annotation else []))]

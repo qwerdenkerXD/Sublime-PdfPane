@@ -9295,20 +9295,14 @@ _POPPLER_TOOLS = ["pdftoppm", "pdfinfo", "pdftotext"]
 # Only printing does (PopplerBackend.can_print).
 _POPPLER_PRINT_TOOLS = ["pdftocairo"]
 
-_INSTALL_HELP = {
-    "win32": ("PdfPane needs MuPDF or Poppler, and Windows ships neither.\n"
-              "  In WSL:  wsl sudo apt install mupdf-tools\n"
-              "  Or:      install Poppler for Windows (e.g. the "
-              "oschwartz10612 release-24.x build) and add its bin\\ to PATH."),
-    "darwin": ("PdfPane needs MuPDF or Poppler.\n"
-               "  brew install mupdf-tools\n"
-               "  or: brew install poppler"),
-}
-_INSTALL_HELP_DEFAULT = ("PdfPane needs MuPDF or Poppler.\n"
-                         "  Debian/Ubuntu:  sudo apt install mupdf-tools\n"
-                         "  Fedora:         sudo dnf install mupdf\n"
-                         "  Arch:           sudo pacman -S mupdf-tools\n"
-                         "  or the equivalent poppler-utils package.")
+#: The no-renderer text of a lookup with no verdicts (detect_backend
+#: alone): his "Generic + README" -- no install command in any text.
+GENERIC_INSTALL = ("PdfPane needs mutool or Poppler: install mutool (see "
+                   "PdfPane's README), then restart Sublime.")
+#: How a declined PDF comes back once a tool is there (xplat-fix part 1
+#: §E): said only where there is a declined PDF -- report_no_backend's
+#: console with a path, and the no-renderer panel's first row.
+REOPEN_DECLINED = "Then open the PDF with PdfPane: Open PDF."
 
 
 def tool_trouble(entries):
@@ -9565,7 +9559,8 @@ def _attempt(cls, names, overrides, trouble, distro=None):
         first = next((r for r in failures if not getattr(r, "launch", None)),
                      failures[0])
         return None, FAILED, reason_words(first), "", ""
-    return None, ABSENT, "", "", ""
+    # X-POPPLER-NAME: an absent Poppler sibling is named by itself.
+    return None, ABSENT, "", about, ""
 
 
 def reason_words(reason):
@@ -9644,8 +9639,11 @@ def _from_default_distro(cls, names, plan, trouble, memo):
         spec = _probe_at(each, wsl_argv(distro, at), report)
         if spec is None:
             failures = [r for r in report if is_failure(r)]
-            return None, FAILED if failures else ABSENT, \
-                reason_words(failures[0]) if failures else "", "", "", \
+            if failures:
+                return None, FAILED, reason_words(failures[0]), "", "", \
+                    distro
+            # X-POPPLER-NAME: the missing sibling named, as _attempt's.
+            return None, ABSENT, "", each if each != name else "", "", \
                 distro
         tools[each] = spec
     backend = cls(tools)
@@ -9695,9 +9693,10 @@ class Resolution:
 # remedies, built by R-TEXT (rev 7, with rev 8's one phrase per verdict):
 # every box, bar and console line names only the places looked in, each
 # with its verdict, and each verdict's remedy names an act that works.
-# On every OS for box b and b' (xplat-fix part 1, V5: this system's place
-# is native_place(), its search native_absent's); a1, a2 and the cross
-# step's places are WSL's, Windows only.
+# On every OS for box b and b' and the no-renderer text (xplat-fix part 1,
+# V5 and V6: this system's place is native_place(), its search
+# native_absent's); a1, a2 and the cross step's places are WSL's, Windows
+# only.
 
 #: What a Poppler tab cannot do, in the order a reader would miss it (the
 #: Viewer's bar and console say it; box b lists it, DRY).
@@ -9823,14 +9822,17 @@ def verdict_phrase(entry, home):
     nothing. `home`: the location's own place (WINDOWS, or X's name)."""
     place, name, verdict, words, about = _verdict(entry)[:5]
     if verdict == ABSENT:
+        # The tool missing: a Poppler sibling by its own name (`about`,
+        # X-POPPLER-NAME), or merged names ("mutool or pdftoppm").
+        tool = about or name
         if place == native_place():
-            return native_absent(name)
+            return native_absent(tool)
         if place == DEFAULT_DISTRO:
             return None
         if place == home:
-            return "no %s on %s's PATH (as `wsl -e` sees it)" % (name, place)
+            return "no %s on %s's PATH (as `wsl -e` sees it)" % (tool, place)
         return ("no %s on the PATH of %s, %s (as `wsl -e` sees it)"
-                % (name, place, DEFAULT_DISTRO))
+                % (tool, place, DEFAULT_DISTRO))
     if verdict == UNAVAILABLE:
         return "WSL could not run it: %s" % words
     if verdict == ENTRY_WRONG:
@@ -9871,12 +9873,13 @@ def verdict_short(entry, home):
     None."""
     place, name, verdict, words, about = _verdict(entry)[:5]
     if verdict == ABSENT:
+        tool = about or name            # X-POPPLER-NAME
         if place == native_place():
             # The bar is short: off Windows the folders are the box's.
-            return native_absent(name) if sys.platform == "win32" \
-                else "no %s found" % name
+            return native_absent(tool) if sys.platform == "win32" \
+                else "no %s found" % tool
         return None if place == DEFAULT_DISTRO else \
-            "no %s in %s" % (name, place)
+            "no %s in %s" % (tool, place)
     if verdict == UNAVAILABLE:
         return "WSL could not run it"
     if verdict == ENTRY_WRONG:
@@ -10098,35 +10101,69 @@ def tool_notice(home, backend, verdicts):
     return ToolNotice(kind, home, backend, verdicts)
 
 
-def no_renderer_help(preference, verdicts, home):
-    """(c)'s console text on Windows (R-TEXT): the verdict list, then the
-    remedy per verdict and the palette command -- every tool looked for,
+def _merged_absent(verdicts):
+    """The verdicts with each place's absent ones said as one (xplat-fix
+    part 1 §E): at the position of that place's first absent verdict, its
+    tools in lookup order joined by " or " ("mutool or pdftoppm"); every
+    other verdict keeps its own place."""
+    out, at = [], {}
+    for entry in verdicts:
+        if entry[2] != ABSENT:
+            out.append(entry)
+            continue
+        tool = entry[4] or entry[1]
+        if entry[0] in at:
+            index, tools = at[entry[0]]
+            if tool not in tools:
+                tools.append(tool)
+            continue
+        at[entry[0]] = (len(out), [tool])
+        out.append(entry)
+    for place, (index, tools) in at.items():
+        first = out[index]
+        out[index] = (place, " or ".join(tools), ABSENT, "", "", first[5])
+    return out
+
+
+def no_renderer_parts(preference, verdicts, home):
+    """(c)'s two parts, on every OS (R-TEXT; xplat-fix part 1 §E): the
+    sentence -- the verdict list, each place's absent tools said once
+    (_merged_absent) -- and the remedies, computed on the unmerged list:
+    each verdict's, and the palette command -- every tool looked for,
     mutool and Poppler, with Poppler's own entries' remedies (an absent
     Poppler has none: mutool is the advice). Under "backend": "poppler" no
     mutool is used, so the advice is Poppler's, or the setting (the
-    review's F1)."""
+    review's F1). The console, Status and the no-renderer panel say it."""
     verdicts = [_verdict(entry) for entry in verdicts]
-    phrases = _unique(verdict_phrase(entry, home) for entry in verdicts)
+    phrases = _unique(verdict_phrase(entry, home)
+                      for entry in _merged_absent(verdicts))
     remedies = _unique(verdict_remedy(entry, home) for entry in verdicts)
     if preference == "poppler":
         remedies.append(POPPLER_REMEDY)
     elif not any(CHOOSE_TOOLS in remedy for remedy in remedies):
         remedies.append(CHOOSE_UNFOUND)
-    return "%s.\n%s" % (_sentence(phrases) or "PdfPane found no PDF tool",
-                        " ".join(remedies))
+    return ("%s." % (_sentence(phrases) or "PdfPane found no PDF tool"),
+            " ".join(remedies))
+
+
+def no_renderer_help(preference, verdicts, home):
+    """(c)'s console text (no_renderer_parts): the sentence, then the
+    remedies on the next line."""
+    return "%s\n%s" % no_renderer_parts(preference, verdicts, home)
 
 
 def _no_backend_text(preference, trouble, distro=None, share=False,
                      verdicts=None):
-    """A lookup's error text, (c)'s console text. On Windows, with the
-    lookup's `verdicts` (resolve's), R-TEXT's: the requested preference,
-    then the verdict list -- `distro`'s place or Windows', a network
-    share's with WSL not looked at -- and each verdict's remedy
-    (no_renderer_help); the trouble's lines are the same verdicts said once
-    more, so they are not repeated. Elsewhere master's: the trouble's
-    lines, the requested preference, the platform's install help."""
-    if sys.platform == "win32" and verdicts:
-        home = distro or WINDOWS
+    """A lookup's error text, (c)'s console text. With the lookup's
+    `verdicts` (resolve's), on every OS, R-TEXT's: the requested
+    preference, then the verdict list -- `distro`'s place or this system's
+    (native_place), a network share's with WSL not looked at -- and each
+    verdict's remedy (no_renderer_help); the trouble's lines are the same
+    verdicts said once more, so they are not repeated. With none
+    (detect_backend alone): the trouble's lines, the requested preference,
+    then GENERIC_INSTALL (his "Generic + README")."""
+    if verdicts:
+        home = distro or native_place()
         if share:
             verdicts = share_verdicts(verdicts)
         help_text = no_renderer_help(preference, verdicts, home)
@@ -10135,7 +10172,7 @@ def _no_backend_text(preference, trouble, distro=None, share=False,
                 "\n%s" % (preference, "mutool" if preference == "mupdf"
                           else "Poppler", help_text)
         return help_text
-    help_text = _INSTALL_HELP.get(sys.platform, _INSTALL_HELP_DEFAULT)
+    help_text = GENERIC_INSTALL
     if preference != "auto":
         # Not "is not installed" when an entry says why it was not used:
         # mutool may well be installed (R3-9 row 4).

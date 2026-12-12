@@ -7202,23 +7202,25 @@ class TestToolTrouble(unittest.TestCase):
         then each verdict's remedy -- the entries' lines are the same
         verdicts, not repeated (knowingly changed from step 4's
         _INSTALL_HELP_WSL)."""
-        win_help = renderer._INSTALL_HELP["win32"]
+        # No verdicts (detect_backend alone): his "Generic + README", the
+        # same on every OS (xplat-fix part 1 §E).
+        win_help = renderer.GENERIC_INSTALL
         text, trouble = self._error("win32")
         self.assertEqual((text, trouble), (win_help, []))
         text, trouble = self._resolve(
             {"distro": "Debian", "own": {}, "cross": {}},
             [(_wsl(name), wsl_absent(name))
              for name in ("mutool", "pdftoppm", "pdfinfo", "pdftotext")])
+        # Each place's absent tools said once (xplat-fix part 1 §E).
         self.assertEqual(text, (
-            "No mutool on Debian's PATH (as `wsl -e` sees it); no mutool on "
-            "the PATH Sublime started with; no pdftoppm on Debian's PATH (as "
-            "`wsl -e` sees it); no pdftoppm on the PATH Sublime started "
-            "with.\nInstall mutool inside Debian (see PdfPane's README), "
+            "No mutool or pdftoppm on Debian's PATH (as `wsl -e` sees it); no "
+            "mutool or pdftoppm on the PATH Sublime started with.\nInstall "
+            "mutool inside Debian (see PdfPane's README), "
             "then restart Sublime. Install mutool for Windows (see PdfPane's "
             "README), then restart Sublime. To choose a mutool PdfPane did "
             "not find: PdfPane: Choose the tools\u2026."))
         self.assertEqual([entry[4] for entry in trouble], ["file", "file"])
-        help_text = renderer._INSTALL_HELP_DEFAULT
+        help_text = renderer.GENERIC_INSTALL
         nope = {"mutool": "/usr/bin/nope"}
         refused = ("mutool_path is set to '/usr/bin/nope', which does not run "
                    "as mutool." + _fix("mutool"))
@@ -7382,8 +7384,7 @@ class TestToolTrouble(unittest.TestCase):
                     self.assertEqual(str(raised.exception), (
                         line[len("PdfPane: "):] + '\n\nThe mupdf backend was '
                         'requested ("backend": "mupdf").\n\n'
-                        + renderer._INSTALL_HELP.get(
-                            sys.platform, renderer._INSTALL_HELP_DEFAULT)))
+                        + renderer.GENERIC_INSTALL))
                     for old in ("no JavaScript", "without JavaScript"):
                         self.assertNotIn(old, out.getvalue())
         finally:
@@ -8715,40 +8716,64 @@ class TestToolTexts(unittest.TestCase):
                 ("Linux", "pdftoppm", renderer.FOUND, "", "")])
             self.assertEqual(getattr(b, "kind", None), "b")
 
-    def test_c_the_no_renderer_text_on_windows(self):
-        """(c) on Windows (R-TEXT): the places looked in with their
-        verdicts, then the remedies and the palette command; a network
+    def test_c_the_no_renderer_text_on_every_os(self):
+        """(c) on every OS (R-TEXT; xplat-fix part 1 §E): the places looked
+        in with their verdicts -- each place's absent tools said once, at
+        its first absent verdict, joined by " or " -- then the remedies
+        (computed on the unmerged list) and the palette command; a network
         share's text says WSL cannot reach it and gives no WSL remedy (RL4,
-        F8); off Windows master's text, byte for byte. Revert: the install
-        help by platform on Windows."""
+        F8). Reverts: the win32 gate (the Linux rows red); the merge dropped
+        (every row red); consecutive verdicts merged only (the Windows row
+        red)."""
         verdicts = [("Windows", "mutool", renderer.ABSENT, "", ""),
                     ("Ubuntu", "mutool", renderer.ABSENT, "", ""),
                     ("Windows", "pdftoppm", renderer.ABSENT, "", ""),
                     ("Ubuntu", "pdftoppm", renderer.ABSENT, "", "")]
-        with mock.patch.object(sys, "platform", "win32"):
+        with on_platform("win32"):
             text = renderer._no_backend_text("auto", [], None,
                                              verdicts=verdicts)
             share = renderer._no_backend_text("auto", [], None, share=True,
                                               verdicts=verdicts)
         self.assertEqual(text, (
-            "No mutool on the PATH Sublime started with; no mutool on the "
-            "PATH of Ubuntu, WSL's default distribution (as `wsl -e` sees "
-            "it); no pdftoppm on the PATH Sublime started with; no pdftoppm "
-            "on the PATH of Ubuntu, WSL's default distribution (as `wsl -e` "
-            "sees it).\nInstall mutool for Windows (see PdfPane's README), "
-            "then restart Sublime. Install mutool inside Ubuntu (see "
-            "PdfPane's README), then restart Sublime. To choose a mutool "
-            "PdfPane did not find: PdfPane: Choose the tools\u2026."))
+            "No mutool or pdftoppm on the PATH Sublime started with; no "
+            "mutool or pdftoppm on the PATH of Ubuntu, WSL's default "
+            "distribution (as `wsl -e` sees it).\nInstall mutool for Windows "
+            "(see PdfPane's README), then restart Sublime. Install mutool "
+            "inside Ubuntu (see PdfPane's README), then restart Sublime. To "
+            "choose a mutool PdfPane did not find: PdfPane: Choose the "
+            "tools\u2026."))
         self.assertEqual(share, (
-            "No mutool on the PATH Sublime started with; WSL cannot reach a "
-            "PDF on a network share; no pdftoppm on the PATH Sublime started "
-            "with.\nInstall mutool for Windows (see PdfPane's README), then "
-            "restart Sublime. To choose a mutool PdfPane did not find: "
-            "PdfPane: Choose the tools\u2026."))
-        with mock.patch.object(sys, "platform", "linux"):
-            self.assertEqual(
-                renderer._no_backend_text("auto", [], verdicts=verdicts),
-                renderer._INSTALL_HELP_DEFAULT)
+            "No mutool or pdftoppm on the PATH Sublime started with; WSL "
+            "cannot reach a PDF on a network share.\nInstall mutool for "
+            "Windows (see PdfPane's README), then restart Sublime. To choose "
+            "a mutool PdfPane did not find: PdfPane: Choose the tools\u2026."))
+        unfound = ("To choose a mutool PdfPane did not find: PdfPane: Choose "
+                   "the tools\u2026.")
+        for platform_name, place, folders in (
+                ("linux", "Linux", "/usr/local/bin, /usr/bin or /bin"),
+                ("darwin", "macOS", "/opt/homebrew/bin, /usr/local/bin, "
+                 "/opt/local/bin or /usr/bin")):
+            with on_platform(platform_name):
+                text = renderer._no_backend_text("auto", [], verdicts=[
+                    (place, "mutool", renderer.ABSENT, "", "", ""),
+                    (place, "pdftoppm", renderer.ABSENT, "", "", "")])
+                wrong = renderer._no_backend_text("auto", [], verdicts=[
+                    (place, "mutool", renderer.ENTRY_WRONG,
+                     "mutool_path is set to '/x', which does not run as "
+                     "mutool. Fix or clear that setting (PdfPane: Choose the "
+                     "tools\u2026); PdfPane will not fall back to a "
+                     "different mutool.", "mutool_path", "/x"),
+                    (place, "pdftoppm", renderer.ABSENT, "", "", "")])
+            with self.subTest(platform=platform_name):
+                self.assertEqual(text, (
+                    "No mutool or pdftoppm on the PATH Sublime started with "
+                    "or in %s.\nInstall mutool (see PdfPane's README), then "
+                    "restart Sublime. %s" % (folders, unfound)))
+                self.assertEqual(wrong, (
+                    "mutool_path is set to '/x', which does not run as "
+                    "mutool; no pdftoppm on the PATH Sublime started with or "
+                    "in %s.\nFix or clear mutool_path (PdfPane: Choose the "
+                    "tools\u2026)." % folders))
 
     def test_a_place_s_tool_is_never_windows_s(self):
         """His text names Windows' tool "the Windows mutool", never
@@ -9373,6 +9398,52 @@ class TestUnstartable(unittest.TestCase):
                                        denied, "pdfinfo", denied))
             self.assertEqual(renderer.verdict_phrase(poppler, "Linux"),
                              "PdfPane could not start pdfinfo (%s)" % denied)
+
+
+class TestPopplerName(unittest.TestCase):
+    """XP-PN (X-POPPLER-NAME, xplat-fix part 1 §E): an absent Poppler
+    verdict names the tool that is missing -- pdfinfo when pdftoppm
+    answers -- through the verdict's `about` (its `name` stays pdftoppm,
+    the merge's, the note's and the remedy's key); the Windows cross
+    step's own Poppler loop names it the same way. Revert: `about` left ''
+    (every arm says pdftoppm). Its unstartable arm is TestUnstartable's."""
+
+    def test_linux_and_windows(self):
+        answers = [(["pdftoppm", "-v"], _POPPLER_OK["pdftoppm"])]
+        for platform_name, place, sentence in (
+                ("linux", "Linux", "No mutool or pdfinfo on the PATH Sublime "
+                 "started with or in /usr/local/bin, /usr/bin or /bin."),
+                ("win32", "Windows", "No mutool or pdfinfo on the PATH Sublime "
+                 "started with.")):
+            with self.subTest(platform=platform_name):
+                plan = {"distro": None, "own": {}}
+                if platform_name == "win32":
+                    plan["maps"] = {}
+                found, _runs, _ = TestToolMap.resolve(
+                    self, plan, answers, platform_name=platform_name)
+                poppler = renderer._verdict(
+                    [v for v in found.verdicts if v[1] == "pdftoppm"][0])
+                self.assertEqual(poppler[:5], (place, "pdftoppm", "absent",
+                                               "", "pdfinfo"))
+                with on_platform(platform_name):
+                    self.assertEqual(
+                        renderer.verdict_phrase(poppler, place).split(" on ")[0],
+                        "no pdfinfo")
+                self.assertEqual(found.error.split("\n")[0], sentence)
+
+    def test_the_cross_step_names_its_missing_tool(self):
+        found, _runs, _ = TestToolMap.resolve(self, {
+            "distro": None, "own": {}, "maps": {}}, [
+            (_sh("mutool"), _names(_UBU, "")),
+            (_sh("pdftoppm"), _names(_UBU, "/usr/bin/pdftoppm")),
+            (_dd(_UBU, "/usr/bin/pdftoppm", "-v"), _POPPLER_OK["pdftoppm"])])
+        cross = renderer._verdict(found.verdicts[-1])
+        self.assertEqual(cross[:5], (_UBU, "pdftoppm", "absent", "",
+                                     "pdfinfo"))
+        with on_platform("win32"):
+            self.assertEqual(renderer.verdict_phrase(cross, "Windows"), (
+                "no pdfinfo on the PATH of Ubuntu-T, WSL's default "
+                "distribution (as `wsl -e` sees it)"))
 
 
 class TestSaveAsScratchScripts(unittest.TestCase):
