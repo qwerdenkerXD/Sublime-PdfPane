@@ -577,6 +577,21 @@ class H4Composer(unittest.TestCase):
                             "-- not changed"), "Text", "x").endswith(
             "locked in x -- not undone"))
 
+    def test_a_relink_refusal_names_what_the_read_found(self):
+        """The read's relink verdict picks the clause: a page that moved
+        is not one that is gone, and a recompile's "gone" names the note
+        (the dev rig's RQ7)."""
+        for verdict, clause in (
+                ("page", "(its page is not where it was)"),
+                ("nopage", "(the page it was on is gone from the file)"),
+                ("gone", "(it is gone from the file)"),
+                ("linked", "(it is linked elsewhere now)")):
+            self.assertEqual(
+                H.refusal_line(UNDO, H.Refusal("relink", (verdict, None)),
+                               "Text", "k.pdf"),
+                "PdfPane: that note is no longer in k.pdf as PdfPane "
+                "removed it %s -- not put back" % clause)
+
     def test_the_start_line_with_a_count(self):
         self.assertEqual(H.start_line(0), "PdfPane: nothing to undo")
         self.assertIn("3 unsaved change(s) are older than what PdfPane keeps",

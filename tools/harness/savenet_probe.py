@@ -28554,6 +28554,85 @@ saveIncremental();
                    "put back"] and not viewer.pending, repr(said))
 
 
+@row(1665)
+def _():
+    """The dev rig's RQ7 (2026-12-12): a saved removal, then a recompile
+    copied over the file -- every page object renumbered, the note gone,
+    its page still there: ctrl+z is refused "(it is gone from the file)",
+    never "(its page is not where it was)". And a page another program
+    replaced, the unlinked note kept: "(the page it was on is gone from the
+    file)", and at a flush "not written (its page is gone)". Revert R-rq7: unlinkVerdict's page check before the note's,
+    with no search for the page object (both arms "its page is not where
+    it was")."""
+    def removed_and_saved(name):
+        path = os.path.join(folder(), name)
+        undo_pdf(path, [TEXT_NOTE.replace(b" /Popup @1", b"") % b"alpha"])
+        view, viewer = open_tab(path)
+        viewer.remove_annotation(record_of(viewer, "alpha"))
+        saved(view, viewer)
+        next_second()
+        return path, view
+
+    def refused(view):
+        reload_tab(view)
+        run_for(3000)
+        viewer = V.for_view(view)
+        annots_ready(viewer)
+        wait_for(lambda: viewer.marks_verified)
+        return z(view), viewer
+
+    # The recompile: page 1 is object 4 now (was 3), no object 10.
+    path, view = removed_and_saved("recompiled.pdf")
+    built = path + ".new"
+    _write_objs(built, {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+        4: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+           b"/Contents 6 0 R >>",
+        6: b"<< /Length 0 >>\nstream\n\nendstream"})
+    shutil.copyfile(built, path)
+    os.remove(built)
+    said, viewer = refused(view)
+    print("row 1665 recompile: z %r" % said)
+    check("row 1665: a recompile -- refused, the note is gone",
+          said == ["PdfPane: that note is no longer in recompiled.pdf as "
+                   "PdfPane removed it (it is gone from the file) -- not put "
+                   "back"] and not viewer.pending, repr(said))
+    # Another program replaces page 1 by a new page object; the unlinked
+    # note (object 10) stays in the file as PdfPane took it out.
+    path, view = removed_and_saved("page replaced.pdf")
+    REAL._run_js(R._OPEN_JS + r"""
+doc.insertPage(0, doc.addPage([0, 0, 612, 792], 0, null, ""));
+doc.deletePage(1);
+saveIncremental();
+""", path)
+    said, viewer = refused(view)
+    print("row 1665 page replaced: z %r" % said)
+    check("row 1665: a replaced page -- refused, its page is gone",
+          said == ["PdfPane: that note is no longer in page replaced.pdf as "
+                   "PdfPane removed it (the page it was on is gone from the "
+                   "file) -- not put back"] and not viewer.pending,
+          repr(said))
+    # The same at the flush: a pending relink whose page another program
+    # replaced before the save is not written "(its page is gone)".
+    path, view = removed_and_saved("page replaced at flush.pdf")
+    viewer = V.for_view(view)
+    z(view)                             # a relink pending
+    REAL._run_js(R._OPEN_JS + r"""
+doc.insertPage(0, doc.addPage([0, 0, 612, 792], 0, null, ""));
+doc.deletePage(1);
+saveIncremental();
+""", path)
+    viewer.stat()
+    printed = console(lambda: ctrl_s(view))
+    run_for(1500)
+    wait_for(lambda: viewer.annots_state in ("ready", "failed"))
+    print("row 1665 at flush: console %r" % printed[-300:])
+    check("row 1665: a replaced page at the flush -- not written, its page "
+          "is gone", "not written (its page is gone)" in printed,
+          repr(printed[-300:]))
+
+
 @row(1635)
 def _():
     """A generation-1 mark: Remove, save, ctrl+z, save -- /Annots holds

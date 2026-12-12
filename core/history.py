@@ -1040,8 +1040,12 @@ def cause_known(own_now, own_at, on_snapshot, same_tool, keys):
     return any(not exotic for _key, exotic in keys) if keys else True
 
 
+# A relink's read verdict (renderer's unlinkVerdict) as its refusal names
+# it: "page" only where its page object is a page at another index (it
+# moved); "nopage" where that object is no page of the file any more.
 RELINK_CAUSES = {
     "page": "(its page is not where it was)",
+    "nopage": "(the page it was on is gone from the file)",
     "gone": "(it is gone from the file)",
     "linked": "(it is linked elsewhere now)",
 }

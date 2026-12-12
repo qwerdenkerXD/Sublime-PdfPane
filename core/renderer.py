@@ -4686,16 +4686,20 @@ function diffKeys(a, b) {
 	return out;
 }
 /* ONE pass over every page dictionary's /Annots (3.4, 5.6): where each
- * number is linked, and every entry's /IRT target, marks and not alike.
+ * number is linked, every entry's /IRT target, marks and not alike, and
+ * the index of each page object ("<n> <g>", a relink's page check).
  * PASSES counts the passes a run made (row 1636). */
 var PASSES = 0, INDEX = null;
 function annotsIndex(d) {
 	if (INDEX) return INDEX;
 	PASSES++;
-	var at = {}, replies = {}, n = d.countPages();
+	var at = {}, replies = {}, pages = {}, n = d.countPages();
 	for (var p = 0; p < n; p++) {
-		var a = null;
-		try { a = d.findPage(p).get("Annots"); } catch (e) { a = null; }
+		var a = null, pg = null;
+		try { pg = d.findPage(p); } catch (e) { pg = null; }
+		var pr = pg ? refOf(pg.toString()) : null;
+		if (pr) pages[pr.n + " " + pr.g] = p;
+		try { a = pg.get("Annots"); } catch (e) { a = null; }
 		if (!a || !a.isArray()) continue;
 		for (var i = 0; i < a.length; i++) {
 			var e = a.get(i);
@@ -4711,19 +4715,27 @@ function annotsIndex(d) {
 			} catch (x) { }
 		}
 	}
-	INDEX = {at: at, replies: replies};
+	INDEX = {at: at, replies: replies, pages: pages};
 	return INDEX;
 }
 /* An UNLINK RECORD R checked as a relink is (3.4): "ok", or why not:
- * "page" (the page at its index is not the page object it was taken
- * from), "gone" (no annotation there), "changed <keys>", "linked" (a page
- * outside R.others holds the number). A digest record's dictionary is
- * Python's to compare (`R.digest`): it is not compared here. */
+ * "page" (the page object it was taken from is a page of the file at
+ * another index: its page moved), "gone" (no annotation there),
+ * "changed <keys>", "linked" (a page outside R.others holds the number),
+ * or "nopage" (the page object it was taken from is no page of the file
+ * any more, while the mark itself is still there). A recompile
+ * renumbers every page object and leaves no mark: "gone", never "page"
+ * -- its page is not elsewhere (the dev rig's RQ7, 2026-12-12). A digest
+ * record's dictionary is Python's to compare (`R.digest`): it is not
+ * compared here. */
 function unlinkVerdict(d, R) {
-	var n = R.ref.n, g = R.ref.g;
-	if (R.page < 0 || R.page >= d.countPages()) return "page";
-	var pref = refOf(d.findPage(R.page).toString());
-	if (!pref || pref.n !== R.pref.n || pref.g !== R.pref.g) return "page";
+	var n = R.ref.n, g = R.ref.g, ix = annotsIndex(d), pageGone = false;
+	var pref = R.page >= 0 && R.page < d.countPages()
+	           ? refOf(d.findPage(R.page).toString()) : null;
+	if (!pref || pref.n !== R.pref.n || pref.g !== R.pref.g) {
+		if (ix.pages[R.pref.n + " " + R.pref.g] !== undefined) return "page";
+		pageGone = true;
+	}
 	var now = capture(d, n, g);
 	if (!now) return "gone";
 	var sub = now.cap.mark.dict.v.Subtype;
@@ -4734,11 +4746,11 @@ function unlinkVerdict(d, R) {
 			return "changed " + ks.join(",");
 		}
 	}
-	var on = annotsIndex(d).at[n] || [], others = {};
+	var on = ix.at[n] || [], others = {};
 	for (var i = 0; i < (R.others || []).length; i++) others[R.others[i]] = 1;
 	for (var i = 0; i < on.length; i++)
 		if (!others[on[i]]) return "linked";
-	return "ok";
+	return pageGone ? "nopage" : "ok";
 }
 """
 

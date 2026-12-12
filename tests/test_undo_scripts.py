@@ -242,10 +242,45 @@ p.put("Annots", a); saveIncremental();
             done = backend.apply_annotations(
                 path2, removals=[(self.m(backend, path2, 4), "hello")])
             rec = record_of(done, 0, done.prior[("remove", 0)][0])
+            # Its page object at no index of the file (object 99 is no
+            # page), the note there as taken out: "nopage".
             rec2 = dict(rec, page=0, pref={"n": 99, "g": 0})
             _m, checked = backend.annotations(
                 path2, check={"u": [rec2], "s": []})
+            self.assertEqual(checked.u, {4: "nopage"})
+            # A page inserted before it: its page object is page 2 now.
+            run_js(backend, R._OPEN_JS + r"""
+doc.insertPage(0, doc.addPage([0, 0, 300, 400], 0, null, ""));
+saveIncremental();
+""", path2)
+            _m, checked = backend.annotations(
+                path2, check={"u": [rec], "s": []})
             self.assertEqual(checked.u, {4: "page"})
+            back = backend.apply_annotations(path2, relinks=[(rec, None)])
+            self.assertEqual(back.orphans, [("relink", 0, "page")])
+
+    def test_a_recompile_takes_the_note_not_its_page(self):
+        """The dev rig's RQ7: a recompile copied over the file renumbers
+        every page object and holds no note. Its page is there (a new
+        object at the same index), the note is not: "gone", never "page"
+        (its page did not move); the flush orphans it "gone" too."""
+        for name, backend in self.each_tool():
+            path = self.pdf(annots=(4, 5, 6))
+            done = backend.apply_annotations(
+                path, removals=[(self.m(backend, path, 4), "hello")])
+            rec = record_of(done, 0, done.prior[("remove", 0)][0])
+            self.assertEqual(rec["pref"], {"n": 3, "g": 0})
+            write_pdf(path, {
+                1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                2: b"<< /Type /Pages /Count 1 /Kids [8 0 R] >>",
+                8: (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] "
+                    b"/Contents 9 0 R >>"),
+                9: b"<< /Length 0 >>\nstream\n\nendstream"})
+            _m, checked = backend.annotations(
+                path, check={"u": [rec], "s": []})
+            self.assertEqual(checked.u, {4: "gone"}, name)
+            back = backend.apply_annotations(path, relinks=[(rec, None)])
+            self.assertEqual(back.orphans, [("relink", 0, "gone")], name)
 
     def test_edit_then_restore_is_canonical_for_a_freetext(self):
         for name, backend in self.each_tool():

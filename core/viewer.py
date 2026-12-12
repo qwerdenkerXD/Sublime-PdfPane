@@ -3765,8 +3765,9 @@ _NOTHING_SENT = {"remove": (), "edit": (), "add": (), "restore": (),
 # the misfit -- never claimed as another program's change. Said also of an
 # op amended after that save: PdfPane's write changed the record, whatever
 # the op now holds (the orphan-unsure review's F1). The better undo's
-# (3.7): a relink's "moved" (its page is not the page object it was taken
-# from), "gone", "linked" (another page holds it now) and "changed" (no
+# (3.7): a relink's "moved" (the page object it was taken from is at
+# another index), "page" (that page object is no page of the file any
+# more), "gone", "linked" (another page holds it now) and "changed" (no
 # longer what PdfPane took out), a removal's "replies" (5.6), and "exotic"
 # (a number no mutool carries through: never written wrong, 3.2).
 ORPHAN_CAUSES = history.ORPHAN_CAUSES
@@ -3810,6 +3811,10 @@ def orphan_causes(done):
             # page moved (another program inserted one), it is not gone
             # (review N1).
             cause = "moved"
+        elif op == "relink" and why == "nopage":
+            # Its page object is no page of the file any more (replaced or
+            # taken out), the mark still there: its page is gone.
+            cause = "page"
         elif why in ("page", "locked", "replies", "exotic"):
             cause = why
         elif mark.unsure and why in OWN_WRITE_LEAVES.get(mark.op, ()):
