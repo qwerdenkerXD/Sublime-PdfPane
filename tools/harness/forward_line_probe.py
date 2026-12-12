@@ -109,6 +109,7 @@ M = {
     "J": "PdfPane: SyncTeX has nothing for a.tex:12",
     "NR": "PdfPane: main.pdf has not finished loading -- try again",
     "K": "PdfPane: main.pdf is no longer on disk",
+    "KP": "PdfPane: main.pdf is changing on disk -- try again in a moment",
     "OFF": "PdfPane: SyncTeX is off -- set \"synctex\" to true to use it",
 }
 
@@ -1160,14 +1161,29 @@ guarded("V2", v2)
 
 
 def k():
-    fresh()
-    viewer.disk = (V.declined.GONE,) + tuple(viewer.disk[1:])
-    press()
-    check("K GONE refusal: no TEX write, the PDF bar says it, focus on PDF",
-          not writes_on(tex, "set_status") and pdf_line() == M["K"]
-          and focused_name() == "PDF" and BAR.showing == "",
-          repr((writes_on(tex), pdf_line(), focused_name())))
-    advance()
+    """A refused press (his decision 2026-12-12, "Stay in the .tex"; until
+    then no TEX write and the focus left on the PDF): the line on the PDF's
+    bar AND the .tex's, no transient, and the keyboard back on the .tex.
+    GONE, and reads paused (the rig's "changing on disk"). Reverts: the
+    refused refocus dropped; disk_allows' telling dropped."""
+    for name, line in (("GONE", M["K"]), ("paused", M["KP"])):
+        fresh()
+        if name == "GONE":
+            viewer.disk = (V.declined.GONE,) + tuple(viewer.disk[1:])
+        else:
+            viewer.paused = True
+        try:
+            press()
+        finally:
+            viewer.paused = False
+        sets = writes_on(tex, "set_status")
+        check("K %s refusal: the TEX and the PDF bars say it, focus back "
+              "on the TEX" % name,
+              [w[3] for w in sets] == [line] and pdf_line() == line
+              and tex_line() == line and focused_name() == "TEX"
+              and BAR.showing == "",
+              repr((sets, pdf_line(), focused_name())))
+        advance()
 
 
 guarded("K", k)

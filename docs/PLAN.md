@@ -1940,7 +1940,9 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   not run now takes the same refocus (`elif not sublime.retired`). Rows: focus_sel_probe OPK6 rewritten (the real
   `disk_allows`, five arms: the four refusals and the retired dialog), OPK3 made truly locked (its explicit ask
   recorded), OPK7 on a real `writing` keep, OPK10 new (the kept, unlocked tab); disk_probe Y10 new (real files:
-  paused, gone, Cancel); test_wiring's pin #7 order. On master 571d9d1 OPK6's four refusal arms, OPK10 and Y10's three
+  paused, gone, Cancel); forward_line_probe K rewritten (it pinned the old rule too: "no TEX write, focus on PDF";
+  now `gone` and paused, the line on both bars, the keyboard on the .tex -- red on master and on the first two
+  reverts below); test_wiring's pin #7 order. On master 571d9d1 OPK6's four refusal arms, OPK10 and Y10's three
   are red, OPK3, OPK6's retired arm, OPK7 and Y9 green. Reverts, each red, the rest green
   (`~/.claude-scratch/pdfpane/fwd-refuse/evidence/reverts.out`): the refused route's refocus dropped (OPK6 x4, Y10 x3);
   `disk_allows`' telling dropped (OPK6 and Y10, the line arms); the unlocked tab back to master's
