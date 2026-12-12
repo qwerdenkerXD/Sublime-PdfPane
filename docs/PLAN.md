@@ -3382,7 +3382,7 @@ it, and nothing acts on a point of it.
   - his unsaved marks are hidden (his answer);
   - the forward flash is held, then drawn with the new raster for its whole 1.4 s. On a bare page `clear_flash`
     leaves it held and arms nothing; `deliver` arms its one FLASH_MS when the page lands (or fails, onto the failed
-    sheet); every other way the page leaves the previous build (evict, `_retire_previous`, `close`; a tint until 2026-12-12) drops it
+    sheet); every other way the page leaves the previous build (evict, `_retire_previous`, `close`) drops it
     (`_drop_held_flash`). No timer repeats (the coordinator's call within his rule, after the review's F1/F2).
   
   The edge and the header stay; they are the new layout's slot. There is no marker (his answer).
