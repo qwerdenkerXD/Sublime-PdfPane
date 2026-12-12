@@ -193,6 +193,16 @@ ROWS = [
 ]
 ORDERS = ("314", "33")
 
+#: The removal design's 5a.4: rows whose PdfPane is Package Control's
+#: .sublime-package in Installed Packages. "zip": no folder in Packages at
+#: all (a folder there is an override, and would make package_nowhere()
+#: False whatever its zip half does); the tree is staged beside, served to
+#: the real loader's PackagePathFinder through a fake sublime_api.
+#: "zip+folder": a zip under a folder of his in Packages, which loads.
+ZIP_ROWS = {"rm-zip-disable": "zip", "rm-zip-removed": "zip",
+            "rm-lateunload": "zip", "rm-corruptzip": "zip",
+            "rm-override": "zip+folder"}
+
 
 def _repo():
     """The tree: beside this file as probes.sh links it, else the checkout
@@ -206,8 +216,10 @@ def _run_row(loader, order, row):
     """(exit code, output) of one row on one order, in a folder of its own."""
     repo = _repo()
     folder = tempfile.mkdtemp(prefix="boot_probe-%s-%s-" % (order, row))
+    staged = ZIP_ROWS.get(row.partition("@")[0]) == "zip"
     try:
-        shutil.copytree(repo, os.path.join(folder, PKG), symlinks=True,
+        shutil.copytree(repo, os.path.join(folder, "stage" if staged else "",
+                                           PKG), symlinks=True,
                         ignore=shutil.ignore_patterns(".git", "docs",
                                                       "__pycache__"))
         for name in ("sublime.py", "clipboard_guard.py", "laid_out.py"):
@@ -287,15 +299,155 @@ ORDER, ROUTE = sys.argv[2], sys.argv[3]
 #: "<row>@<variant>": the row run in a variant of the model (see
 #: SET_NAME_CLEARS).
 ROUTE, _, VIA = ROUTE.partition("@")
-TREE = os.path.join(HERE, PKG)
+#: 5a.4: the install's shape (ZIP_ROWS), None for a folder in Packages.
+SHAPE = ZIP_ROWS.get(ROUTE)
+TREE = os.path.join(HERE, "stage", PKG) if SHAPE == "zip" \
+    else os.path.join(HERE, PKG)
 
 import sublime                                   # noqa: E402  the harness fake
 
 api = types.ModuleType("sublime_api")
 api.lib_path = None
-api.window_active_view = lambda wid: WIN.active_view().id()
+
+
+# 5a.4: the resource half of Sublime's API, as its PackagePathFinder asks it
+# for a .sublime-package: every file of the staged tree is a member, its
+# path the zip's own path joined with the member (rig arm 0 logged
+# `__file__` = <Installed Packages>/PdfPane.sublime-package/boot.py). Read
+# from the staged tree at each ask, so a zip that is deleted, or is not a
+# zip at all (RM-CORRUPTZIP), is still served, as Sublime's index has it.
+def _member(path):
+    prefix = "Packages/%s" % PKG
+    if path != prefix and not path.startswith(prefix + "/"):
+        return None
+    return path[len(prefix) + 1:]
+
+
+def _stat_resource_file(path):
+    member = _member(path)
+    if not member or not os.path.isfile(os.path.join(TREE, member)):
+        return None
+    return (os.path.join(ZIP_PATH, *member.split("/")),
+            os.path.getsize(os.path.join(TREE, member)), 0)
+
+
+def _stat_resource_dir(path):
+    member = _member(path)
+    if member is None or not os.path.isdir(os.path.join(TREE, member)):
+        return None
+    return (os.path.join(ZIP_PATH, *member.split("/")) if member
+            else ZIP_PATH, 0, 0)
+
+
+def _load_binary_resource(path, _size=-1):
+    with open(os.path.join(TREE, _member(path)), "rb") as f:
+        return f.read()
+
+
+api.stat_resource_file = _stat_resource_file
+api.stat_resource_dir = _stat_resource_dir
+api.load_binary_resource = _load_binary_resource
+api.window_active_view = lambda wid: WINDOWS[wid].active_view().id()
 sys.modules["sublime_api"] = api
 import sublime_plugin                            # noqa: E402  4213's own
+
+# Installed Packages/ of this row, inside its folder.
+sublime._installed[:] = [os.path.join(HERE, "Installed Packages")]
+os.makedirs(sublime._installed[0], exist_ok=True)
+ZIP_PATH = os.path.join(sublime._installed[0], PKG + ".sublime-package")
+#: What Package Control writes into a package it installs: what makes it
+#: "managed" (package_manager.py is_managed; boot's MANAGED_AT_LOAD).
+METADATA = "package-metadata.json"
+
+
+def plant_metadata(folder):
+    with open(os.path.join(folder, METADATA), "w") as f:
+        json.dump({"name": PKG, "version": "1.0.0"}, f)
+
+
+def write_zip(path, tree, corrupt=False):
+    """Package Control's zip of `tree` at `path` (its metadata in it), or,
+    `corrupt`, bytes zipfile rejects."""
+    import zipfile
+    if corrupt:
+        with open(path, "wb") as f:
+            f.write(b"this is not a zip\n" * 64)
+        return
+    with zipfile.ZipFile(path, "w") as packed:
+        for folder, dirs, names in os.walk(tree):
+            dirs.sort()
+            for name in sorted(names):
+                full = os.path.join(folder, name)
+                packed.write(full, os.path.relpath(full, tree).replace(
+                    os.sep, "/"))
+
+
+if SHAPE is not None:
+    plant_metadata(TREE)
+    write_zip(ZIP_PATH, TREE, corrupt=ROUTE == "rm-corruptzip")
+if SHAPE == "zip":
+    # Its modules come through the real loader's PackagePathFinder, so the
+    # harness's own patches of a module (sublime.py's _Finder: the clipboard
+    # route, the Viewer's tracking; clipboard_guard, which knows renderer.py
+    # by its file) are made here, by name, as each is executed.
+    _real_exec = sublime_plugin.PackageSourceFileLoader.exec_module
+
+    def _exec_module(loader, module):
+        _real_exec(loader, module)
+        import clipboard_guard
+        name = module.__name__
+        if name.endswith(".core.renderer"):
+            clipboard_guard.guard(module)
+        elif name.endswith(".core.clipboard"):
+            sublime._patch_clipboard(module)
+        elif name.endswith(".core.viewer"):
+            sublime._patch_viewer_made(module)
+    sublime_plugin.PackageSourceFileLoader.exec_module = _exec_module
+    sublime_plugin.update_compressed_packages([ZIP_PATH])
+
+
+# 5a.5: a stub `package_control` for headless rows (every rig run uses the
+# real Package Control 4.2.8): its `events` API (events.py, byte-identical
+# from 4.2.8 to master) over PC_EVENTS, {(kind, package): version}, which a
+# row sets. PC_MODE: "stub"; "missing" (an ImportError: no Package
+# Control); "raises" (its injector raises a RuntimeError). Every import of
+# it is counted (PC_IMPORTS): a dev tree's unload must never import it.
+PC_MODE = ["missing"]
+PC_EVENTS = {}
+PC_IMPORTS = []
+
+
+class _PcLoader:
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module):
+        if PC_MODE[0] == "raises":
+            raise RuntimeError("planted: Package Control's injector raises")
+        events = types.ModuleType("package_control.events")
+        for kind in ("install", "pre_upgrade", "post_upgrade", "remove"):
+            setattr(events, kind, lambda name, kind=kind:
+                    PC_EVENTS.get((kind, name), False))
+        module.events = events
+        sys.modules["package_control.events"] = events
+
+
+class _PcFinder:
+    def find_spec(self, name, path=None, target=None):
+        if name != "package_control" \
+                and not name.startswith("package_control."):
+            return None
+        PC_IMPORTS.append(name)
+        if PC_MODE[0] == "missing":
+            return None
+        import importlib.util
+        return importlib.util.spec_from_loader(name, _PcLoader())
+
+    def invalidate_caches(self):
+        pass
+
+
+sys.meta_path.insert(0, _PcFinder())
 
 if ORDER == "33":
     def unload_plugin(modulename):
@@ -345,8 +497,13 @@ class Buffer:
         self.recorded = None            # the path Sublime's state is of
         self.written_clean = False      # a completed write, its posts running
         self.pending_c = None           # (view id, recorded, target)
+        self.buffer_id = self.bid       # the loader's detach_buffer reads it
+        BUFFERS[self.bid] = self
     def id(self): return self.bid
     def views(self): return [v for v in self.views_ if v.valid]
+
+
+BUFFERS = {}
 
 
 #: The model's set_name (sitting 1, item 3): it keeps file_name()
@@ -424,9 +581,21 @@ class View(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def is_read_only(self): return self.ro
     def run_command(self, n, a=None):
         # A rewrite of the whole buffer puts the viewport at the top, as a
-        # replaced buffer does in the editor.
+        # replaced buffer does in the editor. With REPLACE_WRITES (the
+        # removal rows; the removal design 5a.1) its text is the buffer's
+        # from then on, on every view of it -- never into a read-only view:
+        # Sublime refuses an edit there (rig F-RO). Off for the older rows,
+        # whose save model reads the buffer as its seven page lines.
         if n == "pdf_pane_replace":
             self.y = 0.0
+            if REPLACE_WRITES[0] and not self.ro:
+                for other in self.buf.views_:
+                    other.text = (a or {}).get("text", other.text)
+                if CLOSE_EVENTS[0]:
+                    # The edit fires on_modified into the listeners still
+                    # registered (the removal design 2.5).
+                    CLOSE_LOG.append(("modified", self._id))
+                    sublime_plugin.on_modified(self._id)
         if n == "revert":                   # a read of the file: its state
             self.buf.recorded, self.buf.pending_c = self._file, None
     def set_name(self, n):
@@ -489,6 +658,8 @@ class View(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def is_auto_complete_visible(self): return False
     def clear_undo_stack(self): self.cleared += 1
     def close(self, on_close=None):
+        if CLOSE_EVENTS[0]:
+            return self._close_with_events(on_close)
         self.valid = False
         if self._w is not None:
             for where in (self._w._views, self._w._transient):
@@ -497,13 +668,92 @@ class View(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
         if on_close is not None:            # synchronous (P5)
             on_close(True)
         return True
+    def _close_with_events(self, on_close):
+        """The removal design's 5a.3: Sublime's close of this view, its
+        events dispatched through the real loader synchronously, in the
+        order measured inside an unload (cal RC-1, cal2 A, 4215 + 4213):
+        on_pre_close; only for the view in front of its window (the
+        focused group's active view), on_deactivated of it then
+        on_activated of the next view there; on_close; on_close_buffer at
+        the buffer's last view. The _async pair is posted, to run after the
+        caller returns (after the unload: the loader has removed the
+        stopped generation's listener by then, as measured, 0/28). A
+        window's last view still answers is_valid() True after it (RC-1).
+        CLOSE_RETURNS[0] False: close() refuses -- no event, the view
+        stays."""
+        if not CLOSE_RETURNS[0]:
+            CLOSE_LOG.append(("refused", self._id))
+            if on_close is not None:
+                on_close(False)
+            return False
+        window = self._w
+        CLOSE_LOG.append(("pre_close", self._id))
+        sublime_plugin.on_pre_close(self._id)
+        in_front = window is not None and window.in_front() is self
+        after = None
+        if window is not None:
+            for where in (window._views, window._transient):
+                if self in where:
+                    at = where.index(self)
+                    where.remove(self)
+                    if in_front and where is window._views and where:
+                        after = where[min(at, len(where) - 1)]
+        if in_front:
+            window.front = after
+            CLOSE_LOG.append(("deactivated", self._id))
+            sublime_plugin.on_deactivated(self._id)
+            if after is not None:
+                CLOSE_LOG.append(("activated", after.id()))
+                sublime_plugin.on_activated(after.id())
+            gone = self._id
+
+            def deactivated_async():
+                CLOSE_LOG.append(("deactivated_async", gone))
+                sublime_plugin.on_deactivated_async(gone)
+            sublime.set_timeout(deactivated_async, 0)
+            if after is not None:
+                def activated_async(vid=after.id()):
+                    CLOSE_LOG.append(("activated_async", vid))
+                    sublime_plugin.on_activated_async(vid)
+                sublime.set_timeout(activated_async, 0)
+        CLOSE_LOG.append(("close", self._id))
+        sublime_plugin.on_close(self._id)
+        if not [other for other in self.buf.views_
+                if other is not self and other.valid]:
+            CLOSE_LOG.append(("close_buffer", self.buf.bid))
+            sublime_plugin.on_close_buffer(self.buf.bid)
+        # RC-1: a window's last view still reads valid right after close().
+        self.valid = window is not None and not window._views \
+            and not window._transient
+        if on_close is not None:            # synchronous (P5)
+            on_close(True)
+        return True
+
+
+#: 5a.1: pdf_pane_replace writes its text (on for the rows that ask).
+REPLACE_WRITES = [False]
+#: 5a.3: close() dispatches its events (on for the rows that ask; the
+#: older rows dispatch their own), and what it answers.
+CLOSE_EVENTS = [False]
+CLOSE_RETURNS = [True]
+#: Every event close() dispatched, in order: (event, view or buffer id).
+CLOSE_LOG = []
+#: Every window by id (5a.2: distinct ids).
+WINDOWS = {}
 
 
 class Window:
-    window_id = 1
+    _next = [0]
     def __init__(self):
+        Window._next[0] += 1
+        self.window_id = Window._next[0]
+        WINDOWS[self.window_id] = self
         self._views = []
         self._transient = []
+        #: 5a.2: the window's output panels, name -> (view, unlisted).
+        self._panels = {}
+        #: The view in front, when a row puts one there; else the first.
+        self.front = None
         sublime._windows.append(self)
         # Sublime's ONE input-panel view per window, handed to every
         # show_input_panel, and the panel up in it now: a new panel
@@ -511,8 +761,14 @@ class Window:
         # (measured: rigcheck-1017; memory, "one input-panel view").
         self.input_view = View(None, None)
         self.panel = None
-    def id(self): return 1
+    def id(self): return self.window_id
     def num_groups(self): return 1
+    def in_front(self):
+        """The view in front (the focused group's active view): `front`
+        while it is one of the window's, else the first."""
+        if self.front is not None and self.front in self._views:
+            return self.front
+        return self._views[0] if self._views else None
     def get_view_index(self, view): return 0, self._views.index(view)
     def set_view_index(self, view, group, index): pass
     def selected_sheets_in_group(self, group):
@@ -533,15 +789,38 @@ class Window:
     def views(self, include_transient=False):
         return list(self._views) + (list(self._transient)
                                     if include_transient else [])
-    def active_view(self): return self._views[0] if self._views else None
+    def active_view(self):
+        # With close events modelled, the view in front (5a.3).
+        if CLOSE_EVENTS[0]:
+            return self.in_front()
+        return self._views[0] if self._views else None
     def active_sheet(self):
         # The tab in front: `front` when a row puts one there, else the
         # active view (pwfocus asks only the tab in front).
         view = getattr(self, "front", None) or self.active_view()
         return view.sheet() if view is not None and view.valid else None
-    def find_output_panel(self, name): return None
+    # 5a.2: panels are the window's own, by name; a second create gives the
+    # same panel (emptied, R2); destroying a name that is not there does
+    # nothing; panels() lists the listed ones as Sublime names them.
+    def find_output_panel(self, name):
+        found = self._panels.get(name)
+        return found[0] if found is not None else None
     def create_output_panel(self, name, unlisted=False):
-        return View(None, None)
+        found = self._panels.get(name)
+        if found is not None:
+            found[0].text = ""
+            return found[0]
+        panel = View(None, None)
+        panel.text = ""
+        self._panels[name] = (panel, unlisted)
+        return panel
+    def destroy_output_panel(self, name):
+        found = self._panels.pop(name, None)
+        if found is not None:
+            found[0].valid = False
+    def panels(self):
+        return ["output." + name for name, (_view, unlisted)
+                in self._panels.items() if not unlisted]
     def project_data(self): return None
     def settings(self): return sublime._Settings()
     def active_panel(self):
@@ -599,7 +878,8 @@ shutil.copy(os.path.join(FIX, "outline.pdf"), P2)
 TAB1, TAB2 = View(WIN, P1), View(WIN, P2)
 TABS = [TAB1, TAB2]
 sublime.View = lambda vid: VIEWS[vid]
-sublime.Window = lambda wid: WIN
+sublime.Window = lambda wid: WINDOWS[wid]
+sublime.Buffer = lambda bid: BUFFERS[bid]
 sublime._buffers = lambda: []
 
 FAILED = []

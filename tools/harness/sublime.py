@@ -149,6 +149,17 @@ def index_resources():
         found.extend("Packages/%s/%s" % (inside, name)
                      for name in sorted(names))
     _indexed[:] = found
+# Installed Packages/, where a .sublime-package lives: a real folder, one per
+# run, made on first use and removed at exit as cache_path()'s is, unless a
+# probe says where it is (boot_probe's zip rows plant PdfPane's zip there).
+# Until 2026-12-12 there was none, so nothing could look for a zip install.
+_installed = []
+def installed_packages_path():
+    if not _installed:
+        import atexit, shutil
+        _installed.append(tempfile.mkdtemp(prefix="pdfpane-installed-"))
+        atexit.register(shutil.rmtree, _installed[0], True)
+    return _installed[0]
 def version(): return "4213"            # the floor (MIN_BUILD)
 #: What platform() answers: "linux", unless on_platform says otherwise.
 _PLATFORM = ["linux"]
@@ -417,6 +428,7 @@ class _Settings(dict):
     def set(self, k, v): self[k] = v
     def erase(self, k): self.pop(k, None)
     def has(self, k): return k in self
+    def to_dict(self): return dict(self)
     def add_on_change(self, *a): pass
     def clear_on_change(self, *a): pass
 # One object per name, as the real API does -- a probe that sets a value has
