@@ -477,7 +477,10 @@ your eye on their clips is the box after them.
 - [ ] [dev rig] **An encrypted PDF open as bytes.** *Open in PdfPane* asks first.
       **Working:** Escape leaves the text as it was.
 - [ ] [dev rig] **Forward search while a build writes the PDF.** **Working:** no
-      second tab left behind, and the cursor stays in the `.tex`.
+      second tab left behind, and the keyboard stays in the `.tex`, also on a press
+      PdfPane refuses ("… is changing on disk -- try again in a moment"), the refusal
+      line on the `.tex`'s bar (his decision 2026-12-12; on 571d9d1 the rig saw the
+      keyboard left on the PDF on 2 of 18 presses, exactly the refused ones).
 - [ ] **Your eye, on the clips of the routes above** (once the rig ran them): each
       run's `record.mkv` from the click to the first page. **Report:** any frame of
       text before pages, on any route.

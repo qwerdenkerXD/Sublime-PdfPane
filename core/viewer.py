@@ -6759,11 +6759,11 @@ class Viewer:
             self._tell_dropped(dropped, self._disk_line())
 
     def _tell_dropped(self, steps, line):
-        """Kept forward-search presses that will never run (the build ended
-        declined, or the reload failed): each one's .tex is told `line`, the
-        line the PDF now holds. A step with no teller (not a press of the
-        command) is passed over; each call is guarded, as each kept step
-        is."""
+        """Forward-search presses that will never run -- kept ones (the
+        build ended declined, or the reload failed), or one disk_allows
+        refused: each one's .tex is told `line`, the line the PDF now
+        holds. A step with no teller (not a press of the command) is
+        passed over; each call is guarded, as each kept step is."""
         if line is None:
             return
         for step in steps:
@@ -11487,10 +11487,12 @@ class Viewer:
         `rerun` is kept the same way, with no line and no dialog (master's
         on_stale; the latest press only), and False. Otherwise, in
         `writing`, `reloading`, `gone` and paused, its state's line, no
-        dialog, and False. will_repeat says whether a refused press was
-        kept. A `mark` refused while the tab carries the write-nothing
-        warning says that line instead (overwritten_mark_line), no dialog:
-        a Reload of page text cannot let it go in."""
+        dialog, and False; a refused `rerun` (a forward-search press) has
+        that line said on its .tex too (_tell_dropped), where the keyboard
+        goes back (his decision 2026-12-12). A `mark` refused while the tab
+        carries the write-nothing warning says that line instead
+        (overwritten_mark_line), no dialog: a Reload of page text cannot
+        let it go in."""
         state = self.reading_state()
         if state is None:
             return True
@@ -11505,7 +11507,13 @@ class Viewer:
             return False
         if state != declined.CHANGED or self.password_now():
             # Item P: no dialog whose Reload would fail again -- the line.
-            self._set_sync_status(self.state_reply(state))
+            # On the PDF, whose state it is, and on a refused press's .tex,
+            # where he is: the press gives the keyboard back there (his
+            # decision 2026-12-12), as every forward answer is said on both
+            # (_forward_line).
+            line = self._set_sync_status(self.state_reply(state))
+            if rerun is not None:
+                self._tell_dropped([rerun], line)
             return False
         text = declined.action_text(self.path, verb, bool(self.pending),
                                     again)
@@ -11522,11 +11530,6 @@ class Viewer:
         pdfpane_modal(self.view.buffer_id(), sublime.ok_cancel_dialog, text,
                       "Reload", reload_ask=True, answer=answer)
         return False
-
-    def will_repeat(self, step):
-        """True when `step`, a press disk_allows refused, is kept to run
-        once the reload lands."""
-        return any(kept is step for kept in self._after_reload)
 
     def read_refused(self, mark=False):
         """An explicit read's start (v5 0.2): True, and the state's reply
@@ -18472,12 +18475,19 @@ def say_own_line(view):
     True if it had one. On the bar as a copy only where its key is unseen
     (post_unless_shown); a "checking" line copied so is remembered, for the
     check's end to follow it (end_checking_copy)."""
-    key = "pdfpane_err" if view.get_status("pdfpane_err") else "pdfpane"
-    line = view.get_status(key)
+    key, line = own_status(view)
     if line and post_unless_shown(key, line) \
             and line in checking_lines(view):
         _CHECKING_COPIED[view.id()] = sublime.last_posted()
     return bool(line)
+
+
+def own_status(view):
+    """A tab's own line, as say_own_line reads it: (its key, the line) --
+    its pdfpane_err if it holds one, else its pdfpane status ("" if
+    none)."""
+    key = "pdfpane_err" if view.get_status("pdfpane_err") else "pdfpane"
+    return key, view.get_status(key)
 
 
 #: N2 (review 2 of the decisions batch): the tabs whose "checking" line was
@@ -18508,8 +18518,7 @@ def end_checking_copy(view):
         return
     line = None
     if view.is_valid():
-        key = "pdfpane_err" if view.get_status("pdfpane_err") else "pdfpane"
-        line = view.get_status(key)
+        key, line = own_status(view)
     if line and post_unless_shown(key, line):
         return
     if sublime.last_posted() is copy \

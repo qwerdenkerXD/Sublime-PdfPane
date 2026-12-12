@@ -6640,21 +6640,6 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
                 # ending is told at the close, the review's V-1). Nothing
                 # failed, so nothing is said (the re-review's R-1).
                 return
-            if viewer is None:
-                # L, and pin #7: a found tab with no Viewer (locked, kept)
-                # says its own line, and KEEPS the focus -- a locked one is
-                # asked there; keep_focus is not restored. (A loading one
-                # takes the search as before.)
-                return V.say_own_line(view)
-            def show():
-                # loud: this is a command the user pressed, so "it cannot
-                # work and here is why" belongs in front of them, not in the
-                # status bar where the first round of it went unread.
-                viewer.forward_search(path, line, column, loud=True,
-                                      tell_source=tell_source)
-            # A kept press that is dropped instead of run tells its .tex
-            # why (Viewer._tell_dropped reads it off the kept step).
-            show.tell_source = tell_source
 
             def refocus():
                 # Back to the .tex only while the keyboard is still where
@@ -6689,17 +6674,50 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
                 if still:
                     window.focus_view(source)
 
+            if viewer is None:
+                if _locked_now(view):
+                    # L, and pin #7: a locked tab says its own line and
+                    # KEEPS the focus -- it is asked for its password
+                    # there (pwfocus); keep_focus is not restored.
+                    return V.say_own_line(view)
+                # Kept with no Viewer for another reason (its load failed,
+                # its file is missing, a save of a generation before): the
+                # press is refused. The tab keeps its own line, its state;
+                # the .tex is told it, and the keyboard goes back there
+                # (his decision 2026-12-12: "Stay in the .tex"). (A loading
+                # tab has its Viewer and takes the search.)
+                own_line = V.own_status(view)[1]
+                if own_line:
+                    tell_source(own_line, None)
+                return refocus()
+
+            def show():
+                # loud: this is a command the user pressed, so "it cannot
+                # work and here is why" belongs in front of them, not in the
+                # status bar where the first round of it went unread.
+                viewer.forward_search(path, line, column, loud=True,
+                                      tell_source=tell_source)
+            # A kept press that is dropped instead of run tells its .tex
+            # why (Viewer._tell_dropped reads it off the kept step), and
+            # so does a refused one (disk_allows).
+            show.tell_source = tell_source
+
             # In `changed` it asks (Call 1), and the dialog's Reload keeps
             # the press; pressed while the tab reloads or a build writes
             # the PDF it is kept with no ask (master's on_stale). A kept
-            # press runs once the reload lands, and the focus goes back to
-            # the source now, as master's did at every press. A refusal
-            # leaves the focus on the PDF, where its line is.
+            # press runs once the reload lands. Refused -- reads paused
+            # while the PDF changes on disk, the file gone, `changed` with
+            # no dialog (item P), or the dialog answered Cancel -- it runs
+            # never, and its line (if any) is on the .tex too
+            # (disk_allows). On every route the keyboard goes back to the
+            # .tex now, as master's did at every press (his decision
+            # 2026-12-12: "Stay in the .tex"). A generation retired while
+            # the dialog was up goes on with nothing (pdfpane_modal).
             if viewer.disk_allows("show this line", again=False,
                                   rerun=show):
                 show()
                 refocus()
-            elif viewer.will_repeat(show):
+            elif not sublime.retired:
                 refocus()
 
         # open_at rather than V.open_pdf, so a forward search into an

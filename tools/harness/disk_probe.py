@@ -1497,6 +1497,7 @@ class _SrcView:
     # (the forward line on the .tex, 2026-11-23).
     def set_status(self, key, text): self._status[key] = text
     def erase_status(self, key): self._status.pop(key, None)
+    def get_status(self, key): return self._status.get(key, "")
 
 
 class _Win:
@@ -2295,6 +2296,76 @@ def _():
         if geo_go is not None:
             geo_go.set()
     close(v)
+
+
+@row("Y10")
+def _():
+    """His decision 2026-12-12 ("Stay in the .tex"): the real command on
+    real file states, a press REFUSED -- reads paused while the PDF changes
+    on disk (the rig's vhH box 7), the file gone, and `changed` with the
+    dialog answered Cancel: never run, the focus ends in the .tex (master:
+    on the PDF), and the refusal's line on the .tex's bar (Cancel: none)
+    as on the PDF's. Reverts: the refused route's refocus dropped;
+    disk_allows' telling of the .tex dropped."""
+    with setting("reload_on_change", True):
+        path = copy_of("y10.pdf")
+        view, v, backend = open_tab(path)
+        win = _Win([view])
+        view._window = win
+        src = _SrcView(os.path.join(ROOT, "main.tex"), win)
+        real_resolve = V.resolve_pdf
+        V.resolve_pdf = lambda window, tex, head, override: path
+        # He presses in the .tex's window, Sublime's active one (as Y9).
+        real_active = sublime.active_window
+        sublime.active_window = lambda: win
+        f = _Fwd(v)
+
+        def press(line):
+            del f.runs[:], f.dones[:], win.focused[:]
+            P.PdfPaneForwardSearchCommand(src).run(None, line=line)
+            pump(0.3)
+            return (f.runs, [type(x).__name__ for x in win.focused],
+                    src.get_status(V.FORWARD_STATUS_KEY),
+                    view.get_status("pdfpane_sync"))
+        try:
+            v._pause()
+            want = declined.paused_line(path)
+            got = press(7)
+            check("Y10 paused (changing on disk): not run, the focus ends "
+                  "in the .tex, the line on its bar and the PDF's",
+                  v.reading_state() == "paused" and got[0] == []
+                  and win.focused and win.focused[-1] is src
+                  and got[2] == want and got[3] == want, repr(got))
+            tick(v)                     # the decide: claimed again
+            moved = path + ".away"
+            os.replace(path, moved)
+            tick(v)
+            want = declined.gone_line(path)
+            got = press(8)
+            check("Y10 gone: not run, the focus ends in the .tex, the line "
+                  "on its bar and the PDF's",
+                  v.disk[0] == declined.GONE and got[0] == []
+                  and win.focused and win.focused[-1] is src
+                  and got[2] == want and got[3] == want, repr(got))
+            os.replace(moved, path)
+            tick(v)
+            settle(lambda: v.disk[0] == declined.CLAIMED, 10)
+            mark(v)
+            replaced(path, OUTLINE)
+            tick(v)
+            with dialogs([False]) as shown:
+                got = press(9)
+            check("Y10 changed, the dialog's Cancel: asked once, not run, "
+                  "the focus ends in the .tex, no line on its bar",
+                  v.disk[0] == declined.CHANGED and len(shown) == 1
+                  and got[0] == [] and win.focused
+                  and win.focused[-1] is src and got[2] == "",
+                  repr((len(shown),) + got))
+        finally:
+            V.resolve_pdf = real_resolve
+            sublime.active_window = real_active
+            f.restore()
+        close(v)
 
 
 # ------------------------------------------------------------------- run

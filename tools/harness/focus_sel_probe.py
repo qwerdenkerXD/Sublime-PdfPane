@@ -1186,7 +1186,7 @@ def _():
         MP.done_closing(v)
 
 
-# =========================================== OPJ1-OPJ7, OPK1-OPK6: the join
+# ========================================== OPJ1-OPJ7, OPK1-OPK10: the join
 #
 # openinpdf rev 3 (~/.claude-scratch/pdfpane/openinpdf/design.md), 4.1 and
 # 4.2: a forward search's PDF joins the .tex where it has no tab or hides
@@ -1578,21 +1578,66 @@ def _():
 
 @row("OPK3")
 def _():
-    """A locked tab (a found tab with no Viewer): its own line, the
-    keyboard stays on it."""
+    """A locked tab (a found tab with no Viewer, locked): its own line,
+    the keyboard stays on it -- it is asked for its password there (pin
+    #7, unchanged by his decision 2026-12-12)."""
     window, tex, view, v = tex_with_pdf("tex-first")
     try:
         window.selected[0] = ids(tex, view)
         window.focus_view(tex)
         del V.VIEWERS[view.id()]
+        V._locked.add(view.id())
+        # The ask itself is pwfocus's (its probe runs mutool): recorded,
+        # the explicit one (his press), not the activations.
+        real_front, asks = P._front, []
+        P._front = lambda window, explicit=None, **k: \
+            explicit is not None and asks.append(explicit)
         try:
+            locked = V.locked_now(view)
+            with Forward(v.path) as world:
+                press_forward(tex)
+        finally:
+            P._front = real_front
+            V._locked.discard(view.id())
+            V.VIEWERS[view.id()] = v
+        check("OPK3 a locked tab keeps the keyboard, and is asked there",
+              locked and window.focused is view and not world.searched
+              and asks == [view],
+              "locked=%s focused=%s asks=%d" % (
+                  locked, getattr(window.focused, "_id", None), len(asks)))
+    finally:
+        done(window, view, v)
+
+
+@row("OPK10")
+def _():
+    """His decision 2026-12-12 ("Stay in the .tex"): a tab kept with no
+    Viewer and NOT locked (its file missing, its load failed) refuses the
+    press: the keyboard back on the .tex, the tab's own line told there
+    and kept on the tab. Revert: that branch's plain
+    `return V.say_own_line(view)` (master's)."""
+    window, tex, view, v = tex_with_pdf("tex-first")
+    try:
+        window.selected[0] = ids(tex, view)
+        window.focus_view(tex)
+        own = "PdfPane: %s is not on disk -- PdfPane: Reload when it is " \
+              "back" % os.path.basename(v.path)
+        view.set_status("pdfpane_err", own)
+        del V.VIEWERS[view.id()]
+        try:
+            locked = V.locked_now(view)
             with Forward(v.path) as world:
                 press_forward(tex)
         finally:
             V.VIEWERS[view.id()] = v
-        check("OPK3 a locked tab keeps the keyboard",
-              window.focused is view and not world.searched,
-              "focused=%s" % getattr(window.focused, "_id", None))
+        told = tex.get_status(V.FORWARD_STATUS_KEY)
+        check("OPK10 a kept tab (not locked) refuses: the keyboard back on "
+              "the .tex, its line on the .tex and still on the tab",
+              not locked and window.focused is tex and not world.searched
+              and told == own and view.get_status("pdfpane_err") == own,
+              "locked=%s focused=%s told=%r" % (
+                  locked, getattr(window.focused, "_id", None), told))
+        view.erase_status("pdfpane_err")
     finally:
         done(window, view, v)
 
@@ -1667,36 +1712,85 @@ def _():
 
 @row("OPK6")
 def _():
-    """N1: disk_allows refuses: the keyboard stays on the PDF, where its
-    line is."""
-    window, tex, view, v = tex_with_pdf("pdf-first")
-    try:
-        v.disk_allows = lambda *a, **k: False
-        v.will_repeat = lambda show: False
-        with Forward(v.path) as world:
-            press_forward(tex)
-        check("OPK6 a refusal keeps the keyboard on the PDF",
-              window.focused is view and not world.searched,
-              "focused=%s" % getattr(window.focused, "_id", None))
-    finally:
-        del v.disk_allows, v.will_repeat
-        done(window, view, v)
+    """His decision 2026-12-12 ("Stay in the .tex"; master kept the
+    keyboard on the PDF here, 9df56ef's N1): disk_allows -- the real one
+    -- refuses the press. Reads paused while the PDF changes on disk (the
+    rig's "is changing on disk -- try again in a moment", vhH box 7), the
+    file gone, `changed` with no dialog (item P: a password asked now),
+    and `changed` with the dialog answered Cancel: never searched, never
+    kept, the keyboard back on the .tex; the refusal's line on the .tex's
+    bar and on the PDF's (Cancel: no line, as before). Reverts: the
+    refused route's refocus dropped (master's `elif will_repeat`), all
+    arms; disk_allows' telling of the .tex dropped, the three line arms.
+    And a generation retired while the dialog is up (a plugin reload
+    inside it) goes on with nothing: the keyboard stays where the box left
+    it, nothing told (pdfpane_modal's rule; revert: the refocus with no
+    retired test)."""
+    real_dialog = sublime.ok_cancel_dialog
+    for arm in ("paused", "gone", "changed, no dialog", "changed, Cancel",
+                "changed, retired in the dialog"):
+        window, tex, view, v = tex_with_pdf("pdf-first")
+        asked = []
+        try:
+            if arm == "paused":
+                v._pause()
+                want = V.declined.paused_line(v.path)
+            elif arm == "gone":
+                v._enter(V.declined.GONE, None)
+                want = V.declined.gone_line(v.path)
+            else:
+                v._enter(V.declined.CHANGED, V.file_state(v.path))
+                if arm == "changed, no dialog":
+                    v.password_now = lambda: True
+                    want = v._changed_line()
+                else:
+                    want = None
+            retire = arm.endswith("dialog") and arm != "changed, no dialog"
+
+            def dialog(*a, **k):
+                asked.append(a)
+                if retire:
+                    V.sublime.retired = True
+                return retire               # his Reload, in the retired arm
+            sublime.ok_cancel_dialog = dialog
+            try:
+                with Forward(v.path) as world:
+                    press_forward(tex)
+            finally:
+                V.sublime.retired = False
+            told = tex.get_status(V.FORWARD_STATUS_KEY) or None
+            on_pdf = view.get_status("pdfpane_sync") or None
+            check("OPK6 refused (%s): %s, the line on its bar%s" % (
+                      arm, "the keyboard stays on the PDF" if retire
+                      else "the keyboard back on the .tex",
+                      " and the PDF's" if want else " (none)"),
+                  window.focused is (view if retire else tex)
+                  and not world.searched
+                  and not v._after_reload and told == want
+                  and on_pdf == want
+                  and len(asked) == (0 if want else 1),
+                  "focused=%s told=%r pdf=%r asked=%d kept=%d" % (
+                      getattr(window.focused, "_id", None), told, on_pdf,
+                      len(asked), len(v._after_reload)))
+        finally:
+            sublime.ok_cancel_dialog = real_dialog
+            v.__dict__.pop("password_now", None)
+            done(window, view, v)
 
 
 @row("OPK7")
 def _():
-    """F4: the will_repeat branch's refocus is the checked one too. A press
-    kept (a build writes the PDF) at the landing of a loading PDF: back on
-    the .tex if the keyboard is still on the PDF; not if he moved to
-    another tab. Revert: that branch's plain focus_view(source)."""
+    """F4: the kept press's refocus is the checked one too. A press kept
+    by the real disk_allows (a build writes the PDF) at the landing of a
+    loading PDF: back on the .tex if the keyboard is still on the PDF; not
+    if he moved to another tab. Revert: that branch's plain
+    focus_view(source)."""
     for arm in ("stayed", "moved"):
         window, tex, view, v = tex_with_pdf("pdf-first")
         try:
             other = TexSource(tex_file("other.tex"))
             window.add(other, 0, select=False)
-            v.disk_allows = lambda *a, **k: False
-            kept = []
-            v.will_repeat = lambda show: kept.append(show) or True
+            v._enter(V.declined.WRITING, V.file_state(v.path))
             land = loading(v)
             with Forward(v.path) as world:
                 press_forward(tex)
@@ -1704,14 +1798,17 @@ def _():
                     window.focus_view(other)
                 land()
             want = tex if arm == "stayed" else other
-            check("OPK7 kept by will_repeat, the keyboard %s: %s" % (
-                      arm, "back on the .tex" if arm == "stayed"
-                      else "stays where he went"),
-                  len(kept) == 1 and window.focused is want,
+            kept = [step for step in v._after_reload
+                    if getattr(step, "tell_source", None) is not None]
+            check("OPK7 kept (a build writes the PDF), the keyboard %s: %s"
+                  % (arm, "back on the .tex" if arm == "stayed"
+                     else "stays where he went"),
+                  len(kept) == 1 and window.focused is want
+                  and not world.searched,
                   "kept=%d focused=%s" % (len(kept), getattr(
                       window.focused, "_id", None)))
         finally:
-            del v.disk_allows, v.will_repeat
+            v._after_reload = []
             done(window, view, v)
 
 

@@ -1909,12 +1909,42 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   is hidden in the .tex's group (joined on its tab-order side, `focus_keeping_selection(join_one=True)`). Not when
   the PDF is selected, in another group or in another window. `open_at`, `_open_pdf` and
   `focus_keeping_selection` are unchanged; their docstrings now name forward search as the second caller of the flag.
-- **The landing refocus, checked** (`ready()`'s `refocus`, both branches): back to the .tex only if the source's
-  window's active view is still the PDF's tab (X-CLONE-FWD), or -- the PDF answered from another window -- the source
+- **The landing refocus, checked** (`ready()`'s `refocus`, every route but a locked tab's): back to the .tex only if
+  the source's window's active view is still the PDF's tab (X-CLONE-FWD), or -- the PDF answered from another window -- the source
   or the tab; and only while Sublime's active window is the .tex's or the tab's own (fix round F2: `active_view()` is
   per window, and `focus_view` in a background window raises it, rig F5). If he moved to another tab or another
-  Sublime window during the load the keyboard stays there (it yanked it and could collapse his group: AS2). A refusal,
-  a locked tab and `keep_focus: false` keep the PDF focused, as before.
+  Sublime window during the load the keyboard stays there (it yanked it and could collapse his group: AS2). A locked
+  tab (asked for its password there, pin #7) and `keep_focus: false` keep the PDF focused, as before. A press PdfPane
+  refuses goes back to the .tex like every other press, its line on the .tex's bar -- **his decision 2026-12-12 (by
+  form):** forward search from a .tex while a build is writing the PDF: when PdfPane REFUSES the press ("<name>.pdf is
+  changing on disk -- try again in a moment"), the keyboard must **stay in the .tex**, like every other press; the
+  refusal line shows on the .tex's status bar instead of the PDF's. ("Stay in the .tex (Recommended)".) Until then a
+  refusal left the keyboard on the PDF (9df56ef); the dev rig saw it on 2 of 18 presses (vhH box 7, 571d9d1). The
+  routes: *A refused press stays in the .tex*, below.
+- **A refused press stays in the .tex** (2026-12-12, branch `fwd-refuse`). The routes that end a press unrun once
+  `open_at` has put the keyboard on the PDF's tab, and what each does now (`_search_on.ready`):
+  1. reads paused while the PDF changes on disk ("<name>.pdf is changing on disk -- try again in a moment", the rig's);
+  2. `gone` ("<name>.pdf is no longer on disk"); 3. `changed` with a password asked now (item P: `_changed_line`, no
+  dialog) -- `disk_allows` says the state's line on the PDF as before and, for a refused `rerun`, on its .tex too
+  (`_tell_dropped`, as for a kept press dropped later); the keyboard goes back. 4. `changed`, the dialog answered
+  Cancel: no line (as before), the keyboard goes back. 5. a found tab with no Viewer that is NOT locked (its load
+  failed, its file is missing, a save of a generation before): its own line (`V.own_status`) told on the .tex and kept
+  on the tab, the keyboard goes back. Unchanged: 6. a found LOCKED tab (`_locked_now`): its own line, the keyboard
+  stays, it is asked there (pin #7, D10); a generation retired while the dialog was up: nothing (pdfpane_modal's rule);
+  the kept routes (reloading, writing, the dialog's Reload) and an accepted press (`show()`, whose every answer, a
+  failure included, goes on both bars by `_forward_line`); and before the hand-off nothing moves the keyboard (the
+  command's checks, findpdf's answers, "the menu showed"), while a NEW tab whose load fails closes with the window's
+  "could not open <name> -- see the console" (`_open_failed`; the rig saw the keyboard in fw.tex 6/6, vhH n824 A1/A2).
+  The line stays on the PDF as well: it is the PDF's state, written by `disk_allows` for every explicit action on
+  every view of the buffer, and every forward answer is said on both bars. `Viewer.will_repeat` is gone: every press
+  not run now takes the same refocus (`elif not sublime.retired`). Rows: focus_sel_probe OPK6 rewritten (the real
+  `disk_allows`, five arms: the four refusals and the retired dialog), OPK3 made truly locked (its explicit ask
+  recorded), OPK7 on a real `writing` keep, OPK10 new (the kept, unlocked tab); disk_probe Y10 new (real files:
+  paused, gone, Cancel); test_wiring's pin #7 order. On master 571d9d1 OPK6's four refusal arms, OPK10 and Y10's three
+  are red, OPK3, OPK6's retired arm, OPK7 and Y9 green. Reverts, each red, the rest green
+  (`~/.claude-scratch/pdfpane/fwd-refuse/evidence/reverts.out`): the refused route's refocus dropped (OPK6 x4, Y10 x3);
+  `disk_allows`' telling dropped (OPK6 and Y10, the line arms); the unlocked tab back to master's
+  `return V.say_own_line(view)` (OPK10); the retired test dropped (OPK6's retired arm); the locked test dropped (OPK3).
 - **The palette caption** "PdfPane: Forward search (LaTeX) — show this line in the PDF"; README, install.txt and the
   settings comment quote it.
 - **The Example gesture** runs on release (`"command"`, not `"press_command"`), so the pane never splits under a held
@@ -1964,7 +1994,8 @@ of, nothing for the line, loading), the slot's evaluations and `named`, the "men
 the point's order, the gesture's `{button, x, y}`. focus_sel_probe OPJ1-OPJ7 (new tab right of the .tex; hidden in
 its group on either side; another group; selected; another window; the menu's route joins as the key's; the
 source not active) and OPK1-OPK6 (refocused from the PDF; he moved on during the load; a locked tab; another window
-with the .tex's window on the source or a third view; an already-joined loading PDF; a refusal). clone_inventory:
+with the .tex's window on the source or a third view; an already-joined loading PDF; a refusal -- since 2026-12-12
+back on the .tex, OPK6's five arms, with OPK10 for a kept tab, *A refused press stays in the .tex*). clone_inventory:
 `_menu_state`'s `pdf_pane_pdf` N, `_join_wanted`'s `active_view` N and its selection test T, `_search_on`'s
 `for_view`, `active_view` and refocus ids T; run's `pdf_pane_pdf` re-lined.
 
@@ -1980,13 +2011,14 @@ OPJ2; OPJ6 green); the active-view test (OPJ7); the group test (OPJ3); the selec
 removed (OPK2, OPK4's third-view arm); the check too strict, only with the source active (OPK1, OPK5);
 `"press_command"` restored (W7); the old palette caption (W6); a caption on the row (W2); no `event` in
 `description` (W3); the literal back in "Open the source of this line" (W4); the header without M15 (W5). Every
-one red, the tree clean after (`reverts.out`). OPJ5, OPK3 and OPK6 are guards of unchanged behaviour (the other
-window, a locked tab, a refusal).
+one red, the tree clean after (`reverts.out`). OPJ5, OPK3 and OPK6 were guards of unchanged behaviour (the other
+window, a locked tab, a refusal); OPK6 pins the refusal's new rule since 2026-12-12 (his decision, above).
 
 **Fix round** (the review, `~/.claude-scratch/pdfpane/openinpdf/review.md`, FIX FIRST: F1 class 1, F2-F6 class 3;
 cb7a9dd). New rows: OP4 row 6 with a `wsl_synctex_paths` entry refused and with synctex_path not startable, each
 checked against the key's real line (`answer_row`); OP4b's third arm (a skipped share ranked first, a local sibling
-below it: hidden, the share not stat'ed); focus_sel_probe OPK7 (kept by `will_repeat` at a loading PDF's landing:
+below it: hidden, the share not stat'ed); focus_sel_probe OPK7 (kept -- then read by `will_repeat`, gone since
+2026-12-12, now by a real `writing` keep -- at a loading PDF's landing:
 back on the .tex if the keyboard stayed, not if he moved) and OPK8 (another Sublime window in front at the landing: no
 refocus); W5 names the refusal's shape and refuses the old words. Reverts, each red (`reverts2.out`): row 6's
 hardwired words (OP4 row 6, all three arms); the active-window test dropped (OPK8); the skip falling through (OP4b's
@@ -7323,7 +7355,9 @@ the bar shows the key whenever that `.tex` is focused, in any window.
   carrying `show.tell_source`. It answers at the landing like any press. Dropped instead -- the build ended `changed` or
   `gone` (`_enter`) or the reload failed (`_reloaded`) -- it is never run: `_enter` keeps it in a separate list, and
   `_tell_dropped` gives each step's teller the line the PDF now holds (guarded per call, after the kept-step loop).
-  `_disk_line()` is `_say_disk`'s line, factored out for it.
+  `_disk_line()` is `_say_disk`'s line, factored out for it. A press `disk_allows` refuses with a line (reads paused,
+  `gone`, `changed` with a password asked now) has that line told on its .tex through the same `_tell_dropped`
+  (2026-12-12, *A refused press stays in the .tex*).
 - `_drop_text` calls `forward_drop(self)`: the standing lines this Viewer wrote go with the PDF's line (design 3, 2.4:
   they would name a page of the document before it); a pending press keeps its turn.
 - `shutdown()` calls `forward_erase_all()` right after `retired = True`, guarded: a retired generation's clears never
@@ -9000,8 +9034,9 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     (A3-1); no tab: `unlock` as before (QF3). **L** -- `V.say_own_line`: a found tab without a loaded Viewer says its
     own line (its `pdfpane_err`, else its `pdfpane` status) at `turn_to` (no more "opened X, but could not turn to
     page N", #9), at `_open_pdf`'s found branch (no "already open in another window" for such a tab, A3-3) and at the
-    forward search's `ready` for a tab with no Viewer -- which returns BEFORE it gives the focus back to the .tex
-    (pin #7). Row 234 (a)-(e).
+    forward search's `ready` for a LOCKED tab with no Viewer -- which returns BEFORE it gives the focus back to the
+    .tex (pin #7; a tab kept for another reason refuses the press and the keyboard goes back since his decision
+    2026-12-12, *A refused press stays in the .tex*). Row 234 (a)-(e).
   - **L-1, a find key on a tab with no loaded document** (batch1 item 2, 2026-11-17; class 1: "still loading" on a
     locked tab never became true): `V.say_not_ready(view)` -- a load in progress first (the tab's Viewer exists with no
     layout: its "loading x.pdf..."; review F1: after an unlock, a Reload of a kept tab or the missing file back,
@@ -9118,10 +9153,10 @@ third was closed with its marks, and the last showed the PDF's bytes as text.
     window has its own input panel, and `hide_panel`'s cancel comes a tick later (RF-5) -- no row turned red but
     233 RF-4c, whose prompt now shows in its own window's panel (where it is checked). Row 901 now reaches
     `_answered`'s early return directly. **Residues, class 3 (declared):** F3 -- the forward search skips its
-    `keep_focus` restore for a found tab with no Viewer in ANOTHER window too (whether `focus_view` there moves the
-    keyboard is unmeasured); F4 -- `turn_to` on a loading tab says "loading X..." and drops the page (L's wording;
-    master dropped it too); F5 -- the find commands' `note_active` clears findui's widget field without an
-    activation (harmless: the gate refuses while find is up, and the withdraw runs only on an activation's tick).
+    `keep_focus` restore for a found LOCKED tab with no Viewer in ANOTHER window too (whether `focus_view` there moves
+    the keyboard is unmeasured; an unlocked one takes the checked refocus since 2026-12-12); F4 -- `turn_to` on a
+    loading tab says "loading X..." and drops the page (L's wording; master dropped it too); F5 -- the find commands'
+    `note_active` clears findui's widget field without an activation (harmless: the gate refuses while find is up, and the withdraw runs only on an activation's tick).
 - **The survivor waits for a read (2026-11-01, C0a; native opening's design v3.4 §2.10):** a view being read reads loading,
   dirty, read-only, size 0 (rig NO-HEX, 3/3), so `ours_by_content` passed it and an activation in that gap keyed it: a slow
   open with auto-open off, or the front tab at a restart, became a PdfPane tab with a false console line. `adopt_survivor` now

@@ -4420,8 +4420,10 @@ class TestTheRetiredGeneration(unittest.TestCase):
         """pwfocus C5: R7 -- open_at takes the absolute path and looks for a
         tab first; a found one answers (no unlock), a locked one is his
         explicit act's (T3). L at its three sites. Pin #7: the forward
-        search's ready returns at a found tab with no Viewer BEFORE it gives
-        the focus back to the .tex."""
+        search's ready returns at a found LOCKED tab with no Viewer BEFORE
+        it gives the focus back to the .tex (it is asked there); a tab kept
+        for another reason refuses the press, and the keyboard goes back
+        (his decision 2026-12-12)."""
         open_at = _code(self.PDFPANE["open_at"])
         self.assertLess(open_at.index("os.path.abspath(path)"),
                         open_at.index("V.find_view(window, path)"))
@@ -4432,8 +4434,10 @@ class TestTheRetiredGeneration(unittest.TestCase):
         self.assertIn("say_own_line(existing)",
                       _code(self.VIEWER["_open_pdf"]))
         ready = _code(self.PDFPANE["PdfPaneForwardSearchCommand._search_on"])
+        self.assertLess(ready.index("if _locked_now(view):"),
+                        ready.index("return V.say_own_line(view)"))
         self.assertLess(ready.index("return V.say_own_line(view)"),
-                        ready.index("window.focus_view(source)"))
+                        ready.index("refocus()\n"))
 
     def test_only_the_note_panel_keeps_its_text(self):
         """G-3'': the note panel's text is printed after the stop; a
