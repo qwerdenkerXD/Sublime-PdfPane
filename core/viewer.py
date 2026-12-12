@@ -16709,8 +16709,8 @@ class Viewer:
     # else.
     POPPLER_LOST = R.POPPLER_LOST
     #: What this tab says of the tool R-AUTO opened it with (R-BOX, R-TEXT;
-    #: Windows only), the state when it opened: taken once, at its first
-    #: landing (take_notice).
+    #: a1 and a2 on Windows, b and b' on every OS), the state when it
+    #: opened: taken once, at its first landing (take_notice).
     tool_notice = None
     _notice_taken = False
 
