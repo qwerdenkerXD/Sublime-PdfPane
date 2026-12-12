@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**128 boxes are open. The 55 marked [dev rig] are the dev rig's, not yours.** The
+**112 boxes are open. The 38 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 73 boxes** — 31 for your eye (or feel),
-11 for your hands or your own setup, 8 decisions, 4 on another platform
+*Answered* like any tick. **Yours: 74 boxes** — 31 for your eye (or feel),
+12 for your hands or your own setup, 8 decisions, 4 on another platform
 (marked *(macOS)* or *(Linux)*) and 19 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -458,15 +458,10 @@ of it is your eye, the box below.
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
 beside a `.tex`, *Open as Text* and back, an encrypted PDF by a click with
 Escape, and Split View with marks. The dev rig ran this section's routes on 571d9d1
-(2026-12-12, `~/.claude-scratch/pdfpane/vhH/answers.md`): six of its boxes are in
-*Answered*; the forward search's is open again for the rig's re-run of the refused
-press, and your eye on the clips is the box after it.
+(2026-12-12, `~/.claude-scratch/pdfpane/vhH/answers.md`) and the forward search's
+refused press again on 369e033 (2026-12-12, `~/.claude-scratch/pdfpane/box7/answers.md`):
+all seven of its boxes are in *Answered*; your eye on the clips is the box below.
 
-- [ ] [dev rig] **Forward search while a build writes the PDF.** **Working:** no
-      second tab left behind, and the keyboard stays in the `.tex`, also on a press
-      PdfPane refuses ("… is changing on disk -- try again in a moment"), the refusal
-      line on the `.tex`'s bar (his decision 2026-12-12; on 571d9d1 the rig saw the
-      keyboard left on the PDF on 2 of 18 presses, exactly the refused ones).
 - [ ] **Your eye, on the clips of this section's routes.** The rig's textscan found no
       text frame before pages on 79 PDF routes in 21 runs (its control: not-a-pdf.pdf's
       text caught on all 12 of its routes). The main clips, under `PdfPane-DevRig/runs/`
@@ -482,7 +477,13 @@ press, and your eye on the clips is the box after it.
       `20261212-135902-n826/clip-135943.550-135944.500.mp4` (R1, a click),
       `20261212-135902-n826/clip-140012.750-140013.700.mp4` (R5, the 5.3 MB rot.pdf) and
       `20261212-135902-n826/clip-140043.600-140044.700.mp4` (R7, `window.open_file`).
-      **Report:** any frame of text before pages, on any route.
+      **Report:** any frame of text before pages, on any route. And the refused forward
+      search: `20261212-203256-n824/clip-203636.300-203639.200.mp4` (369e033, 18 pictures;
+      picture 17 as a still: `~/.claude-scratch/pdfpane/box7/shots/f17.png`) -- the
+      palette's Enter while a build writes fw.pdf; the right half keeps fw.pdf on page 71,
+      fw.tex stays in front with its caret on line 1502, and the window's bar reads
+      "PdfPane: fw.pdf is changing on disk -- try again in a moment". **Tell me** whether
+      that reads as a press refused with the keyboard still in your .tex.
 - [ ] **Explorer's Open With with Sublime closed** (the rig cannot: Explorer and
       your own file association) (new, 2026-12-09, the cold start, PLAN "Cold start"). Close
       Sublime. In Explorer, right click a PDF, *Open with* ▸ Sublime Text (or double-click one if PDFs open in
@@ -832,17 +833,18 @@ route, *Enter the path of mutool…*, which RP1 drove as its input panel's `done
 
 ## 25. Undo's keys and Discard's line — new, 2026-12-07, its lines the better undo's (2026-12-08)
 
-PLAN, *Undo, the quick three*, and *The better undo*. No harness models Sublime's key dispatch; the dev rig presses
-real keys in its Sublime with the shipped keymaps, so both boxes are its.
+PLAN, *Undo, the quick three*, and *The better undo*. No harness models Sublime's key dispatch; the dev rig pressed
+real keys in its Sublime with the shipped keymaps and answered both of its boxes on 571d9d1 (2026-12-12,
+`~/.claude-scratch/pdfpane/vhI/answers.md`; *Answered*). One question is left for your own machine.
 
-- [ ] [dev rig] **The redo keys**: in a PDF tab, highlight a word, ctrl+z, then ctrl+shift+z. **Looks
-      like:** the highlight comes back, the bar says "PdfPane: put back the highlight -- not saved yet -- ctrl+z to
-      undo"; ctrl+shift+z again says "PdfPane: nothing to redo". Then the same with ctrl+u / ctrl+shift+u. In a
-      plain text file the keys are Sublime's own as before.
-- [ ] [dev rig] **Discard's dialog**: two highlights, right-click > *Discard 2 unsaved changes*. **Looks like:** the box says
-      "Discard 2 unsaved change(s)? ... ctrl+z brings back what still fits it."; after Discard the bar says
-      "discarded 2 unsaved change(s) -- ctrl+z brings back what still fits X", the tab is clean, one ctrl+z brings
-      both back, ctrl+y discards them again.
+- [ ] **After a real Discard, where is the keyboard** (the rig cannot: on its Windows today no window is in front
+      after a Sublime OK/Cancel box with its own button text -- a TaskDialog, as Discard's is -- closes, so it went on
+      by putting Sublime in front through the API; PLAN, *The better undo*, measured 2026-12-12). Two highlights,
+      right-click > *Discard 2 unsaved changes*, Enter on *Discard*, then ctrl+z at once without clicking anything.
+      **Working:** ctrl+z brings both highlights back ("PdfPane: brought back 2 unsaved change(s) -- ctrl+y to
+      discard them again") -- the keyboard landed back in the tab. The rig's recording of the same steps:
+      `PdfPane-DevRig/runs/20261212-154421-disc2/clip-154517.500-154531.000.mp4`.
+      **Report:** whether the first key after the box reached the tab, or you had to click it first.
 
 ## 26. Show this line in main.pdf — new, 2026-12-07
 
@@ -920,37 +922,35 @@ folder with `.git`, `main.tex` (`\documentclass{report}`, `\include{chapters/ch1
 
 ## 28. The better undo: the bubble and the reveal — new, 2026-12-08
 
-PLAN, *The better undo* (design `~/.claude-scratch/pdfpane/undo/design.md` rev 4). The rows carry the file half;
-these are the dev rig's, recorded, with your eye on their clips. The rig's ASSUMED answers, RQ1, RQ2, RQ4 and RQ8,
-are answered on the dev rig (2026-12-11, *Answered*; PLAN's *Measured on the dev rig*), and the last two boxes here
-came from those runs.
+PLAN, *The better undo* (design `~/.claude-scratch/pdfpane/undo/design.md` rev 4). The rows carry the file half.
+The rig's ASSUMED answers, RQ1, RQ2, RQ4 and RQ8, are answered on the dev rig (2026-12-11, *Answered*; PLAN's
+*Measured on the dev rig*), and the last two boxes here came from those runs. The dev rig answered the bubble, D6,
+the dot and RQ7 on 571d9d1 (2026-12-12, `~/.claude-scratch/pdfpane/vhI/answers.md`; *Answered*); the eye boxes name
+their clips, under `PdfPane-DevRig/runs/` (4215 #1, every picture as taken).
 
-- [ ] [dev rig] **RQ6', the bubble** (recorded): a saved note, edit its text, ctrl+s, ctrl+z. **Looks like:** the page comes into sight,
-      the note flashes, and beside it (right, else left) a box with the scheme's background and a faint border holds
-      the note's earlier text in at most four lines. It stays while you do nothing (wait 20 s: still there) and goes
-      at your next action: a key, a click in the tab, a scroll (the wheel), the next ctrl+z; the keyboard stays in
-      the tab (a second ctrl+z moves at once). Then the same in a light scheme, with the page appearance inverted,
-      in a Split View clone (both views show it), and on a page narrower than 70 px (no box, the bar line only).
-      Once more with the note out of sight first: scroll it off the screen, ctrl+z. **Looks like:** the view goes to
-      its page and the box is there when it arrives, and stays while you do nothing (that move was PdfPane's, not
-      yours; savenet_probe 1654's "its reveal" arm is the headless half).
-- [ ] **Your eye, the bubble** (once the box above ran): its `record.mkv` at each ctrl+z -- the box with the
-      scheme's background and a faint border, beside the note, on the dark and the light scheme, inverted, and in
-      both views of the clone. **Tell me** whether it reads as the note's earlier text.
-- [ ] [dev rig] **D6, every step** (recorded): a highlight far down the document, scroll to the top, ctrl+z.
-      **Working:** the view goes to it as a forward search does and it flashes; a refused ctrl+z (its note changed
-      by another program) flashes the refusing note.
-- [ ] **Your eye, D6's flashes** (once the box above ran): its `record.mkv` from each ctrl+z to the flash. **Tell
-      me** whether the landing and the flash read as one step.
-- [ ] [dev rig] **The dot with nothing to write**: highlight a word, Remove it. **Working:** the tab keeps its dot;
-      ctrl+s says "X already holds all of this -- nothing to write" and the dot goes; the close box asks "Save
-      changes?". The recipe is unmeasured: read first whether a highlight and *Remove* leave the dot at all (a
-      highlight and *Discard* leave the tab clean, the dev rig 2026-12-11, *Answered*: the dot-only case).
-- [ ] [dev rig] **RQ7, the marks across a recompile** (recorded): pending marks and a history, then a recompile.
-      **Working:** the marks that still fit stay drawn (their phantoms); ctrl+z on a mark the recompile took says why
-      and moves nothing.
-- [ ] **Your eye, RQ7** (once the box above ran): its `record.mkv` across the recompile. **Tell me** whether the
-      marks that stay read as yours, unchanged.
+- [ ] **Your eye, the bubble**: `20261212-153238-bub/` (Mariana) -- `clip-153350.100-153353.000.mp4` (ctrl+z: the
+      long note's earlier text, four lines, the last ending "…", in a box LEFT of the note -- the notes sit at the
+      right margin, so the right side was never shown -- and the note's flash); `clip-153408.000-153416.000.mp4` (still
+      there after 20 s; ctrl+z: the short note's one-line box; two ctrl+y); `clip-153426.300-153433.000.mp4` (it stays
+      through a click on the paper and one on the strip left of it: such a click runs nothing, *Left click
+      everywhere: 2.0*); `clip-153437.200-153441.500.mp4` (zoom 0.6: a click right of the paper ends it);
+      `clip-153446.500-153451.000.mp4` (the wheel ends it); `clip-153451.100-153458.000.mp4` (at the top, ctrl+y: the
+      view goes to p. 16 and the box is there when it arrives); `clip-153517.100-153521.000.mp4` (the page inverted);
+      `clip-153532.000-153536.000.mp4` (Split View: the box in both views). `20261212-152714-bubv/` --
+      `clip-152824.900-152834.000.mp4` (Breakers, a light scheme: the long, then the short note's box) and
+      `clip-152902.100-152909.500.mp4` (a page 17 px high: no box, the bar line only). **Tell me** whether the box,
+      with the scheme's background and a faint border, reads as the note's earlier text on the dark and the light
+      scheme, inverted, and in both views of the clone.
+- [ ] **Your eye, D6's flashes**: `20261212-154550-d6/clip-154645.300-154656.000.mp4` (at the top, ctrl+z: p. 55
+      arrives with its flash already on; again with ctrl+y) and `clip-154716.500-154727.000.mp4` (a refused ctrl+z:
+      p. 16 arrives and the refusing note flashes). The rig's first new picture after the key already showed the page
+      with the flash (86 ms after the key). **Tell me** whether the landing and the flash read as one step.
+- [ ] **Your eye, RQ7**: `20261212-154746-rq7/clip-154910.800-154942.000.mp4` (on 571d9d1) -- the recompile copied
+      over k.pdf, *PdfPane: Reload*, p. 2's pending highlight still drawn, p. 64's gone with its page; then ctrl+z
+      four times: p. 64's taken back on the bar only, p. 2's with its flash, and the removal the recompile took refused,
+      the view going to p. 16 with a flash (a refused step reveals and flashes, as every step does: D6, B8). Its bar
+      line there is 571d9d1's, since corrected (*Answered*). **Tell me** whether the marks that stay read as yours,
+      unchanged.
 - [ ] **The save line after an undo past the save point, by your eye** (RQ4's run): a highlight, ctrl+s, ctrl+z
       (*took back the highlight -- removed from r.pdf on the next save -- ctrl+y to redo*), a new highlight, ctrl+s.
       **Looks like:** the bar says *PdfPane: wrote 1 mark, removed 1 into r.pdf*, the tab clean; a save that only
@@ -997,38 +997,19 @@ copied), never one of yours.
 
 ## 30. Precise jumps — new, 2026-12-09
 
-PLAN, *Precise jumps*. The headless half is tests/test_jumps.py and tools/harness/jumps_probe.py. Use
-`tests/fixtures/outline.pdf` (copied) and the files `tests/fixtures/dest_cases.py` writes, never one of yours. The
-boxes are the dev rig's, but one eye box, yours. Three fixtures the rig needs are not in `tests/fixtures/` yet: a
-hyperref document with a table of contents, a `\ref` to a figure and to an equation, and a book with parts.
+PLAN, *Precise jumps*. The headless half is tests/test_jumps.py and tools/harness/jumps_probe.py. The dev rig
+answered all ten of its boxes on 571d9d1 (2026-12-12, `~/.claude-scratch/pdfpane/vhJ/answers.md`; *Answered*) with
+`tests/fixtures/outline.pdf`, the files `tests/fixtures/dest_cases.py` writes, and two documents of its own that are
+NOT in the repo: `~/.claude-scratch/pdfpane/vhJ/fx/src/hr.tex` (a hyperref document with a table of contents, a
+`\ref` to a figure and to an equation) and `fx/src/book.tex` (a book with parts), built by `fx/build.sh`
+(pdflatex ×3). One eye box is left, yours.
 
-- [ ] [dev rig] **The landings, as chosen** (your "Outline 8 pt, links a third down"): outline.pdf, ctrl+r, arrow to
-      *Alpha One*, Enter; then a hyperref document's TOC link and a `\ref` to a figure and to an equation.
-      **Working:** an outline entry's line 8 pt under the view's top; a link's target a third down; the line above
-      not cut (the target's y against the viewport's, per landing; a shot each).
-- [ ] **The landings, by your eye** (once the box above ran): its shots of each landing. **Tell me** whether each
-      feels as chosen.
-- [ ] [dev rig] **ctrl+r opens still**: mid-section, ctrl+r. **Looks like:** the view does not move; the highlighted row is
-      the section the bar names; Escape writes nothing; arrowing previews, Enter stays, Escape after a preview
-      puts you back.
-- [ ] [dev rig] **Back and Forward**: a TOC link, then Back, then Forward. **Looks like:** Back returns exactly to the TOC,
-      Forward to the landing.
-- [ ] [dev rig] **The bar while reading**: scroll slowly down outline.pdf page 3. **Looks like:** the § switches as each
-      heading passes the line a third down; right after an outline jump it names the entry picked until you scroll; at
-      the document's top it names the first entry on that entry's own page and nothing on a title page before it
-      (your F2 answer).
-- [ ] [dev rig] **The last entry**: ctrl+r to the last entry of a real document. **Looks like:** the view ends at the
-      document's end; the bar names the entry picked; a little scroll and it names what is at the reading line.
-- [ ] [dev rig] **Sideways**: zoom ~250 %, the page's right half, a jump. **Looks like:** the view scrolls sideways only when
-      the target is out of sight.
-- [ ] [dev rig] **Split View**: a link pressed in the clone. **Looks like:** only the clone moves; each view's bar its own §.
-- [ ] [dev rig] **Page titles**: a book (a part page, a chapter page, a page with three sections). **Looks like:** the part
-      page says its part, the chapter page its chapter with *(+N)*, a page with no heading the section continuing;
-      no title changes after the page appears.
-- [ ] [dev rig] **The fixtures' crosses**: dests.pdf's outline rows. **Looks like:** each lands its blue cross on the cropped,
-      rotated and offset pages; FitR and Fit rows at the page top.
-- [ ] [dev rig] **Another file**: dests.pdf's GoToR link. **Looks like:** the hover shows `file:other.pdf#…`; a press says
-      *that link goes to another file -- other.pdf* and the view stays.
+- [ ] **The landings, by your eye**: the rig's shot of each landing, under `~/.claude-scratch/pdfpane/vhJ/runs/`
+      `20261212-161941-land-4215/` (the same in `-165216-land-4215` and `-170737-land-4213`):
+      `34-A-outline-alpha-one.png` (outline.pdf's *Alpha One*: its line 8 pt under the view's top),
+      `55-B-toc-results.png` (hr.pdf's TOC link), `68-C-ref-figure.png` (a `\ref` to a figure) and
+      `81-D-ref-equation.png` (a `\ref` to an equation) -- each link's target a third down, the line above it whole.
+      **Tell me** whether each feels as chosen.
 
 ## 31. Pages at 125 and 150 % — new, 2026-12-10
 
@@ -1292,6 +1273,12 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] RQ1 and RQ8 (ASSUMED in the undo design): does Edit > Undo's caption stay "Undo Pdf Pane Replace", and what does Edit > Redo read after a restart (ec0ae2e, 2026-12-11, 4215 x3 + 4213 each, rq14 and rq28)? | **RQ1 in a session only**: in every state measured in a session (opened, marked, saved, undone past the save point, a new edit, saved again; ctrl+z, ctrl+y, ctrl+z) *Edit* reads "Undo Pdf Pane Replace | Repeat Pdf Pane Replace" (a text view in the same run: "Undo / Repeat Insert Characters"); after a hot-exit restart the same (save-net-314's); after a `hot_exit`-off restart the same until ctrl+y, and after it "Undo Pdf Pane Redo Mark | Repeat Pdf Pane Redo Mark" -- your eye, §28. **RQ8 confirmed, and wider**: *Edit ▸ Redo* reads "Repeat Pdf Pane Replace" after both kinds of restart AND in a session, in every state, while ctrl+y redoes. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq14 20261211-062328, -064100, -070259; rq28 -062024/-062151, -064356/-064523, -070555/-070722; 4213 rq14 -073043, rq28 -073312/-073411; pilot rq14 -061731). |
 | [dev rig] RQ2 (ASSUMED in the undo design): with `hot_exit` off and open files remembered, does a clean PdfPane tab come back read from the file (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes**: both settings read back in memory at the run's start and its last step; the session stores r.pdf's buffer with no contents (an undo stack of 1), its sheet keeping `pdf_pane_history`, `pdf_pane_dot` and `pdf_pane_identity`; at the restart the view holds the PDF's bytes read as text at `plugin_loaded` (103,370 characters, clean), then PdfPane shows it (70 pages, nothing pending, clean). The history crossed the restart: ctrl+y redoes the saved removal ("put back the highlight -- put back into r.pdf on the next save -- ctrl+z to undo", 1 pending, dirty). Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq28, as above). |
 | [dev rig] RQ4 (ASSUMED in the undo design): a new edit after undoing past the save point -- dirty until saved (ec0ae2e, 2026-12-11, 4215 x3 + 4213)? | **Yes**: after ctrl+z past the save point ("took back the highlight -- removed from r.pdf on the next save -- ctrl+y to redo") and a new highlight the tab is dirty at +0 and +2 s, and still after ctrl+y ("nothing to redo"); ctrl+s says "wrote 1 mark, removed 1 into r.pdf" and the tab is clean, 4 highlights in the file; a text view in the same run the same. The line's wording is your eye, §28. Record: `~/.claude-scratch/pdfpane/vfy1/answers.md` (rq14, as above). |
+| [dev rig] The redo keys (§25): a highlight, ctrl+z, then ctrl+shift+z twice; the same with ctrl+u / ctrl+shift+u; and in a plain text file (571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: ctrl+z *took back the highlight -- it was never saved -- ctrl+y to redo* (clean); ctrl+shift+z *put back the highlight -- not saved yet -- ctrl+z to undo* (dirty, the mark flashes); again *PdfPane: nothing to redo*; ctrl+u / ctrl+shift+u the same three lines. In t.txt the four keys are Sublime's `undo`, `redo`, `soft_undo`, `soft_redo`. Record: `~/.claude-scratch/pdfpane/vhI/answers.md`. |
+| [dev rig] Discard's dialog (§25): two highlights, *Discard 2 unsaved changes*, Discard, then ctrl+z and ctrl+y (571d9d1, 2026-12-12, 4215 ×2 + 4213, recorded)? | **Yes, 3/3**: the box "Discard 2 unsaved change(s)? The document is not touched. ctrl+z brings back what still fits it." [Discard \| Abbrechen]; after Discard *discarded 2 unsaved change(s) -- ctrl+z brings back what still fits d.pdf*, clean, both places flash; ONE ctrl+z *brought back 2 unsaved change(s) -- ctrl+y to discard them again* (2 pending, dirty); ctrl+y discards them again; d.pdf never written. On the rig's Windows no window was in front after the box closed (the same after a box of that kind PdfPane did not raise): the run went on by `Window.bring_to_front()` (the rig's call, PLAN *The better undo*); the keyboard after a real Discard is yours, §25. Record: `~/.claude-scratch/pdfpane/vhI/answers.md`. |
+| [dev rig] RQ6', the bubble (§28): a saved note edited, ctrl+s, ctrl+z; what ends it; light, inverted, a clone, a page too small for it, the note out of sight first (571d9d1, 2026-12-12, 4215 ×2 + 4213, recorded)? | **Yes, but not every click ends it.** The page in sight, the note flashes, its earlier text beside it (left: the notes sit at the right margin, so "right" was never shown), four lines, cut with "…" (732 chars), the keyboard in the tab; still there at +20 s; ended by the next ctrl+z (which moves at once), a key that runs a command (`down`), the wheel, a click right of the paper (zoom 0.6). **Not ended** by a click on the paper or on the strip beside it (no command runs there: *Left click everywhere: 2.0*, his 2026-12-07) nor by a key that runs nothing (`escape` with no search). Light (Breakers), inverted, both views of a clone: drawn. "A page narrower than 70 px" cannot happen (every page is at least 120 px wide); a page lower than a one-line box (a 17 px slip): no box, the bar line only. Out of sight first: the view goes to p. 16 and the box is there on arrival, still at +14 s. Your eye, §28. Record: `~/.claude-scratch/pdfpane/vhI/answers.md`. |
+| [dev rig] D6, every step (§28): a pending highlight on p. 55, the view at the top, ctrl+z and ctrl+y; a refused ctrl+z, its note changed by another program (571d9d1, 2026-12-12, 4215 ×2 + 4213, recorded)? | **Yes, 3/3**: each step reveals p. 55 and flashes it; the first new picture, 86 ms after the key, already shows the page with the flash (gone 1.4 s later). The refused ctrl+z (*that note changed since (it was changed by another program) -- not undone; older changes stay as they are*) reveals p. 16 and flashes the refusing note; a second ctrl+z the same (D9). Your eye, §28. Record: `~/.claude-scratch/pdfpane/vhI/answers.md`. |
+| [dev rig] The dot with nothing to write (§28): a highlight, *Remove this highlight*; does the dot stay, does ctrl+s say *already holds all of this*, does the close box ask (571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3, the recipe holds**: Remove says *took the highlight back -- it was never saved*, nothing pending but the history moved past its save point, so the tab keeps its dot; ctrl+s *o.pdf already holds all of this -- nothing to write*, clean, o.pdf untouched (sha1 and mtime); again, then ctrl+w: Sublime's *Save Changes?* [Ja \| Nein \| Abbrechen]. Record: `~/.claude-scratch/pdfpane/vhI/answers.md`. |
+| [dev rig] RQ7, the marks across a recompile (§28): a saved history and pending marks, then a recompile copied over the file and *PdfPane: Reload* (571d9d1, 2026-12-12, 4215 ×2 + 4213, recorded)? | **Yes on the box's wording**: p. 2's pending highlight stays drawn, p. 64's goes with its page; ctrl+z takes p. 64's back (bar only: its page is gone), then p. 2's (flash); the removal the recompile took is refused and the history does not move (at 2 = saved_at 2), again on a 4th ctrl+z. "Moves nothing" is the history's: the refusal reveals p. 16 and flashes, as every refused step (D6, B8). **Its line lied** on 571d9d1, "(its page is not where it was)" while p. 16 was there: fixed since, it says the note is gone from the file (62f8bd0..19c984f; PLAN, *The better undo*, the RQ7 paragraph). Your eye, §28. Record: `~/.claude-scratch/pdfpane/vhI/answers.md`. |
 | [dev rig] The hold, measured (§29, the design's §4 rig plan): a repaired 384 MiB file and a 10,010-page pdfunite, one mark each, Save As once from a C: tab and once from a `\\wsl.localhost` tab; console stamps at pre start, pre end, post start and post end (b865a04 = master f14d141's code, 2026-12-11, 4215, 3 runs each)? | **One hold each, over his 2 s line at 384 MiB, under it at 10,010 pages**: pre, Sublime's write and post are ONE UI hold (the post starts 9-33 ms after the pre ends). The box's "a native tab" ran as a C: tab, whose own Windows mutool.exe 1.28.5 wrote: 384 MiB pre 1.67-2.04 s, post 0.65-1.03 s, longest hold 2.66-2.80 s (3/3 over); 10,010 pages pre 1.19-1.34 s, post 0.05-0.06 s, hold 1.28-1.45 s. On the WSL tab (its tool WSL mutool 1.23.10) the Windows mutool.exe 1.28.5 wrote the copy in TEMP (the tool map's Save As switch, R-SAVEAS-SWITCH): 384 MiB pre 2.47-2.72 s, post 2.41-2.59 s (the whole copy onto the 9p target), hold 4.91-5.29 s (3/3 over); 10,010 pages pre 1.34-1.57 s, post 0.22-0.24 s, hold 1.61-1.85 s. Every y.pdf unrepaired with the 1 highlight, every x.pdf unchanged, no TEMP leftovers (15/15 with *L1s paints?*). PLAN's X-BIG-SAVE-HOLD (declared) carries the numbers; L1's two endings are your eye (§29). Record: `~/.claude-scratch/pdfpane/vfy3/answers.md` (the rig's runs `20261211-074628-hold-c-384` to `-083528-hold-w-10k`). |
 | [dev rig] L1s paints? (§29) A WSL tab with no Windows mutool and WSL's /tmp unavailable (the slow write, planted), a Save As of a repaired 200 MiB file with a mark: is *writing y.pdf whole across WSL's file share -- this can take a while* on the bar during the hold (b865a04 = master f14d141's code, 2026-12-11, 4215, 3 runs)? | **It does not paint, 3/3**: L1s goes to the console and the status message 0.53-0.59 s into the pre, but the screen gets no new picture until L1 after the hold -- the bar keeps the page line throughout, the clip has no frame in between; only the console has it. The hold is 16.29-18.65 s (pre 15.06-17.23 s, the WSL mutool's write across 9p 14.3-16.4 s of it; post 1.19-1.38 s), not the box's "~40 s". Shipped as is; PLAN records it as a fact. Record: `~/.claude-scratch/pdfpane/vfy3/answers.md` (the rig's runs `20261211-075038-l1s`, `-083931-l1s`, `-084348-l1s`, their clips; shots `vfy3/shots/l1s-1` to `l1s-3`). |
 | [dev rig] Fresh-open landings (BUILD), what is left (§14): R-f2 `buffer_is_ours` at REVEAL in the RL-1 arms; R-f3 a far clone across a rebuild and a save stays on its page; R7b ctrl+- in a ≤ 600 px group; R9 a refit within 10 s after a minimized open's restore; RG1/RG2 the 10,000-page and 150/300 MB opens, with and without a build beside: they land and the store is never the clamped page (0cc60fc, 2026-12-11, 3 × 4215 + 1 × 4213)? | **Yes, each -- and on 0cc60fc no fresh open waits any more** (the rig's reading: the take-over, 843a078, removed the bytes read the waits came from). **R-f2**: the buffer ours at every REVEAL (size n - 1), p. 10 landed, store 10, 16/16 (4 arms × 4 runs); the presses posted during the build ran their forward search after its reload, and no rebuild showed a bytes window. **R-f3**: fig's tab p. 56 and its far clone p. 10 after a pdflatex rebuild (one restore per view, rows laid, extent unchanged) and after a mark and a real ctrl+s, 4/4. The box's "read-back" does not exist: ctrl+s writes the mark through the save net's temp file (`pdfpane-save-*.txt`) and the buffer is never re-read (on_modified only). **R7b**: figbig in a 499 px view is whole at on_ready (+0.21-0.30 s) and lands p. 40 before the first key; the real ctrl+- (+1.7 s, and +3.2 s) zooms a laid view, p. 40 at 80 % then 64 %, store only 40, 4/4. Its premise, a key IN the wait (A8/E), cannot be reached: no wait on any route tried. **R9**: no refit in 16 s after the restore, both arms (the rig's window as Sublime opens it, and 1100 × 820), 4/4; none is due: Sublime lays a minimized window's tab out at the window's restored size (816 × 659 -> the PDF's viewport 702 × 544; 1100 × 820 -> 957 × 705), so the restore changes no width; p. 56 at on_ready, store 56. **RG1/RG2**: big10k (10,368 pp.) p. 5000 whole at on_ready +1.07-1.16 s, scan150 p. 150 +0.26-0.27 s, scan300 p. 300 +0.28-0.32 s, the same with fwd-clamp's main.tex building beside (3 builds): each lands, the store only None then the target, every poll line ours and settled from the first, 0 unlaid ticks. `LAST_EXIT_S`'s basis (37.9-39.9 s waits) no longer occurs: PLAN, *Fresh-open landings*. Record: `~/.claude-scratch/pdfpane/vfy45/answers.md` (the rig's runs `20261211-*-f2-*`, `-f3-`, `-r7b-`, `-rg1-`, `-rg2-`; R9's valid runs `-114839-`, `-115202-`, `-115543-`, `-120600-`, the earlier r9 runs void: the PDF opened in the main window). |
@@ -1338,6 +1325,17 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] Two groups (§11; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: the side-bar menu has *Open as Text*, and it opens in the PDF's group [1,0], n.tex untouched at [0,0]. Record: vhH's answers.md. |
 | [dev rig] Auto-open off (§11; `auto_open_pdfs` false; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Sublime's preview, no pages, no box, 3/3.** ctrl+s is not refused, and Sublime rewrites the PDF (5,367,012 → 5,366,879 B): declared X-SUBLIME-TEXTSAVE, his decision 2026-11-03 (no guard against Sublime's own save). Record: vhH's answers.md. |
 | [dev rig] An encrypted PDF open as bytes (§11; 571d9d1, 2026-12-12, 4215 ×2 + 4213; side bar and palette)? | **Yes, 3/3**: *Open in PdfPane* asks first, the byte view unchanged under the prompt; Escape leaves the view as it was (same text, not dirty). Record: vhH's answers.md. |
+| [dev rig] Forward search while a build writes the PDF (§11): no second tab, and the keyboard in the `.tex` also on a refused press, its line on the `.tex`'s bar (369e033, 2026-12-12, 4215 ×2 + 4213, 33 presses a run, through a pdflatex loop)? | **Yes, 3/3, 39 refused presses**: after every one the keyboard ends in fw.tex (the PDF's tab active for a few ms on the way, as on every accepted press), and both bars say *PdfPane: fw.pdf is changing on disk -- try again in a moment* (856-6013 ms); one fw.pdf view throughout. A kept press whose reload failed told the .tex *… PdfPane: Reload in fw.pdf's tab tries again*. The `changed` dialog came once (a pilot) and the keyboard after its Cancel was not measured. On 571d9d1 the keyboard stayed on the PDF on 2 of 18 presses. Your eye, §11. Record: `~/.claude-scratch/pdfpane/box7/answers.md`. |
+| [dev rig] The landings, as chosen (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: outline.pdf's *Alpha One* 8.05 pt under the view's top; hr.pdf's TOC link, a `\ref` to a figure and one to an equation each a third down (0.3332-0.3333 of the view), the target line and the line above it not cut. Shots for your eye, §30. Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] ctrl+r opens still (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: the view does not move at the open, the highlighted row is the bar's § (*Beta One*), Escape moves and writes nothing; arrowing previews, Enter stays (one Back entry), Escape after a preview puts the view back. After that Escape the bar names what is at the reading line, not the previewed entry (the code's rule). Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] Back and Forward (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: Back returns to the TOC's exact viewport (2636 and 2996 px), Forward to the landing (12610, 20318). After Forward the bar names the reading line, not the entry (the code's rule). Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] The bar while reading (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: scrolled in 54 px steps through outline.pdf, the § equals the heading at the line a third down at all 25 steps; after an outline jump it names the entry picked (*Gamma One*) until the first scroll; at the top outline.pdf names *Alpha*, and hr.pdf's title page nothing. Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] The last entry (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: ctrl+r to hr.pdf's *Coda at the bottom of the document*: the view ends at the document's end (Down moves nothing), the bar names *Coda*; one step up and it names the reading line's *Third closing note on the last page*. Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] Sideways (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: at 250 % on the page's right half (x 2270), a jump to a target out of sight scrolls sideways (x 796, the target in sight); the next jump, its target in sight, leaves x at 796. Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] Split View (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: a link pressed in the clone moves the clone only (941 → 5622 px, a third down), the tab stays at 3338; each bar names its own § (*Scope …* and *Results …*). Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] Page titles (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213, recorded)? | **Yes, 3/3**: book.pdf's part page *I First Part*, chapter page *Opening Chapter (+2)*, a page with no heading the section continuing (*Beta Section*), *Closing Chapter (+1)*; each title the first one drawn, none changed after. Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] The fixtures' crosses (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: on dests.pdf's cropped, rotated (90, 180, 270 + crop) and offset pages each XYZ row's blue cross lands within 0.8-1.3 px of PdfPane's target point; the FitR and Fit rows land at the page top. Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
+| [dev rig] Another file (§30; 571d9d1, 2026-12-12, 4215 ×2 + 4213, recorded)? | **Yes, 3/3**: the hover shows `file:other.pdf#page=1&zoom=nan,100,600` (~630 ms after the hover, every recording); a press says *PdfPane: that link goes to another file -- other.pdf* and the view stays (a named-destination link the same). Record: `~/.claude-scratch/pdfpane/vhJ/answers.md`. |
 | [dev rig] Deleted with Sublime closed (§8j): `Packages/User/PdfPane/` deleted, then Sublime started with a PDF tab restored; does *"Unable to find"* appear first, does the tab come back in its scheme, is the folder written again (0cc60fc, 2026-12-11, 4215 + 4213)? | **It appears first, as three modal boxes**: at the window's first activation Sublime shows *"Error loading colour scheme Packages/User/PdfPane/Pages 303841 d8dee9.hidden-color-scheme: Unable to find …"* [OK] three times, one after the other, and the console fills with more than 50 such error lines around PdfPane's own *"Sublime has not listed … after 5 s"*. After the boxes the folder is written again and the tab is in its scheme (#303841, p. 12 kept). The boxes are inferred to be Sublime's own error for a missing scheme (unmeasured with PdfPane off). README's *"harmless while Sublime is closed"* was false and is corrected; declared in PLAN (class 3, the main session's call; an existence check at activation is not built). Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 546; shots `vhB/shots/546-console-*.png`, `vhB/runs/20261211-141536-e2r-4215/08-546-restored-first.png`. |
 | [dev rig] Deleted while Sublime runs (§8j): the folder deleted, then a PDF opened; what does the tab draw against the scheme, and does the console say *"Unable to find"* (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Modal boxes, and white**: Sublime's *"Error loading colour scheme … Unable to find …"* box three times at the open, then once at every later activation of a PDF tab (6 in a run), and the same text as console error lines; both tabs, the new one and the one already open, draw on white (`style()` background #ffffff against Mariana's #303841), the hidden line's caret visible at the right of the page line; the folder stays absent until the next start. Inferred to be Sublime's own error for a missing scheme (unmeasured with PdfPane off); README corrected, declared in PLAN (class 3, the main session's call; an existence check at activation is not built). Optional shots: `vhB/runs/20261211-140242-e3-4215/{25-553-b-open,36-console-553}.png`. Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 553. |
 | [dev rig] Undo on a tab PdfPane could not open (§10b; your list 3): ctrl+z and *Edit ▸ Undo* there, and is the Edit menu's *Undo* row enabled (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Both say** *PdfPane: x.pdf is not open in this tab -- not undone; PdfPane: Reload tries again*, word for word; the row reads *Undo Pdf Pane Replace* and is **enabled** (read with `GetMenuState` on the open menu; the control, a new text view's *Undo*, reads greyed). Nothing visual left. Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 698. |
