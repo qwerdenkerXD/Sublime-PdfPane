@@ -92,11 +92,10 @@ def _base(path):
     return os.path.basename(path or "")
 
 
-#: "this tab" in a line of the PDF's tab, as a whole phrase.
-_THIS_TAB = re.compile(r"\b[Tt]his tab\b")
-#: "Reload" in a line of the PDF's tab: the command PdfPane: Reload, which
-#: acts on the view it runs in -- from a .tex it is not even offered.
-_RELOAD = re.compile(r"\bReload\b")
+#: What a line of the PDF's tab says that is not true on the .tex, as
+#: whole words: "this tab", and "Reload" -- the command PdfPane: Reload,
+#: which acts on the view it runs in; from a .tex it is not even offered.
+_NOT_TRUE_THERE = re.compile(r"\b[Tt]his tab\b|\bReload\b")
 
 
 def told_on_source(line, pdf_path, names=()):
@@ -118,9 +117,13 @@ def told_on_source(line, pdf_path, names=()):
     parts = re.split("(%s)" % "|".join(map(re.escape, kept)), line)
     tab = "%s's tab" % name
 
-    def true_there(part):
-        return _RELOAD.sub("Reload in " + tab, _THIS_TAB.sub(tab, part))
-    return "".join(part if index % 2 else true_there(part)
+    def replacement(match):
+        # One pass, the replacement chosen per match: the text put in (it
+        # holds the PDF's name) is never scanned again, so "Reload.pdf"
+        # keeps its name (the re-review of 81ffc9e).
+        return "Reload in " + tab if match.group() == "Reload" else tab
+    return "".join(part if index % 2
+                   else _NOT_TRUE_THERE.sub(replacement, part)
                    for index, part in enumerate(parts))
 
 

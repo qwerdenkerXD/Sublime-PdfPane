@@ -227,6 +227,28 @@ class TestToldOnSource(unittest.TestCase):
             "PdfPane: Reload.pdf is not there -- PdfPane: Reload in "
             "Reload.pdf's tab when it is back")
 
+    def test_what_it_puts_in_is_not_rewritten(self):
+        """The re-review of 81ffc9e: one pass, so the PDF's name inside
+        "x.pdf's tab" is never scanned again."""
+        pdf = "/w/Reload.pdf"
+        self.assertEqual(
+            declined.told_on_source(declined.disk_line(pdf), pdf),
+            "PdfPane: Reload.pdf changed on disk (its date or size) since "
+            "Reload.pdf's tab read it -- PdfPane: Reload in Reload.pdf's "
+            "tab reads it again")
+        pdf = "/w/Reload notes.pdf"
+        self.assertEqual(declined.told_on_source(
+            "PdfPane: Reload notes.pdf needs a password now -- close this "
+            "tab and open Reload notes.pdf again", pdf),
+            "PdfPane: Reload notes.pdf needs a password now -- close Reload "
+            "notes.pdf's tab and open Reload notes.pdf again")
+        pdf = "/w/this tab.pdf"
+        self.assertEqual(
+            declined.told_on_source(declined.disk_line(pdf), pdf),
+            "PdfPane: this tab.pdf changed on disk (its date or size) since "
+            "this tab.pdf's tab read it -- PdfPane: Reload in this tab.pdf's "
+            "tab reads it again")
+
     def test_nothing_else_changes(self):
         for line in ("PdfPane: main.pdf is no longer on disk", "",
                      "PdfPane: main.pdf is changing on disk -- try again "

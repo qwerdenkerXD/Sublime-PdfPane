@@ -1964,8 +1964,10 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   press's two Reload clauses), forward_line_probe N3 and N4 (a failed reload's "Reload tries again", both branches),
   test_declined `test_reload_says_where_it_works`; red on f2d08cb and with the Reload rewrite dropped (`reverts.out`,
   R7); OPK12 green on both (a measurement).
-  **Declared (class 3):** another file name in a told line that contains "this tab" or "Reload" (a sidecar, a tool
-  path; the PDF's and the .tex's own names are protected) is rewritten in that line on the .tex. `Viewer.will_repeat` is gone: every press
+  **Declared (class 3):** any other name or path in a told line that contains "this tab" or "Reload" (a sidecar, a
+  tool path, or the PDF's path spelled differently from its own, e.g. a Windows form with a "Reload" folder) is
+  rewritten in that line on the .tex; only the PDF's own path and name and the .tex's are protected, and no told line
+  prints a full path today. The rewrite is one pass, so what it puts in ("Reload.pdf's tab") is never rewritten. `Viewer.will_repeat` is gone: every press
   not run now takes the same refocus (`elif not sublime.retired`). Rows: focus_sel_probe OPK6 rewritten (the real
   `disk_allows`, five arms: the four refusals and the retired dialog), OPK3 made truly locked (its explicit ask
   recorded), OPK7 on a real `writing` keep, OPK10 new (the kept, unlocked tab); disk_probe Y10 new (real files:
