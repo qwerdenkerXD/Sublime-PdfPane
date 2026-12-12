@@ -11045,8 +11045,11 @@ the document and the marks, the tab stays "loading" for good, ctrl+s from either
 the marks are kept elsewhere. Class 1. Without a clone nothing is lost (15/15). **FIXED (drag-adopt, design
 `~/.claude-scratch/pdfpane/drag-adopt/design.md` rev 2.1): a view counts as open for `live_views` and everything built
 on it while it sits between its own `on_pre_move` and `on_post_move` and answers `is_valid()` (`V.MOVING`), so
-`adopt`'s re-test finds the dragged tab and refuses; `live()` stays "listed". Rows 1700-1702; the rig re-runs R28 and
-R45 (VERIFY)**); a raise in another package's `on_pre_close` does not skip PdfPane's hand-over: sublime_plugin
+`adopt`'s re-test finds the dragged tab and refuses; `live()` stays "listed". Rows 1700-1702; landed 3774189 (gate 2326 OK, 78 probes 0 failing). The dev rig on the fix (2026-12-12,
+4215 ×2 + 4213, `~/.claude-scratch/pdfpane/dragacc/answers.md`): 54 drags kept their Viewer, each mark written once; every
+bracket paired and the move record empty after it; no main-thread timeout inside any of 55 brackets (so the INFERRED
+'no callback in a gap' is now measured); Escape does not cancel a tab drag, a drop at its own place is a full bracket,
+a release on the status bar tears the tab off — no route to a stale bracket was found (VERIFY's *Answered*)**); a raise in another package's `on_pre_close` does not skip PdfPane's hand-over: sublime_plugin
 (py314, byte-identical in 4213 and 4215) wraps every EventListener handler in `add_profiling`, which traps and
 prints an Exception (not a SystemExit), and the next listener runs; a raising package loses only the rest of its own hook (PdfPane's own
 steps are guarded so that it never loses its own). Added by 15a: a PDF rewritten
