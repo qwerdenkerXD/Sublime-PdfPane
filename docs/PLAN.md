@@ -282,8 +282,8 @@ for what he saw; its limit is the heights below.
   `ui_scale` read once per plugin load (Sublime applies it only at a start; 0 or less is 1). `read_scale` says None for
   a scale that cannot be read now (no window, hwnd 0, no GetDpiForWindow, an exception, DPI 0): the poll takes it for
   no change and `apply_width` keeps the last scale read -- 1.0, master's behaviour, before any reading (his Q2, the
-  review's F4). GetDpiForWindow is bound on the foreground test's private user32 (`_load_user32`, never
-  `ctypes.windll`), guarded, so an old Windows keeps the foreground test.
+  review's F4). GetDpiForWindow is bound on a private user32 (`_load_user32`, never `ctypes.windll`), guarded, so
+  an old Windows without it reads no scale. (The foreground test that shared it is gone, xplat-fix part 1 §D.)
 - `Viewer.render_width` (a property: `render_px(width, scale)`): the worker renders it, `deliver`'s staleness test
   compares it (a raster made at the old scale is stale, like one at the old width), export renders it.
 - `target_width` = `width_at(zoom)`: the fit times the zoom, capped at `max_raster_width / scale` (the bound is the
@@ -383,7 +383,7 @@ X-DPI-FIT 7 DIP (a2 F7); `apply_width` keeps the last scale (Q2).
 renderer); dims only at s != 1.0; the renderer groups by size too (a caller with mixed dims gets one call a size); a
 later group whose generation moved is delivered stale without a call; R7 compares sizes, never the PNG's own size (a
 tool's ±1 row, X-DPI-ROWS-32K, would else re-render forever); `display_scale` removed; `height_fit`; the clamp of
-ui_scale; the private user32 shared with the foreground test; the clone-inventory rows (T, one raster set);
+ui_scale; the private user32 (read_scale's alone since xplat-fix part 1); the clone-inventory rows (T, one raster set);
 `tests/fixtures/degen.pdf` committed (887 bytes, the attack's).
 
 **Declared:**
@@ -1908,7 +1908,8 @@ fix round's, on 6582511: the dialog without "or Save As": 1597 "Save As first" r
   ours there.
 - **In a save's gap** ctrl+z was Sublime's `undo` against a read-only buffer (row 191, A1); now it is
   `pdf_pane_undo_mark`, which refuses "being saved" (row 149's line).
-- **The lines say ctrl+z/ctrl+y on macOS too**, as every PdfPane line says ctrl+s there; unchanged.
+- **The lines name this platform's keys** (`core/keys.py`, xplat-fix part 1 §A): super+z/super+y and super+s on
+  macOS, as its keymap binds them; ctrl+ elsewhere.
 
 ## Left click everywhere: 2.0  *(his decision 2026-12-07)*
 
@@ -2762,8 +2763,10 @@ went to the new PDF view, nothing written, no line false). Record: `~/.claude-sc
 **What and why.** The design's build-order step 5 (`~/.claude-scratch/pdfpane/tool-map/design.md`, rev 10.1, with
 the rules it keeps: R-AUTO's boxes, R-TEXT and R-BOX of rev 7, the texts of rev 8 §4 with rev 9's remedies, rev 9's
 README paragraph). His decisions: OK-only boxes naming the palette command ("the small window on error"), once per
-(location, tool) ever, the box at startup once Sublime is in front, "Generic + README", Q1 "Poppler for now", Q3
-"Texts say 'restart Sublime'". On Windows only; off Windows nothing here runs and every text is master's.
+(location, tool) ever, "Generic + README", Q1 "Poppler for now", Q3 "Texts say 'restart Sublime'". His 2026-12-04
+"the box at startup once Sublime is in front" is superseded by his 2026-12-12 words: "it doesn't need to wait for the
+window to be in front", then "even on Windows it doesn't need to wait" (xplat-fix part 1 §D). Since xplat-fix part 1
+box b and b′ show on every OS; a1 and a2 are WSL's, Windows only.
 
 **The rules built.**
 - **R-TEXT** (renderer's "the tool map's texts" section). One phrase per verdict, naming only the places looked in:
@@ -2792,15 +2795,17 @@ README paragraph). His decisions: OK-only boxes naming the palette command ("the
   every load route reaches it. A tab's notice is taken once, at its first landing (the state when it opened). The box
   shows, one tick later, through `pdfpane_modal` about the tab's buffer, as `message_dialog`, when: not shown before
   (noted, or this session for b′), the tab still on the tool its location publishes (a location that answered anew
-  -- a settings edit -- drops it, F8), no PdfPane modal out, a view of its buffer the active sheet of the active
-  window (a clone counts, F11), and Sublime the foreground program (`GetWindowThreadProcessId`'s out-parameter
-  against the plugin host's parent, private WinDLLs as clipboard's). Retries: any activation, a PdfPane modal's
-  release (F10), and the tick while a box is pending (one foreground call a tick: the startup case, F11). One box at
-  a time; never inside a hook (pinned as the second posted name beside `ask_reload_after_save`, D25).
+  -- a settings edit -- drops it, F8), no PdfPane modal out, and a view of its buffer the active sheet of the active
+  window (a clone counts, F11). **A tool-map box shows when its tab's first page lands with its tab in front, else at
+  its tab's activation; whatever program is in front (his words, 2026-12-12: "it doesn't need to wait for the window
+  to be in front", "even on Windows it doesn't need to wait").** Retries: any activation and a PdfPane modal's
+  release (F10); the tick's retry and the foreground test went with the wait (xplat-fix part 1 §D). One box at a
+  time; never inside a hook (pinned as the second posted name beside `ask_reload_after_save`, D25).
 - **The note** (`notices.json` in the cache folder's PdfPane folder, never his settings): a key per box shown --
   the location, the kind, the tool's executable (a WSL tool's distribution and path; a bare PATH name as
-  `shutil.which` resolves it on the PATH Sublime started with), its version, and every mutool verdict with its
-  words. Written before the box shows (B7″), merged with the file (another process's notes), `unique=True`; a failed
+  `shutil.which` resolves it on the PATH Sublime started with), its version for a1 and a2 (box b names no Poppler
+  version, so an upgrade in place is the same Poppler: xplat-fix part 1 §D), and every mutool verdict by its entry
+  (about, value; an unstartable one's launch text). Written before the box shows (B7″), merged with the file (another process's notes), `unique=True`; a failed
   write says one console line and never raises; the session's set is the authority.
 - **The bar line per tab** (`Viewer.backend_note`, the state when it opened): "a.pdf: Windows mutool (no mutool in
   Debian; slower saves of large PDFs)", "a.pdf: Ubuntu-24.04's mutool (...)", "a.pdf: view only (Poppler) -- <short
@@ -2831,15 +2836,12 @@ README "PdfPane: Reopen with the tool now set"; neither exists until step 6 (no 
   palette command"); the design's b′ draft named only the restart.
 - (c)'s status keeps master's " (ctrl+`)"; (c)'s "mupdf" line says what was looked for, since "the Poppler it found"
   would need a lookup "mupdf" does not make. Trouble lines are not repeated before the verdicts on Windows.
-- The foreground test answers True when it cannot be read (one console line): a box behind another program is the
-  declared X-BOX-BEHIND; a box never shown would leave the note unsaid.
 
 **Declared (class 3, one line each).**
-- **X-BOX-RELOAD:** a plugin reload forgets which never-noted boxes (b′) were shown this session; one may show once
-  more.
+- **X-BOX-RELOAD:** a plugin reload forgets which never-noted boxes (b′) were shown this session, so one may show once
+  more; and it forgets a box still waiting for its tab, which then shows at that tab's next landing (a reopen or a
+  restart).
 - **X-NOTE-RACE** (the design's): two Sublime processes may each show a box once.
-- **X-BOX-BEHIND** (the design's): a box whose foreground test could not be read may show while another program is
-  in front.
 
 **Rows** (each red on e958f32 -- the texts, the boxes and the note do not exist there -- green here, red again under
 its one-line revert: `~/.claude-scratch/pdfpane/toolmap-texts/work/reverts.py` and `reverts.out`). test_renderer
@@ -2855,9 +2857,8 @@ skips R-TEXT's remedies); tp20's two owners.
 left 14. Red on e958f32: `~/.claude-scratch/pdfpane/toolmap-texts/work/red-unit.out` and `red-probe.out` (34 of 36
 probe rows fail; T49's two are master's pins, green there by design). All 34 reverts red (`reverts.out`).
 
-**What only he can check (VERIFY §23):** the box's look (B4/H12: title, the OK label, the text's width), the
-foreground test on his machine (OPEN-B2r: the plugin host's parent is sublime_text.exe), and the README's commands
-per system (OPEN-RD). The winget id `ArtifexSoftware.mutool` is confirmed (`winget list`, 2026-12-04).
+**What only he can check (VERIFY §23):** the box's look (B4/H12: title, the OK label, the text's width) and the
+README's commands per system (OPEN-RD). (The foreground test, OPEN-B2r, went with the wait: xplat-fix part 1 §D.) The winget id `ArtifexSoftware.mutool` is confirmed (`winget list`, 2026-12-04).
 
 ### Round 2: the review's findings  *(2026-12-06; the review: `~/.claude-scratch/pdfpane/toolmap-texts/review.md`)*
 
@@ -2873,7 +2874,8 @@ per system (OPEN-RD). The winget id `ArtifexSoftware.mutool` is confirmed (`wing
   could not be asked shows once per session, and that "poppler" shows none.
 - **F5:** OPEN-W1 is closed: the winget id is confirmed (`winget list`, 2026-12-04).
 - **F6:** notice_probe rows for the merge with another process's notes, a network share's box b, take_notice's
-  same-tool test, and the unreadable foreground test answering True.
+  same-tool test, and the unreadable foreground test answering True (that row went with the foreground test,
+  xplat-fix part 1 §D).
 - Rows: TestToolTexts F1 (the review's resolve_texts case 7, both locations), F2, F3; notice_probe's four F6 rows.
   Each is red under its revert: `work/reverts-r2.out`.
 
@@ -2905,7 +2907,13 @@ location is looked up on its own and every Viewer is made on its file's location
   second answer for shares. The order is R-AUTO's: own mutool, the other side's, own Poppler, the other side's. A
   distribution that fails stops its whole lookup (A4, W6); this system's own side goes on as `detect_backend` always
   did (Poppler, and on Windows the cross step, rev 7). Each place's verdict is kept (found, absent, WSL unavailable,
-  entry wrong, unusable, failed, not looked); WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,
+  entry wrong, unusable, failed, unstartable, not looked). Unstartable (xplat-fix part 1, D0) is a native search --
+  this system's own, also a WSL PDF's Windows cross step -- whose missing tool's own reasons are all launch errors:
+  a file the spawn reaches that could not start (EACCES, ENOEXEC, "Access is denied"). A bare-name launch error counts
+  only when the spawn's walk sees a file of that name (`spawn_sees`); else it is no failure and the tool is absent.
+  Its words are the launch text, its remedy "Fix what keeps <tool> from starting, then restart Sublime.", its box b
+  noted once per launch text; it sets no `cross_failed`. Failed's words are the first failure that is not a launch
+  error. WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,
   `WSL_E_DISTRO_NOT_FOUND`, `HCS_E_HYPERV_NOT_INSTALLED`, `aka.ms/wslinstall`), every other diagnostic of wsl.exe's
   is failed, and at X's own step every diagnostic is. A JavaScript check that timed out is failed, not unusable.
   `detect_backend` is the own side alone, as before. SyncTeX follows the same rule (H4, `resolve_synctex`),

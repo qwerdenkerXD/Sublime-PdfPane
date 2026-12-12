@@ -30,16 +30,16 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**112 boxes are open. The 38 marked [dev rig] are the dev rig's, not yours.** The
+**111 boxes are open. The 38 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 74 boxes** — 31 for your eye (or feel),
+*Answered* like any tick. **Yours: 73 boxes** — 31 for your eye (or feel),
 12 for your hands or your own setup, 8 decisions, 4 on another platform
-(marked *(macOS)* or *(Linux)*) and 19 the rig cannot do (each says why).
+(marked *(macOS)* or *(Linux)*) and 18 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
 
@@ -777,8 +777,8 @@ PLAN, *Keep the old pages across a recompile*. The dev rig answered KP-LIVE (202
 
 ## 23. The tool map's information boxes — new, 2026-12-05
 
-PLAN, *The tool map's texts* (step 5). The headless half is the harness's stand-in box and a stubbed foreground
-test; box a1's behaviour ran on the dev rig (RG5, 2026-12-08, *Answered*).
+PLAN, *The tool map's texts* (step 5). The headless half is the harness's stand-in box; box a1's behaviour ran on
+the dev rig (RG5, 2026-12-08, *Answered*).
 
 - [ ] **Your eye, box a1's look** (H12; its behaviour answered on the dev rig, *Answered*): a PDF inside NixOS
       (no mutool there) with the Windows mutool set opens, then one box, title "Sublime Text", a single OK, the a1
@@ -787,10 +787,6 @@ test; box a1's behaviour ran on the dev rig (RG5, 2026-12-08, *Answered*).
 - [ ] **Your eye, box b** (the rig cannot: it needs a Poppler for Windows, which this machine does not have;
       installing one is yours): a Windows PDF with only a Poppler for Windows found (mutool renamed away). **Looks
       like:** view only, one box with the b text, after a restart none.
-- [ ] **The startup case** (OPEN-B2r; the rig cannot: another program in front, which its foreground guard
-      forbids): with a restored tab that gets a box, start Sublime and switch to another
-      program before it is up. **Looks like:** no box while the other program is in front; the box once you
-      come back to Sublime.
 - [ ] **(macOS) (Linux) The README's commands** (OPEN-RD): each row of *Installing mutool* against that system's own docs (the
       winget id `ArtifexSoftware.mutool` is confirmed: `winget list`, 2026-12-04).
 

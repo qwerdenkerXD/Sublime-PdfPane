@@ -3062,40 +3062,21 @@ TOOL_GONE_STATUS = "pdf_tool_gone"
 TOOL_REASONS = ("tool", "tool gone")
 
 
-def _create_process_folders():
-    """The folders Windows' CreateProcess searches a bare name in, in its
-    order: the plugin host's own folder, the current folder, System32, the
-    16-bit system folder, the Windows folder, then the PATH Sublime started
-    with."""
-    folders = [os.path.dirname(sys.executable), os.getcwd()]
-    root = os.environ.get("SystemRoot") or os.environ.get("windir") or ""
-    if root:
-        folders += [os.path.join(root, "System32"),
-                    os.path.join(root, "System"), root]
-    folders += [folder.strip('"') for folder in
-                os.environ.get("PATH", "").split(os.pathsep) if folder]
-    return folders
-
-
 def native_where(exe):
-    """Where a native tool's argv[0] would start from now, or None: an
+    """Where a native tool's argv[0] would START from now, or None: an
     absolute path's file; a bare name searched as the spawn searches it --
-    on Windows CreateProcess's order (`.exe` added to a name without an
-    extension), elsewhere the PATH (shutil.which). Pure Python, never a
-    spawn: a stat per folder."""
+    on Windows CreateProcess's order, renderer's spawn_sees (its one
+    writer: `.exe` added to a name without an extension), elsewhere the
+    PATH (shutil.which, which skips a file that cannot run). Pure Python,
+    never a spawn: a stat per folder."""
     try:
         if os.path.dirname(exe):
             return exe if os.path.isfile(exe) else None
         if sys.platform != "win32":
             return shutil.which(exe)
-        name = exe if os.path.splitext(exe)[1] else exe + ".exe"
-        for folder in _create_process_folders():
-            path = os.path.join(folder, name)
-            if os.path.isfile(path):
-                return path
+        return R.spawn_sees(exe)
     except (OSError, ValueError):
         return None
-    return None
 
 
 def gone_tool(backend):
@@ -3985,9 +3966,6 @@ def _tick():
     matches = getattr(_package, "matches", None)
     if matches is not None and matches.listing_now():
         sublime.set_timeout(matches.tick, 0)
-    # R-BOX: a pending box looks for its moment once a tick -- "at startup,
-    # once Sublime is in front" without an activation (F11).
-    retry_boxes()
     with _tick_lock:
         if not VIEWERS:
             _ticking = False
@@ -21171,10 +21149,11 @@ RETIRED = _Retired()
 # boxes' texts rev 8 §4 with rev 9's remedies; renderer's R-TEXT section): a
 # tab R-AUTO opened with the other side's mutool (a1, a2) or with Poppler
 # (b, b') says so once, in an OK-only box (his "the small window on error";
-# no Cancel, nothing waits on it), on Windows only. Once per (location,
-# tool) ever, kept in the cache folder (never his settings); a box whose
-# verdicts hold a failed place once per session, never noted. Between
-# boxes the tab's bar says it (Viewer.backend_note).
+# no Cancel, nothing waits on it): a1 and a2 on Windows, b and b' on every
+# OS (xplat-fix part 1, V5). Once per (location, tool) ever, kept in the
+# cache folder (never his settings); a box whose verdicts hold a failed
+# place once per session, never noted. Between boxes the tab's bar says it
+# (Viewer.backend_note).
 
 #: The note file in sublime.cache_path()'s PdfPane folder: the keys of the
 #: boxes shown (R-BOX's note).
@@ -21194,8 +21173,9 @@ def take_notice(viewer):
     """`viewer`'s ToolNotice (renderer's R-TEXT), taken once, at its first
     landing: from its location's published verdicts, when that answer is
     the tool it opened with (a tab keeps its tool; a location that answered
-    anew since says nothing about it). None off Windows (renderer's
-    tool_notice) and for a tool of the PDF's own side."""
+    anew since says nothing about it). None for a tool of the PDF's own
+    side, and off Windows for any mutool (renderer's tool_notice). This
+    system's place is native_place() on every OS."""
     if viewer._notice_taken:
         return viewer.tool_notice
     viewer._notice_taken = True
@@ -21203,7 +21183,7 @@ def take_notice(viewer):
         return None
     state = location_of(viewer.path)
     verdicts = state.verdicts
-    home = R.WINDOWS if state.key == R.NATIVE else state.name
+    home = R.native_place() if state.key == R.NATIVE else state.name
     if state.key == R.NATIVE and R.on_share(viewer.path):
         verdicts = R.share_verdicts(verdicts)
     notice = R.tool_notice(home, viewer.backend, verdicts)
@@ -21650,8 +21630,11 @@ def want_box(viewer):
 
 
 def retry_boxes():
-    """A retry while a box is pending (R-BOX): an activation, a modal's
-    release (F10) and the tick (F11) post one look, on the UI thread."""
+    """A retry while a box is pending (R-BOX): an activation and a modal's
+    release (F10) post one look, on the UI thread. Each condition that can
+    hold a box back has its event: the tab in front (its activation) and
+    no PdfPane modal out (its release). No tick: there is no foreground
+    wait to outlast (his 2026-12-12 words)."""
     if _BOX_PENDING:
         sublime.set_timeout(consider_boxes, 0)
 
@@ -21661,10 +21644,12 @@ def consider_boxes():
     the UI thread: the tab still open on the tool it opened with (a
     location that answered with another since -- his palette pick, a
     settings edit -- drops it, F8), its box not shown meanwhile (another
-    tab of the location and tool covers it), no PdfPane modal out, a view
-    of its buffer the active sheet of the active window (a clone counts,
-    F11), and Sublime the foreground application (F7). One box at a time;
-    the rest wait for their own tab's moment."""
+    tab of the location and tool covers it), no PdfPane modal out, and a
+    view of its buffer the active sheet of the active window (a clone
+    counts, F11) -- whatever program is in front: "it doesn't need to wait
+    for the window to be in front", "even on Windows it doesn't need to
+    wait" (his words, 2026-12-12). One box at a time; the rest wait for
+    their own tab's moment."""
     if not _BOX_PENDING or ASKS.modal_out() or _in_a_modal():
         return
     for viewer in list(_BOX_PENDING):
@@ -21679,8 +21664,6 @@ def consider_boxes():
         front = front_view(sublime.active_window())
         if front is None or front.buffer_id() != viewer.view.buffer_id():
             continue
-        if not sublime_in_front():
-            return
         _BOX_PENDING.remove(viewer)
         _note(notice)
         pdfpane_modal(viewer.view.buffer_id(), sublime.message_dialog,
@@ -21688,55 +21671,23 @@ def consider_boxes():
         return
 
 
-#: (ctypes, user32) for the foreground test, loaded once (clipboard's rule:
-#: private WinDLLs, never ctypes.windll); the seam a row stands in for.
+#: (ctypes, user32) for read_scale's GetDpiForWindow, loaded once
+#: (clipboard's rule: private WinDLLs, never ctypes.windll); the seam a row
+#: stands in for.
 _USER32 = []
-#: Sublime's process id: the plugin host's parent (OPEN-B2r), read once.
-_SUBLIME_PID = []
-_FOREGROUND_SAID = []
 
 
 def _load_user32():
     import ctypes
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.GetForegroundWindow.argtypes = []
-    user32.GetForegroundWindow.restype = ctypes.c_void_p
-    user32.GetWindowThreadProcessId.argtypes = [
-        ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
-    user32.GetWindowThreadProcessId.restype = ctypes.c_uint32
     # The window's DPI (077, read_scale): Windows 10 1607 on. An older
-    # Windows has none: the foreground test still loads, and read_scale's
-    # AttributeError reads as no scale.
+    # Windows has none: read_scale's AttributeError reads as no scale.
     try:
         user32.GetDpiForWindow.argtypes = [ctypes.c_void_p]
         user32.GetDpiForWindow.restype = ctypes.c_uint
     except AttributeError:
         pass
     return ctypes, user32
-
-
-def sublime_in_front():
-    """Is Sublime the foreground application (R-BOX F7)? The foreground
-    window's process, through GetWindowThreadProcessId's out-parameter (its
-    return value is a thread id), against the plugin host's parent. When
-    it cannot be read, True: a box in front of another program is the
-    declared X-BOX-BEHIND, a box never shown would leave his note unsaid."""
-    try:
-        if not _USER32:
-            _USER32.append(_load_user32())
-        ctypes, user32 = _USER32[0]
-        if not _SUBLIME_PID:
-            _SUBLIME_PID.append(os.getppid())
-        pid = ctypes.c_uint32()
-        user32.GetWindowThreadProcessId(user32.GetForegroundWindow(),
-                                        ctypes.byref(pid))
-        return pid.value == _SUBLIME_PID[0]
-    except Exception as e:
-        if not _FOREGROUND_SAID:
-            _FOREGROUND_SAID.append(e)
-            print("PdfPane: which program is in front could not be read "
-                  "(%s) -- a box may show behind it" % clipboard.error_text(e))
-        return True
 
 
 def hold_focus_lost(about_buffer):

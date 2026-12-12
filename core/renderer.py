@@ -1741,9 +1741,9 @@ def entry_kind(reasons, otherwise, native=False):
     """The one classifier of a probe's reasons, for its state and its
     trouble entry alike (R3-1, F6): over the failures only, "failed" when
     one failed other than by a launch error; else "unstartable" for a
-    launch error of a set path's native run (`native`; through wsl.exe a
-    launch error is wsl.exe's own, so "failed"); else "wsl_said" when WSL
-    said why; else `otherwise`."""
+    launch error of a native run (`native`: a set path's, or this system's
+    own search -- D0; through wsl.exe a launch error is wsl.exe's own, so
+    "failed"); else "wsl_said" when WSL said why; else `otherwise`."""
     failures = [r for r in reasons if is_failure(r)]
     if any(reason_kind(r) == "failed" and not getattr(r, "launch", None)
            for r in failures):
@@ -1867,6 +1867,50 @@ def native_search_order():
         else path
 
 
+def _create_process_folders():
+    """The folders Windows' CreateProcess searches a bare name in, in its
+    order: the plugin host's own folder, the current folder, System32, the
+    16-bit system folder, the Windows folder, then the PATH Sublime started
+    with."""
+    folders = [os.path.dirname(sys.executable), os.getcwd()]
+    root = os.environ.get("SystemRoot") or os.environ.get("windir") or ""
+    if root:
+        folders += [os.path.join(root, "System32"),
+                    os.path.join(root, "System"), root]
+    folders += [folder.strip('"') for folder in
+                os.environ.get("PATH", "").split(os.pathsep) if folder]
+    return folders
+
+
+def spawn_sees(exe):
+    """The file a spawn of `exe` reaches, whatever its mode, or None: the
+    one writer of that walk (xplat-fix part 1, D0.1). An absolute path:
+    itself when it is a file. A bare name off Windows: the first file of
+    that name on os.get_exec_path(); on Windows CreateProcess's order
+    (_create_process_folders), `.exe` added to a name without an
+    extension. Pure Python, a stat per folder, never a spawn.
+
+    A bare-name launch error does not say a tool is there: a PATH folder
+    that cannot be entered gives the very text of a mode-644 tool. Read
+    on the worker after such an error: no file seen means the tool is
+    absent, whatever the error says."""
+    try:
+        if os.path.dirname(exe):
+            return exe if os.path.isfile(exe) else None
+        if sys.platform == "win32":
+            name = exe if os.path.splitext(exe)[1] else exe + ".exe"
+            folders = _create_process_folders()
+        else:
+            name, folders = exe, os.get_exec_path()
+        for folder in folders:
+            path = os.path.join(folder, name)
+            if os.path.isfile(path):
+                return path
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def native_absent(names):
     """"no <names> on ..." of the native search: `names` "mutool" or
     "mutool or pdftoppm"."""
@@ -1968,7 +2012,19 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
                 report.append(reason)
         return None
 
-    version = _version_of(name, [name], report=report)
+    # The bare name's reasons go to a list of their own first: a launch
+    # error there is the tool's only when the spawn's walk sees a file of
+    # that name (spawn_sees, D0.1). Without one -- a PATH folder that
+    # cannot be entered gives the very text of a mode-644 tool -- it is
+    # no failure, as FileNotFoundError is not: the search goes on, and
+    # with nothing found the tool is absent.
+    bare = []
+    version = _version_of(name, [name], report=bare)
+    if any(getattr(r, "launch", None) for r in bare) \
+            and spawn_sees(name) is None:
+        bare = [r for r in bare if not getattr(r, "launch", None)]
+    if report is not None:
+        report.extend(bare)
     if version:
         return ToolSpec(name, [name], "native", version)
 
@@ -2179,6 +2235,10 @@ DID_NOT_ANSWER = "%s did not answer"
 #: A set path that is not used, its short form, written once (R3-2; the
 #: tool map's bar line says it too).
 DOES_NOT_WORK = "%s does not work"
+#: A set path, or this system's own tool (D0's UNSTARTABLE), that could
+#: not be started: its short form, written once (tool_trouble's and the
+#: verdict's, through unstartable_short for a tool).
+NOT_STARTED_SHORT = "%s could not be started"
 #: A Poppler tab's note on the bar, written once (master's note, and the
 #: tool map's bar line on Windows).
 VIEW_ONLY = "view only (%s)"
@@ -9254,12 +9314,20 @@ _INSTALL_HELP_DEFAULT = ("PdfPane needs MuPDF or Poppler.\n"
 def tool_trouble(entries):
     """The short form of discovery's trouble entries (R3-2), for a bar, a
     panel row, a verdict or a clause: each entry's phrase once, in order,
-    joined by "; "; '' when none has one. A `wsl_said` or `file` search has
-    none: the install help after it is true (decision 1)."""
+    joined by "; "; '' when none has one. The kinds: "unusable" (a mutool
+    that failed its JavaScript check); a set path's "refused", "failed",
+    "unstartable" and "wsl_said"; a search's (no setting) "failed" -- it
+    did not answer -- and "unstartable", this system's own search that met
+    only launch errors (D0: "mutool could not be started", the same writer
+    as the verdict's short form; a search entry is always the native
+    place's). A `wsl_said` or `file` search has none: the install help
+    after it is true (decision 1)."""
     phrases = []
     for name, setting, _written, _line, kind in entries:
         if kind == "unusable":
             phrase = "%s %s" % (setting or name, JS_CHECK)
+        elif setting is None and kind == "unstartable":
+            phrase = unstartable_short(native_place(), name)
         elif setting is None:
             phrase = DID_NOT_ANSWER % name if kind == "failed" else None
         elif kind == "refused":
@@ -9267,7 +9335,7 @@ def tool_trouble(entries):
         elif kind == "failed":
             phrase = DID_NOT_ANSWER % setting
         elif kind == "unstartable":
-            phrase = "%s could not be started" % setting
+            phrase = NOT_STARTED_SHORT % setting
         elif kind == "wsl_said":
             phrase = WSL_NOT_ASKED % setting
         else:
@@ -9295,18 +9363,25 @@ def look_again_said(entries):
                                      "unusable") for entry in entries)
 
 
-def _search_entry(name, reasons, distro=None):
+def _search_entry(name, reasons, distro=None, native=False):
     """The trouble entry of a search (no override) that found nothing, from
-    its probes' reasons (R3-1), or None: "failed" when a probe failed (a
-    launch error too: a search has no setting to fix), "wsl_said" when WSL
-    could not be asked, "file" when WSL ran and the file is not there.
-    `distro`: the WSL distribution whose PATH was searched (R-CAND)."""
+    its probes' reasons (R3-1), or None: "failed" when a probe failed --
+    through wsl.exe a launch error too, it is wsl.exe's own; "unstartable"
+    when this system's own search (`native`) met only launch errors (D0:
+    a file there that could not be started; a restart cannot help);
+    "wsl_said" when WSL could not be asked, "file" when WSL ran and the
+    file is not there. `distro`: the WSL distribution whose PATH was
+    searched (R-CAND)."""
     otherwise = "file" if any(reason_kind(r) == "file" for r in reasons) \
         else None
-    kind = entry_kind(reasons, otherwise)
+    kind = entry_kind(reasons, otherwise, native=native)
     if kind is None:
         return None
-    if kind == "failed":
+    if kind == "unstartable":
+        launch = next(r.launch for r in reasons if getattr(r, "launch", None))
+        line = "PdfPane: could not start %s (%s)." % (
+            _cannot_start(native_place(), name), launch)
+    elif kind == "failed":
         said = []
         for reason in reasons:
             if not is_failure(reason):
@@ -9331,12 +9406,16 @@ def _search_entry(name, reasons, distro=None):
     return (name, None, None, str(line), kind)
 
 
-def _gather(names, overrides, trouble=None, distro=None, report=None):
+def _gather(names, overrides, trouble=None, distro=None, report=None,
+            missing=None):
     """Find every tool in `names` on one side (find_tool's `distro`), or
     None if any is missing. With `trouble`, a list, the first tool not
     found appends its entry: an override's own (_override_tool), or a
     search's (_search_entry) -- only for a tool with no override (F13).
-    With `report`, a list, every probe's reasons (find_tool's)."""
+    With `report`, a list, every probe's reasons (find_tool's). With
+    `missing`, a list, the first tool not found appends (name, its own
+    reasons): what its verdict is decided over and named by (D0.2), so a
+    found tool's earlier failed candidate never decides it."""
     found = {}
     for name in names:
         override = (overrides or {}).get(name)
@@ -9346,8 +9425,11 @@ def _gather(names, overrides, trouble=None, distro=None, report=None):
         if report is not None:
             report.extend(reasons)
         if spec is None:
+            if missing is not None:
+                missing.append((name, reasons))
             if trouble is not None and not override:
-                entry = _search_entry(name, reasons, distro)
+                entry = _search_entry(name, reasons, distro,
+                                      native=distro is None)
                 if entry is not None:
                     trouble.append(entry)
             return None
@@ -9382,10 +9464,15 @@ def _add_optional(backend, names, overrides, distro=None):
 # answer is a verdict (R-VERDICT). Off Windows there is no other side,
 # and this is detect_backend as it always was.
 
-#: R-VERDICT's verdicts, as a place's lookup gives them.
-FOUND, ABSENT, UNAVAILABLE, ENTRY_WRONG, UNUSABLE, FAILED, NOT_LOOKED = (
-    "found", "absent", "WSL unavailable", "entry wrong", "unusable",
-    "failed", "not looked")
+#: R-VERDICT's verdicts, as a place's lookup gives them. UNSTARTABLE
+#: (xplat-fix part 1, D0): a native search whose missing tool's reasons
+#: are all launch errors -- a file the spawn reaches that could not be
+#: started (EACCES, ENOEXEC, "Access is denied"). Not FAILED: a restart
+#: cannot help, so no "ask again"; its words are the launch text.
+FOUND, ABSENT, UNAVAILABLE, ENTRY_WRONG, UNUSABLE, FAILED, NOT_LOOKED, \
+    UNSTARTABLE = (
+        "found", "absent", "WSL unavailable", "entry wrong", "unusable",
+        "failed", "not looked", "unstartable")
 #: The place name of Windows' own side, and of the default distribution
 #: before it has named itself.
 WINDOWS, DEFAULT_DISTRO = "Windows", "WSL's default distribution"
@@ -9429,12 +9516,14 @@ def _attempt(cls, names, overrides, trouble, distro=None):
     """One backend's lookup on one side (find_tool's `distro`): (backend
     or None, verdict, words, about, value) -- `about` the setting a wrong
     or failed entry is (its label), or the path of a searched tool that
-    failed its JavaScript check, else '' (R-TEXT words them); `value` the
-    entry's value as written, or that path, else '' (the note keys a
-    verdict by them, never by its words). Its trouble entries go to
-    `trouble`, as detect_backend's always did."""
-    report, entries = [], []
-    tools = _gather(names, overrides, entries, distro, report)
+    failed its JavaScript check, or -- for a search -- the missing tool
+    when it is not `names[0]` (a Poppler sibling), else '' (R-TEXT words
+    them); `value` the entry's value as written, or that path, or an
+    UNSTARTABLE search's launch text, else '' (the note keys a verdict by
+    them, never by its words). Its trouble entries go to `trouble`, as
+    detect_backend's always did."""
+    report, entries, missing = [], [], []
+    tools = _gather(names, overrides, entries, distro, report, missing)
     trouble.extend(entries)
     if tools:
         backend = cls(tools)
@@ -9462,9 +9551,20 @@ def _attempt(cls, names, overrides, trouble, distro=None):
             return None, _entry_verdict(entry, report, own_wsl), \
                 _without_prefix(entry[ENTRY_LINE]), entry[ENTRY_SETTING], \
                 str(entry[ENTRY_WRITTEN] or "")
+    tool, own = missing[0] if missing else (names[0], [])
+    about = tool if tool != names[0] else ""
+    if distro is None and entry_kind(own, None, native=True) == "unstartable":
+        # D0.2: every reason of the missing tool's own is a launch error --
+        # a file there that could not be started. A restart cannot help.
+        launch = next(r.launch for r in own if getattr(r, "launch", None))
+        return None, UNSTARTABLE, launch, about, launch
     failures = [r for r in report if is_failure(r)]
     if failures:
-        return None, FAILED, reason_words(failures[0]), "", ""
+        # The words are the first failure a restart can help with: a
+        # launch error beside a timeout says the timeout (attack-d0 8).
+        first = next((r for r in failures if not getattr(r, "launch", None)),
+                     failures[0])
+        return None, FAILED, reason_words(first), "", ""
     return None, ABSENT, "", "", ""
 
 
@@ -9595,8 +9695,9 @@ class Resolution:
 # remedies, built by R-TEXT (rev 7, with rev 8's one phrase per verdict):
 # every box, bar and console line names only the places looked in, each
 # with its verdict, and each verdict's remedy names an act that works.
-# Windows only (R-ADVICE's C5): off Windows nothing here is used, and the
-# texts are master's.
+# On every OS for box b and b' (xplat-fix part 1, V5: this system's place
+# is native_place(), its search native_absent's); a1, a2 and the cross
+# step's places are WSL's, Windows only.
 
 #: What a Poppler tab cannot do, in the order a reader would miss it (the
 #: Viewer's bar and console say it; box b lists it, DRY).
@@ -9691,14 +9792,29 @@ def _place_name(place, home):
 
 
 def _tool_of(place, name):
-    """A place's tool as a text names it: "the Windows mutool", "the
+    """A place's tool as a text names it: "the Windows mutool" on Windows,
+    "mutool" for this system's own elsewhere (viewer's tool_label), "the
     mutool of WSL's default distribution", "Debian's mutool" -- never
-    "Windows's"."""
-    if place == WINDOWS:
-        return "the Windows %s" % name
+    "Windows's". The native place is native_place(), never WINDOWS: a WSL
+    distribution may be called "Linux"."""
+    if place == native_place():
+        return "the Windows %s" % name if sys.platform == "win32" else name
     if place == DEFAULT_DISTRO:
         return "the %s of %s" % (name, DEFAULT_DISTRO)
     return "%s's %s" % (place, name)
+
+
+def _cannot_start(place, tool):
+    """The tool an UNSTARTABLE verdict or entry names (D0.3): "mutool",
+    "the Windows mutool", "pdfinfo" -- the one writer of the phrase, its
+    short form and its remedy."""
+    return _tool_of(place, tool)
+
+
+def unstartable_short(place, tool):
+    """UNSTARTABLE's short form, the verdict's and the search entry's alike
+    (verdict_short, tool_trouble): "mutool could not be started"."""
+    return NOT_STARTED_SHORT % _cannot_start(place, tool)
 
 
 def verdict_phrase(entry, home):
@@ -9707,8 +9823,8 @@ def verdict_phrase(entry, home):
     nothing. `home`: the location's own place (WINDOWS, or X's name)."""
     place, name, verdict, words, about = _verdict(entry)[:5]
     if verdict == ABSENT:
-        if place == WINDOWS:
-            return "no %s on the PATH Sublime started with" % name
+        if place == native_place():
+            return native_absent(name)
         if place == DEFAULT_DISTRO:
             return None
         if place == home:
@@ -9733,6 +9849,9 @@ def verdict_phrase(entry, home):
             return _line_phrase(words)
         return "%s could not be asked: %s" % (_place_name(place, home),
                                               words)
+    if verdict == UNSTARTABLE:
+        return "PdfPane could not start %s (%s)" % (
+            _cannot_start(place, about or name), words)
     if verdict == NOT_LOOKED and words:
         return words
     return None
@@ -9752,8 +9871,10 @@ def verdict_short(entry, home):
     None."""
     place, name, verdict, words, about = _verdict(entry)[:5]
     if verdict == ABSENT:
-        if place == WINDOWS:
-            return "no %s on the PATH Sublime started with" % name
+        if place == native_place():
+            # The bar is short: off Windows the folders are the box's.
+            return native_absent(name) if sys.platform == "win32" \
+                else "no %s found" % name
         return None if place == DEFAULT_DISTRO else \
             "no %s in %s" % (name, place)
     if verdict == UNAVAILABLE:
@@ -9764,6 +9885,8 @@ def verdict_short(entry, home):
         return "%s %s" % (_tool_of(place, name), JS_CHECK)
     if verdict == FAILED:
         return "%s could not be asked" % (about or _place_name(place, home))
+    if verdict == UNSTARTABLE:
+        return unstartable_short(place, about or name)
     if verdict == NOT_LOOKED and words:
         return words
     return None
@@ -9777,9 +9900,10 @@ def verdict_remedy(entry, home):
     if verdict == ABSENT:
         if name != "mutool" or place == DEFAULT_DISTRO:
             return None
-        if place == WINDOWS:
-            return ("Install mutool for Windows (%s), then restart Sublime."
-                    % SEE_README)
+        if place == native_place():
+            return ("Install mutool%s (%s), then restart Sublime."
+                    % (" for Windows" if sys.platform == "win32" else "",
+                       SEE_README))
         return ("Install mutool inside %s (%s), then restart Sublime."
                 % (place, SEE_README))
     if verdict == UNAVAILABLE:
@@ -9800,6 +9924,11 @@ def verdict_remedy(entry, home):
             CHOOSE_TOOLS)
     if verdict == FAILED:
         return ASK_AGAIN
+    if verdict == UNSTARTABLE:
+        # The tool named, never "it"; no "for now", no ASK_AGAIN: a restart
+        # cannot help until what keeps it from starting is fixed (D0.3).
+        return "Fix what keeps %s from starting, then restart Sublime." \
+            % _cannot_start(place, about or name)
     return None
 
 
@@ -9836,10 +9965,13 @@ class ToolNotice:
     """What a tab opened through R-AUTO's cross or Poppler rows says
     (R-BOX): its `kind` (A1, A2, B, B_FAILED), the box's text and the bar's
     line for a PDF, `noted` -- False when its verdict list holds a failed
-    place (b', or a2 after a Windows mutool that did not answer): a box
-    shown once per session, never noted -- and `key`, what the note keys
-    it by (R-BOX's F6, SA6-6): the location, the kind, the tool's path and
-    version, and every mutool verdict with its words."""
+    place (b', or a2 after a Windows mutool that could not be asked: a
+    timeout, a kill): a box shown once per session, never noted; one that
+    could not be started (UNSTARTABLE, D0) is noted, its launch text in
+    the key -- and `key`, what the note keys it by (R-BOX's F6, SA6-6):
+    the location, the kind, the tool's path, its version for a1 and a2,
+    and every mutool verdict by its entry (about, value), never its
+    words."""
 
     def __init__(self, kind, home, backend, verdicts):
         self.kind = kind
@@ -9857,10 +9989,15 @@ class ToolNotice:
 
     @property
     def key(self):
+        """The note's key: its version slot holds the tool's version only
+        for a1 and a2, whose text names it; for b and b' it is '' -- his
+        "once per (location, tool) ever", and Poppler's version is named in
+        no text (an upgrade in place is the same Poppler)."""
+        version = str(getattr(self.tool, "version", "") or "") \
+            if self.kind in (A1, A2) else ""
         return [self.home.casefold(), self.kind, self.tool_path,
-                str(getattr(self.tool, "version", "") or "")] + [
-            [entry[0], entry[2], entry[4], entry[5]]
-            for entry in self.verdicts]
+                version] + [[entry[0], entry[2], entry[4], entry[5]]
+                            for entry in self.verdicts]
 
     def _own(self):
         return next((entry for entry in self.verdicts
@@ -9925,12 +10062,13 @@ class ToolNotice:
 
 def tool_notice(home, backend, verdicts):
     """The ToolNotice of a tab opened with `backend` by the location whose
-    own place is `home` (WINDOWS, or X's name) and whose lookup gave
-    `verdicts`, or None: off Windows; a tool of the location's own side; a
+    own place is `home` (native_place(), or X's name) and whose lookup
+    gave `verdicts`, or None: a tool of the location's own side; the other
+    side's mutool off Windows (a1 and a2 are WSL's: there is none); a
     "poppler" backend setting (no mutool was looked for, so no box); and a
     tab whose tool the verdicts do not describe (it opened under another
-    answer)."""
-    if sys.platform != "win32" or backend is None or not home:
+    answer). Box b and b' show on every OS (xplat-fix part 1, V5)."""
+    if backend is None or not home:
         return None
     verdicts = [_verdict(entry) for entry in verdicts or ()]
     mutool = [entry for entry in verdicts if entry[1] == "mutool"]
@@ -9940,11 +10078,13 @@ def tool_notice(home, backend, verdicts):
     name = getattr(backend, "name", "")
     mode = getattr(backend, "mode", None)
     if name == "mupdf":
+        if sys.platform != "win32":
+            return None
         if own is None or own[2] == FOUND:
             return None
-        if home == WINDOWS and mode == "wsl":
+        if home == native_place() and mode == "wsl":
             kind = A2
-        elif home != WINDOWS and mode == "native":
+        elif home != native_place() and mode == "native":
             kind = A1
         else:
             return None
@@ -10078,7 +10218,7 @@ def resolve(plan):
     distro = plan.get("distro")
     windows = sys.platform == "win32"
     trouble, verdicts, memo = [], [], {}
-    own_place = distro or (WINDOWS if windows else "")
+    own_place = distro or native_place()
     own_failed = cross_failed = False
     chosen = share = None
     from_cross = False

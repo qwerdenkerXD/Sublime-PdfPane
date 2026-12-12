@@ -2,19 +2,21 @@
 order step 5: ~/.claude-scratch/pdfpane/tool-map/design.md and the revs it
 keeps -- R-AUTO's boxes, R-TEXT, R-BOX, the note). Rows T5''' (the box at
 every load route), T37 and T51 (once per location and tool, the note), T38
-and T50 (when a box shows: in front, Sublime the foreground program, no
-modal out; the retries), T48 (b': never noted), T56 (WSL unavailable: b,
-noted), T41 (a wrong entry named), T26'' (nothing written to the settings),
-T7'' (no Cancel), B4'' and B7'' (through pdfpane_modal, noted before it
-shows), T49 (off Windows: none) and (c)'s status line. The texts' words are
+and T50 (when a box shows: its tab in front, no modal out, whatever program
+is in front -- T38-nowait, T38-notick; the retries), T48 (b': never noted),
+T56 (WSL unavailable: b, noted), T41 (a wrong entry named), T26'' (nothing
+written to the settings), T7'' (no Cancel), B4'' and B7'' (through
+pdfpane_modal, noted before it shows), T49' (box b and b' off Windows,
+xplat-fix part 1 §D) and (c)'s status line. The texts' words are
 tests/test_renderer.py's TestToolTexts.
 
 The fake Sublime is matches_probe's, as toolmap_probe's: a file named
 "deb-..." lies inside WSL's Debian, anything else on Windows' own side;
 a lookup is viewer.resolve, answered per location with a fake backend and
 the verdicts R-AUTO's row gives. Windows is sys.platform "win32" around
-each landing; the foreground test's user32 is a stand-in, and the box is
-the stub's message_dialog, recorded.
+each landing, Linux and macOS the harness's on_platform; user32 is a
+stand-in that counts every call (a box's moment makes none), and the box
+is the stub's message_dialog, recorded.
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
     cd "$D" && python3 notice_probe.py
@@ -87,12 +89,12 @@ class Poppler(GeometryBackend):
     supports_outline = False
     supports_invert = False
 
-    def __init__(self):
+    def __init__(self, path="C:\\Poppler\\bin\\pdftoppm.exe",
+                 version="pdftoppm 24.02.0"):
         GeometryBackend.__init__(self, n=6)
         self.mode = "native"
-        self.tools = {"pdftoppm": spec(
-            "pdftoppm", ["C:\\Poppler\\bin\\pdftoppm.exe"], "native",
-            "pdftoppm 24.02.0")}
+        self.tools = {"pdftoppm": spec("pdftoppm", [path], "native",
+                                       version)}
 
 
 #: The palette command the texts name (a literal here, so the probe runs
@@ -115,6 +117,11 @@ UNAVAILABLE = (R.DEFAULT_DISTRO, "mutool", R.UNAVAILABLE, NODISTRO, "")
 TIMED_OUT = (R.DEFAULT_DISTRO, "mutool", R.FAILED,
              "PdfPane stopped its probe after 10 s", "")
 POPPLER_FOUND = ("Windows", "pdftoppm", R.FOUND, "", "")
+#: Off Windows (xplat-fix part 1 §D): this system's place by its OS, a
+#: Poppler at the system's own path.
+POPPLER_L = Poppler("/usr/bin/pdftoppm")
+ABSENT_L = ("Linux", "mutool", R.ABSENT, "", "", "")
+POPPLER_FOUND_L = ("Linux", "pdftoppm", R.FOUND, "", "", "")
 WRONG = ("Debian", "mutool", R.ENTRY_WRONG,
          "wsl_mutool_paths' Debian entry is set to '/opt/x/mutool', which "
          "does not run as mutool. Fix or clear that setting (%s)."
@@ -163,23 +170,25 @@ sublime.yes_no_cancel_dialog = lambda *a, **k: OTHER_DIALOGS.append(a) or 0
 
 
 class FakeUser32:
-    """GetForegroundWindow / GetWindowThreadProcessId: the foreground
-    window's process through the out-parameter, the return value a thread
-    id (F7)."""
+    """user32 as viewer's _USER32 seam holds it: `pid` the program in front
+    (another one's: 999), and every call into it counted. A box's moment
+    makes none since his 2026-12-12 words ("it doesn't need to wait for
+    the window to be in front", "even on Windows it doesn't need to
+    wait"): the foreground test is gone."""
     SUBLIME = 4100
 
     def __init__(self):
         self.pid = self.SUBLIME
-        self.thread = 977
         self.calls = 0
 
-    def GetForegroundWindow(self):
-        return 0x1234
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
 
-    def GetWindowThreadProcessId(self, hwnd, ref):
-        self.calls += 1
-        ref._obj.value = self.pid
-        return self.thread
+        def call(*args, **kwargs):
+            self.calls += 1
+            return 0
+        return call
 
 
 USER32 = FakeUser32()
@@ -222,7 +231,7 @@ def fresh_world(answers, note=True):
     V._verdicts = tuple(tuple(v) for v in verdicts)
     V._discovery_started, V._discovery_key = True, None
     V._share, V._cross_distro = None, None
-    for name in ("_BOX_PENDING", "_NOTED", "_USER32", "_SUBLIME_PID"):
+    for name in ("_BOX_PENDING", "_NOTED", "_USER32"):
         if not hasattr(V, name):
             setattr(V, name, [])
     V._BOX_PENDING[:] = []
@@ -234,7 +243,6 @@ def fresh_world(answers, note=True):
         except OSError:
             pass
     V._USER32[:] = [(ctypes, USER32)]
-    V._SUBLIME_PID[:] = [FakeUser32.SUBLIME]
     USER32.pid = FakeUser32.SUBLIME
     USER32.calls = 0
     BOXES[:] = []
@@ -469,46 +477,52 @@ with windows():
 check("T38 not in front: no box; its activation brings it",
       hidden == [] and len(BOXES) == 1, repr((hidden, BOXES)))
 
-fresh_world(DEB_A1)
-window, views = window_of(["deb-g.pdf"], "deb-g.pdf")
-USER32.pid = 999                        # another program in front
-with windows():
-    open_tab(views["deb-g.pdf"])
-    behind = list(BOXES)
-    asked = USER32.calls
-    V._tick()
-    sublime.drain()
-    still = list(BOXES)
-    ticks_ask = USER32.calls - asked
-    USER32.pid = FakeUser32.SUBLIME     # he comes back to Sublime
-    V._tick()
-    sublime.drain()
-check("T38 Sublime not the foreground program: no box; each tick looks once "
-      "while one is pending; the tick after his return shows it (startup, "
-      "once Sublime is in front)",
-      behind == [] and still == [] and ticks_ask == 1 and len(BOXES) == 1,
-      repr((behind, still, ticks_ask, len(BOXES))))
-calls = USER32.calls
-with windows():
-    V._tick()
-    sublime.drain()
-check("T38 no box pending (the one shown): the tick makes no foreground call",
-      len(BOXES) == 1 and USER32.calls == calls, repr(USER32.calls - calls))
+# T38-nowait (xplat-fix part 1 §D, his words 2026-12-12): another program
+# in front holds no box back, on Windows and off it -- the box shows at the
+# landing's look, and nothing asks which program is in front. Revert: the
+# foreground check back in consider_boxes (red on win32).
+# Off Windows a1 is not WSL's to show: there a Poppler tab's box b.
+NOWAIT = {"win32": (DEB_A1, "deb-g.pdf"),
+          "linux": ({None: (POPPLER_L, [ABSENT_L, POPPLER_FOUND_L])},
+                    "c-g.pdf")}
+for label, platform in (("Windows", "win32"), ("Linux", "linux")):
+    answers, name = NOWAIT[platform]
+    fresh_world(answers)
+    window, views = window_of([name], name)
+    USER32.pid = 999                    # another program in front
+    with (windows() if platform == "win32"
+          else sublime.on_platform("linux")):
+        open_tab(views[name])
+    check("T38-nowait (%s) another program in front: the box shows on the "
+          "landing's look, no foreground call" % label,
+          len(BOXES) == 1 and USER32.calls == 0,
+          repr((len(BOXES), USER32.calls)))
 
+# T38-notick: a box pending for a tab not in front waits for that tab's
+# activation, which looks again; the tick looks no more (its retry went with
+# the foreground wait). Revert: the tick's retry_boxes() back (the count red).
 fresh_world(DEB_A1)
-window, views = window_of(["deb-o.pdf"], "deb-o.pdf")
-USER32.pid = 999
-USER32.thread = FakeUser32.SUBLIME      # the RETURN value is a thread id
-with windows():
-    open_tab(views["deb-o.pdf"])
-    behind = list(BOXES)
-    USER32.thread = 977
-    USER32.pid = FakeUser32.SUBLIME
-    V._tick()
-    sublime.drain()
-check("T50 (F7) the foreground test reads the out-parameter: a thread id "
-      "equal to Sublime's pid does not pass; Sublime's pid there does",
-      behind == [] and len(BOXES) == 1, repr((behind, BOXES)))
+window, views = window_of(["deb-n.pdf", "c.pdf"], "c.pdf")
+looks = []
+real_consider = V.consider_boxes
+V.consider_boxes = lambda: (looks.append(1), real_consider())
+try:
+    with windows():
+        open_tab(views["deb-n.pdf"])
+        pending = list(V._BOX_PENDING)
+        del looks[:]
+        V._tick()
+        sublime.drain()
+        ticked = len(looks)
+        window._front = window._focused = views["deb-n.pdf"]
+        V.activated(views["deb-n.pdf"])
+        sublime.drain()
+finally:
+    V.consider_boxes = real_consider
+check("T38-notick a pending box: the tick posts no look; its tab's "
+      "activation shows it",
+      len(pending) == 1 and ticked == 0 and len(BOXES) == 1,
+      repr((pending, ticked, len(BOXES))))
 
 fresh_world(DEB_A1)
 window, views = window_of(["deb-m.pdf"], "deb-m.pdf")
@@ -557,7 +571,8 @@ B_PRIME = (
     "\u2026.")
 FAILED_ROW = {None: (POPPLER, [ABSENT_WIN, TIMED_OUT, POPPLER_FOUND])}
 shown, view = landing_boxes(FAILED_ROW, note=True, name="c-b.pdf")
-bar = V.for_view(view).backend_note()
+with windows():                         # the bar is read at its read
+    bar = V.for_view(view).backend_note()
 check("T48 b': Windows absent, WSL's default distribution failed, a Windows "
       "Poppler: Poppler, box b' with the words, restart Sublime to ask again",
       shown == [B_PRIME], repr(shown))
@@ -611,10 +626,11 @@ shown, view = landing_boxes({None: (UBUNTU, [ABSENT_WIN, FOUND_UBU])},
                             note=True, name="c-2.pdf")
 check("T26'' a Windows PDF with WSL's default distribution's mutool: box a2",
       shown == [A2_TEXT], repr(shown))
-check("T26'' a2's bar line", V.for_view(view).backend_note() == (
+with windows():                         # the bar is read at its read
+    a2_bar = V.for_view(view).backend_note()
+check("T26'' a2's bar line", a2_bar == (
     "c-2.pdf: Ubuntu-24.04's mutool (no mutool on the PATH Sublime started "
-    "with; slower saves of large PDFs)",), repr(V.for_view(view)
-                                                .backend_note()))
+    "with; slower saves of large PDFs)",), repr(a2_bar))
 
 
 # ===================================================================== T41
@@ -636,20 +652,101 @@ check("T41 ... and the bar line names it",
       repr(V.for_view(view).backend_note()))
 
 
-# ===================================================================== T49
-fresh_world(DEB_A1)
-window, views = window_of(["deb-l.pdf"], "deb-l.pdf")
-open_tab(views["deb-l.pdf"])
-check("T49 off Windows: no box, the bar master's, no note",
-      BOXES == [] and V.for_view(views["deb-l.pdf"]).backend_note() == ()
-      and note_file() is None and USER32.calls == 0,
-      repr((BOXES, V.for_view(views["deb-l.pdf"]).backend_note())))
-fresh_world({None: (POPPLER, [ABSENT_WIN, POPPLER_FOUND])})
-window, views = window_of(["c-l.pdf"], "c-l.pdf")
-open_tab(views["c-l.pdf"])
-check("T49 off Windows a Poppler tab keeps master's note",
-      V.for_view(views["c-l.pdf"]).backend_note() == ("view only (poppler)",)
-      and BOXES == [], repr(V.for_view(views["c-l.pdf"]).backend_note()))
+# ============================================================== T49' (V5)
+# xplat-fix part 1 §D: box b and b' on every OS -- this system's place named
+# by its OS, its search's folders in the box, "no mutool found" on the bar,
+# the note keyed without Poppler's version (an upgrade in place is the same
+# Poppler). a1 and a2 stay WSL's (f). Reverts: the win32 gate back in
+# tool_notice ((a) red); take_notice's R.WINDOWS ((c), (e) red); the
+# version back in b's key ((d)'s other version red); the mupdf branch's
+# gate dropped ((f) red).
+B_OFF = {"linux": ("Linux", "/usr/bin/pdftoppm",
+                   "/usr/local/bin, /usr/bin or /bin"),
+         "darwin": ("macOS", "/opt/homebrew/bin/pdftoppm",
+                    "/opt/homebrew/bin, /usr/local/bin, /opt/local/bin or "
+                    "/usr/bin")}
+
+
+def b_off(pdf, folders):
+    return (
+        "%s opened view only, with Poppler. No mutool on the PATH Sublime "
+        "started with or in %s.\n\nWithout mutool PdfPane cannot do "
+        "searching, links, annotations, the outline, the scheme, readable "
+        "and invert appearances, SyncTeX, and cannot make or save marks.\n\n"
+        "Install mutool (see PdfPane's README), then restart Sublime. To "
+        "choose a mutool PdfPane did not find: PdfPane: Choose the tools"
+        "\u2026." % (pdf, folders))
+
+
+def landing_on(platform, answers, note=False, name="c-l.pdf"):
+    """landing_boxes under `platform` (on_platform): the boxes shown with
+    the note file at each, the tab's bar, its view."""
+    fresh_world(answers, note=note)
+    window, views = window_of([name], name)
+    with sublime.on_platform(platform):
+        open_tab(views[name])
+        bar = V.for_view(views[name]).backend_note()
+    return list(BOXES), bar, views[name]
+
+
+def one_more_tab(platform, name):
+    window = sublime._windows[0]
+    other, _p = pdf_view(name)
+    window.add(other, select=True)
+    window._front = window._focused = other
+    with sublime.on_platform(platform):
+        open_tab(other)
+
+
+for platform, (place, path, folders) in B_OFF.items():
+    tag = "T49' (%s)" % place
+    absent = (place, "mutool", R.ABSENT, "", "", "")
+    found = (place, "pdftoppm", R.FOUND, "", "", "")
+    row = {None: (Poppler(path), [absent, found])}
+    boxes, bar, view = landing_on(platform, row, note=True)
+    key = [place.casefold(), "b", path, "", [place, "absent", "", ""]]
+    check("%s (a) box b once, its words, through a pdfpane_modal about the "
+          "buffer" % tag, [(text, about) for text, about, _n in boxes]
+          == [(b_off("c-l.pdf", folders), view.buffer_id())], repr(boxes))
+    check("%s (b) the bar" % tag,
+          bar == ("c-l.pdf: view only (Poppler) -- no mutool found",),
+          repr(bar))
+    check("%s (c) the note's key, written before the box shows" % tag,
+          boxes and key in (boxes[0][2] or []) and note_file() == [key],
+          repr((boxes[:1], note_file())))
+    one_more_tab(platform, "c-l2.pdf")
+    second = len(BOXES)
+    restart = landing_on(platform, row)[0]
+    newer = landing_on(platform, {None: (Poppler(path, "pdftoppm 25.01.0"),
+                                         [absent, found])})[0]
+    moved = landing_on(platform, {None: (Poppler("/opt/other/bin/pdftoppm"),
+                                         [absent, found])})[0]
+    check("%s (d) no further box: a second PDF, a restart with the note "
+          "kept, a Poppler of another version at the same path; one for a "
+          "Poppler at another path" % tag,
+          second == 1 and restart == [] and newer == [] and len(moved) == 1,
+          repr((second, restart, newer, len(moved))))
+    failed = (place, "mutool", R.FAILED,
+              "PdfPane stopped its probe after 20 s", "", "")
+    frow = {None: (Poppler(path), [failed, found])}
+    shown, fbar, _v = landing_on(platform, frow, note=True)
+    one_more_tab(platform, "c-l3.pdf")
+    check("%s (e) b': its words, once per session, never noted" % tag,
+          [text for text, _a, _n in BOXES] == [
+              "c-l.pdf opened view only, with Poppler, for now. %s could not "
+              "be asked: PdfPane stopped its probe after 20 s. Restart Sublime "
+              "to ask again.\n\nTo choose a mutool PdfPane did not find: "
+              "PdfPane: Choose the tools\u2026." % place]
+          and note_file() in (None, []), repr((BOXES, note_file())))
+    fresh_world(DEB_A1)
+    window, views = window_of(["deb-l.pdf"], "deb-l.pdf")
+    with sublime.on_platform(platform):
+        open_tab(views["deb-l.pdf"])
+        note = V.for_view(views["deb-l.pdf"]).backend_note()
+    check("%s (f) a WSL-shaped mupdf answer off Windows (master's T49): no "
+          "box, no bar line, no note" % tag,
+          BOXES == [] and note == () and note_file() is None
+          and USER32.calls == 0, repr((BOXES, note)))
 shown, view = landing_boxes({None: (POPPLER, [
     ("Windows", "pdftoppm", R.FOUND, "", "")])}, note=True, name="c-q.pdf")
 control, view = landing_boxes({None: (POPPLER, [ABSENT_WIN, POPPLER_FOUND])},
@@ -735,27 +832,6 @@ check("F6 a landing under an older answer: no notice -- no box, master's bar",
       BOXES == [] and note == ("the Windows mutool (1.29.0) is found now -- "
                                "PdfPane: Reopen with the tool now set",)
       and loaded(view), repr((BOXES, note)))
-
-
-# The foreground test that cannot be read answers True: the box shows (the
-# declared X-BOX-BEHIND), with one console line.
-class BrokenUser32(FakeUser32):
-    def GetForegroundWindow(self):
-        raise OSError("no user32 here")
-
-
-fresh_world(DEB_A1)
-V._USER32[:] = [(ctypes, BrokenUser32())]
-if hasattr(V, "_FOREGROUND_SAID"):
-    V._FOREGROUND_SAID[:] = []
-said = io.StringIO()
-window, views = window_of(["deb-y.pdf", "deb-z.pdf"], "deb-y.pdf")
-with windows(), contextlib.redirect_stdout(said):
-    open_tab(views["deb-y.pdf"])
-check("F6 the foreground unreadable: the box shows, one console line",
-      len(BOXES) == 1 and said.getvalue().count(
-          "which program is in front could not be read") == 1,
-      repr((len(BOXES), said.getvalue()[-200:])))
 
 
 # ====================================================================== (c)

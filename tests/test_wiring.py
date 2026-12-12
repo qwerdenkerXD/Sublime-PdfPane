@@ -5704,12 +5704,11 @@ STATE = {
                # moment (a reload's new Viewers want theirs again at their
                # landings, unless noted); the noted keys, read again from
                # the note file; this session's never-noted boxes (a plugin
-               # reload forgets them: X-BOX-RELOAD); the foreground test's
-               # user32 and Sublime's pid, loaded again; lines said once.
+               # reload forgets them: X-BOX-RELOAD); read_scale's user32,
+               # loaded again; lines said once.
                "_BOX_PENDING": "restart", "_NOTED": "restart",
                "_SAID_THIS_SESSION": "restart", "_NOTE_SAID": "restart",
-               "_USER32": "restart", "_SUBLIME_PID": "restart",
-               "_FOREGROUND_SAID": "restart",
+               "_USER32": "restart",
                # Preferences' ui_scale (077): read once per plugin load,
                # since Sublime applies it only at a start.
                "_UI_SCALE": "restart",
@@ -8234,11 +8233,13 @@ class TestToolTrouble(unittest.TestCase):
                 where = owner if isinstance(owner, tuple) else (
                     "renderer.py", owner)
                 self.assertEqual(writers, [where])
-        # "X could not be started" is tool_trouble's own sentence, the
-        # second owner of those words (R3-2's table).
+        # "X could not be started" is one constant's, the second owner of
+        # those words (R3-2's table): tool_trouble's for a set path, and
+        # since xplat-fix D0 the UNSTARTABLE verdict's and search entry's
+        # short form too (unstartable_short).
         self.assertEqual([(m, o) for m, o, text in owned
                           if text == "%s could not be started"],
-                         [("renderer.py", "tool_trouble")])
+                         [("renderer.py", "NOT_STARTED_SHORT")])
         self.assertEqual(look_again, 'PdfPane looks again when "backend", '
                          '"mutool_path" or "pdftoppm_path" changes, or at a '
                          'restart of Sublime.')
