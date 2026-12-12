@@ -375,9 +375,10 @@ check("a new page appearance keeps the pictures in view until the new look "
       "appearance %s" % zv.appearance)
 zv.view.style = lambda: {"background": "#fdf6e3", "foreground": "#586e75"}
 zv.restyle()
-check("a new scheme tint does NOT -- the old pixels are the wrong ones",
+check("a new scheme tint keeps them too, until the new tint lands (his "
+      "decision 2026-12-12: both swap in one step, no blank)",
       zv.tint == (0x586e75, 0xfdf6e3)
-      and "OLD1" not in zv.html(1) and "NEW0" not in zv.html(0),
+      and "OLD1" in zv.html(1) and "NEW0" in zv.html(0),
       "tint %r" % (zv.tint,))
 V.settings().erase(V.APPEARANCE_SETTING)
 del zv.view.style

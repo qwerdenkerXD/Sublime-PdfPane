@@ -4957,10 +4957,11 @@ one invalidate with stretch, pp. 1-3 on their old raster, p. 4 out of sight the 
 the new raster over the old in one step; 8 rows red on master 47c7a68); `bands_probe.py` bands-4 "a new tint" (scheme,
 readable; the real `restyle` and renderer: the old raster stays with its own render's bands); `keep_pixels_probe.py`
 K13 (was "a change of colour drops the previous build's pixels"), K13b, A2 (was "a tint during the read drops the
-kept pages"), R10t (new), all through the real `restyle` with the tint moved (`new_tint`); `window_probe.py` W3 now
-stretches as restyle does. Reverts (`~/.claude-scratch/pdfpane/tint-swap/work/plant.py`, each alone on a copy,
+kept pages"), R10t (new), all through the real `restyle` with the tint moved (`new_tint`); `ui_probe.py`'s "a new
+scheme tint does NOT -- the old pixels are the wrong ones" is now "a new scheme tint keeps them too"; `window_probe.py`
+W3 now stretches as restyle does. Reverts (`~/.claude-scratch/pdfpane/tint-swap/work/plant.py`, each alone on a copy,
 pycache purged, `PYTHONDONTWRITEBYTECODE=1`; logs `tint-swap/logs/rv/`): R1 restyle's tint branch back to a plain
-`invalidate()`: appearance T 8, bands-4 tint 2, K13, A2, R10t red; R2 a stretch with the reads open drops the previous
+`invalidate()`: appearance T 8, bands-4 tint 2, K13, A2, R10t, ui_probe's tint row red; R2 a stretch with the reads open drops the previous
 build: K13, R10t (and H8) red; R3 a stretch with nothing reading drops it: A2 red. Docs: VERIFY's §8f eye box and
 *The swap, no blink* reworded (no count change).
 
