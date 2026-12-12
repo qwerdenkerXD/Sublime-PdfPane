@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**134 boxes are open. The 61 marked [dev rig] are the dev rig's, not yours.** The
+**128 boxes are open. The 55 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -457,33 +457,28 @@ of it is your eye, the box below.
 
 Four cases you already confirmed on 2026-11-07 are not repeated here: shift+click
 beside a `.tex`, *Open as Text* and back, an encrypted PDF by a click with
-Escape, and Split View with marks. The routes below are the dev rig's, recorded;
-your eye on their clips is the box after them.
+Escape, and Split View with marks. The dev rig ran this section's routes on 571d9d1
+(2026-12-12, `~/.claude-scratch/pdfpane/vhH/answers.md`): six of its boxes are in
+*Answered*; the forward search's is open again for the rig's re-run of the refused
+press, and your eye on the clips is the box after it.
 
-- [ ] [dev rig] **A side-bar click stays a tab.** Click a PDF in the side bar, then a
-      `.txt`. **Working:** the PDF stays as a tab, as the README says (since the
-      take-over, 2026-12-06, a side-bar single click gives a full PdfPane tab).
-- [ ] [dev rig] **A file that is not a PDF.** Click `not-a-pdf.pdf`. **Working:**
-      Sublime's own view at that place and no error box (read whether a blank moment
-      comes first: the old box's "a blank moment" predates the take-over). With a
-      shift+click beside a `.tex`, both stay side by side.
-- [ ] [dev rig] **A right click on an encrypted PDF.** **Working:** the prompt comes
-      under the menu; Escape closes the menu, Escape again the prompt.
-- [ ] [dev rig] **Two groups.** With the `.tex` in one group and the PDF in the other,
-      right click the PDF in the side bar. **Working:** *Open as Text* is there and
-      opens in the PDF's group.
-- [ ] [dev rig] **Auto-open off.** A 5 MB PDF by a click. **Working:** it stays
-      Sublime's view, with no pages and no refused save.
-- [ ] [dev rig] **An encrypted PDF open as bytes.** *Open in PdfPane* asks first.
-      **Working:** Escape leaves the text as it was.
 - [ ] [dev rig] **Forward search while a build writes the PDF.** **Working:** no
       second tab left behind, and the keyboard stays in the `.tex`, also on a press
       PdfPane refuses ("… is changing on disk -- try again in a moment"), the refusal
       line on the `.tex`'s bar (his decision 2026-12-12; on 571d9d1 the rig saw the
       keyboard left on the PDF on 2 of 18 presses, exactly the refused ones).
-- [ ] **Your eye, on the clips of the routes above** (once the rig ran them): each
-      run's `record.mkv` from the click to the first page. **Report:** any frame of
-      text before pages, on any route.
+- [ ] **Your eye, on the clips of this section's routes.** The rig's textscan found no
+      text frame before pages on 79 PDF routes in 21 runs (its control: not-a-pdf.pdf's
+      text caught on all 12 of its routes). The clips, in
+      `PdfPane-DevRig/runs/<run>/clip-FROM-TO.mp4` (4215 #1; the full list in vhH's
+      answers.md): `134818-n810` 134900.800-134902.000 (a side-bar click on verify.pdf:
+      empty view, placeholder, page 1); `134931-n812` 135013.000-135014.000 (not-a-pdf.pdf:
+      an empty view ~0.2-0.3 s, then its text, by design); `135057-n815`
+      135139.600-135145.000 (the encrypted right click: menu, prompt, two Escapes);
+      `135630-n824` 135755.500-135756.600 (forward search opening fw.pdf beside: an empty
+      half, placeholder, page); `135902-n826` 135943.550-135944.500 (R1 click),
+      140012.750-140013.700 (R5, the 5.3 MB rot.pdf), 140043.600-140044.700 (R7
+      `window.open_file`). **Report:** any frame of text before pages, on any route.
 - [ ] **Explorer's Open With with Sublime closed** (the rig cannot: Explorer and
       your own file association) (new, 2026-12-09, the cold start, PLAN "Cold start"). Close
       Sublime. In Explorer, right click a PDF, *Open with* ▸ Sublime Text (or double-click one if PDFs open in
@@ -1333,6 +1328,12 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] §8i, a clone in a second window: find and Back (47c7a68, 2026-12-12, 4215 ×2 + 4213)? | **Yes, identical each run.** The tab on p. 3, its clone torn off to a new window at p. 40: typing "without" → p. 4 (1 of 3), Enter p. 5, F3 p. 9, F3 p. 4; a link on p. 15 → p. 7, alt+left back to p. 15 at the exact y; the clone's bar names its own page at each step; the tab stays on p. 3; no traceback. Record: `~/.claude-scratch/pdfpane/vhG/answers.md`. |
 | [dev rig] §15, RQ-W: P' in a second window, the first focused -- does the first click reach the phantom, which window's front view runs the command, does a window-1 sheet hold window 2's point (47c7a68, 2026-12-12, 4215 ×2 + 4213, 12 clicks)? | **The first click follows the link; the command runs in the CLICKED view (window 2); a window-1 sheet can hold the point by geometry but is never asked.** PLAN, *Links in side by side and Split View*. Record: `~/.claude-scratch/pdfpane/rqw/answers.md`. |
 | [dev rig] §10, R28 and R45: a keyed PDF tab with a Split View clone dragged to another group, within its group, out to a window and back; the mark written once (3774189, the drag fix; 2026-12-12, 4215 ×2 + 4213)? | **Yes, after the fix** (on 47c7a68 and 9f8f420 the clone took the document during the drag and no save wrote: class 1, PLAN's R45/R28 note). 54 drags: g28 3/3, g45 3/3 and with the clone torn off first 3/3, six fresh tabs 18/18, the reorder past the clone 3/3, a focus-lost save during the drag 3/3 — the Viewer kept, the clone stays a clone, each mark written once, no 'is open in this tab now', no traceback. Every on_pre_move had its on_post_move and the move record was empty after each; no main-thread timeout ran inside any of 55 brackets. Escape does not cancel a tab drag; a drop at its own place is a full bracket; a release on the status bar tears the tab off. The master control the same day still loses the Viewer. Record: `~/.claude-scratch/pdfpane/dragacc/answers.md`. |
+| [dev rig] A side-bar click stays a tab (§11; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: verify.pdf by a click is a full keyed PdfPane tab (not semi, not transient) and stays, the same view, after b.txt (a semi preview beside it) and n.tex (replacing that preview). Record: `~/.claude-scratch/pdfpane/vhH/answers.md`. |
+| [dev rig] A file that is not a PDF (§11; 571d9d1, 2026-12-12, 4215 ×2 + 4213, three arms each)? | **Sublime's declined view at the clicked place, no box**, the bar *could not open not-a-pdf.pdf -- see the console*; a shift+click beside n.tex leaves both side by side. **A blank moment first, 211-467 ms** (12 routes): an empty PdfPane tab ~150 ms, then Sublime's view. Declared class 3, X-NOTPDF-BLANK (PLAN, the take-over; the main session's call). Record: vhH's answers.md. |
+| [dev rig] A right click on an encrypted PDF (§11; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: the menu up at +10-35 ms, the password prompt at +200-400 ms under it with the menu still up; Escape closes the menu, Escape again the prompt; the locked tab says it needs a password. Record: vhH's answers.md. |
+| [dev rig] Two groups (§11; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Yes, 3/3**: the side-bar menu has *Open as Text*, and it opens in the PDF's group [1,0], n.tex untouched at [0,0]. Record: vhH's answers.md. |
+| [dev rig] Auto-open off (§11; `auto_open_pdfs` false; 571d9d1, 2026-12-12, 4215 ×2 + 4213)? | **Sublime's preview, no pages, no box, 3/3.** ctrl+s is not refused, and Sublime rewrites the PDF (5,367,012 → 5,366,879 B): declared X-SUBLIME-TEXTSAVE, his decision 2026-11-03 (no guard against Sublime's own save). Record: vhH's answers.md. |
+| [dev rig] An encrypted PDF open as bytes (§11; 571d9d1, 2026-12-12, 4215 ×2 + 4213; side bar and palette)? | **Yes, 3/3**: *Open in PdfPane* asks first, the byte view unchanged under the prompt; Escape leaves the view as it was (same text, not dirty). Record: vhH's answers.md. |
 | [dev rig] Deleted with Sublime closed (§8j): `Packages/User/PdfPane/` deleted, then Sublime started with a PDF tab restored; does *"Unable to find"* appear first, does the tab come back in its scheme, is the folder written again (0cc60fc, 2026-12-11, 4215 + 4213)? | **It appears first, as three modal boxes**: at the window's first activation Sublime shows *"Error loading colour scheme Packages/User/PdfPane/Pages 303841 d8dee9.hidden-color-scheme: Unable to find …"* [OK] three times, one after the other, and the console fills with more than 50 such error lines around PdfPane's own *"Sublime has not listed … after 5 s"*. After the boxes the folder is written again and the tab is in its scheme (#303841, p. 12 kept). The boxes are inferred to be Sublime's own error for a missing scheme (unmeasured with PdfPane off). README's *"harmless while Sublime is closed"* was false and is corrected; declared in PLAN (class 3, the main session's call; an existence check at activation is not built). Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 546; shots `vhB/shots/546-console-*.png`, `vhB/runs/20261211-141536-e2r-4215/08-546-restored-first.png`. |
 | [dev rig] Deleted while Sublime runs (§8j): the folder deleted, then a PDF opened; what does the tab draw against the scheme, and does the console say *"Unable to find"* (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Modal boxes, and white**: Sublime's *"Error loading colour scheme … Unable to find …"* box three times at the open, then once at every later activation of a PDF tab (6 in a run), and the same text as console error lines; both tabs, the new one and the one already open, draw on white (`style()` background #ffffff against Mariana's #303841), the hidden line's caret visible at the right of the page line; the folder stays absent until the next start. Inferred to be Sublime's own error for a missing scheme (unmeasured with PdfPane off); README corrected, declared in PLAN (class 3, the main session's call; an existence check at activation is not built). Optional shots: `vhB/runs/20261211-140242-e3-4215/{25-553-b-open,36-console-553}.png`. Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 553. |
 | [dev rig] Undo on a tab PdfPane could not open (§10b; your list 3): ctrl+z and *Edit ▸ Undo* there, and is the Edit menu's *Undo* row enabled (0cc60fc, 2026-12-11, 4215 ×2 + 4213)? | **Both say** *PdfPane: x.pdf is not open in this tab -- not undone; PdfPane: Reload tries again*, word for word; the row reads *Undo Pdf Pane Replace* and is **enabled** (read with `GetMenuState` on the open menu; the control, a new text view's *Undo*, reads greyed). Nothing visual left. Record: `~/.claude-scratch/pdfpane/vhB/answers.md`, 698. |

@@ -2283,6 +2283,10 @@ the prototype measured the take-over at 0.097 GB peak and page 1 in 1.31-1.37 s.
   the take with another view in front would leave the flag set, and the next take would hand the side bar the keyboard
   (nothing lost; a click puts it back).
 - **X-TAKE-PLAIN:** Open in PdfPane on a declined view still in its first read opens a tab beside it (`plain_view`).
+- **X-NOTPDF-BLANK** (the dev rig's §11 box 2, 571d9d1, 2026-12-12, `~/.claude-scratch/pdfpane/vhH/answers.md`): a
+  file named `.pdf` that is not a PDF (not-a-pdf.pdf) opened by a click shows a blank moment of 211-467 ms first (12
+  routes, 4215 ×2 + 4213): the take-over's empty PdfPane tab ~150 ms, then Sublime's declined view reading, then its
+  text, at the clicked place, with no box. Class 3 (the main session's call).
 
 **Declared, rare but NOT UX-only -- X-TAKE-PROJECT:** if a project route reached the tick before a workspace's dirty
 copy reads dirty, the take would close that view and **his typed text would be lost**. Its rarity rests on the
