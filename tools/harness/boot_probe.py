@@ -197,6 +197,8 @@ ROWS = [
     ("rm-clean-false", "pass"),
     ("rm-dirty", "pass"),
     ("rm-dirty-copy", "pass"),
+    ("rm-dirty-stalecopy", "pass"),
+    ("rm-dirty-named", "pass"),
     ("rm-dirty-twin", "pass"),
     ("rm-d7", "pass"),
     ("rm-orphan", "pass"),
@@ -226,6 +228,7 @@ ROWS = [
     ("rm-async-across", "pass"),
     ("rm-zip-disable", "pass"),
     ("rm-zip-removed", "pass"),
+    ("rm-zip-event", "pass"),
     ("rm-override", "pass"),
     ("rm-bootgone", "pass"),
     ("rm-unmanaged", "pass"),
@@ -247,6 +250,7 @@ ORDERS = ("314", "33")
 #: the real loader's PackagePathFinder through a fake sublime_api.
 #: "zip+folder": a zip under a folder of his in Packages, which loads.
 ZIP_ROWS = {"rm-zip-disable": "zip", "rm-zip-removed": "zip",
+            "rm-zip-event": "zip",
             "rm-lateunload": "zip", "rm-corruptzip": "zip",
             "rm-override": "zip+folder"}
 
@@ -5438,10 +5442,21 @@ def the_note(marks, pdf, copy=None):
     return note + (b.NOTE_COPY % copy if copy else "")
 
 
+#: His files in Packages/User/PdfPane/ that must stay: one not a scheme,
+#: and two schemes whose names only look like the generator's -- words
+#: where the colours go, and seven hex digits (the generator writes six or
+#: eight: scheme._COLOUR). A pattern looser than the design's turns a row
+#: red (review F2 (a)).
+HIS_SCHEMES = sorted(["My notes.txt",
+                      "Pages mytheme darkish.hidden-color-scheme",
+                      "Pages 303841f d8dee9.hidden-color-scheme"])
+
+
 def plant_schemes():
     """Generated scheme files as PdfPane writes them, in Packages/User/
     PdfPane/: two of today's names, one an older PdfPane's or his edit
-    (other text), one with alpha digits (sc4-5); and a file of his."""
+    (other text), one with alpha digits (sc4-5); and his files
+    (HIS_SCHEMES)."""
     folder = os.path.join(sublime.packages_path(), "User", "PdfPane")
     os.makedirs(folder, exist_ok=True)
     ours = ["Pages 303841 d8dee9.hidden-color-scheme",
@@ -5450,10 +5465,10 @@ def plant_schemes():
     for name in ours:
         with open(os.path.join(folder, name), "w") as f:
             f.write("{}\n" if "ffffff" not in name else "{\"his\": 1}\n")
-    his = os.path.join(folder, "My notes.txt")
-    with open(his, "w") as f:
-        f.write("his\n")
-    return folder, ours, his
+    for name in HIS_SCHEMES:
+        with open(os.path.join(folder, name), "w") as f:
+            f.write("his\n")
+    return folder, ours, HIS_SCHEMES
 
 
 def plant_caches():
@@ -5573,7 +5588,8 @@ elif ROUTE == "rm-clean-flip":
           and "held changes not yet saved in" in TAB1.text, TAB1.text[:80])
 
 elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
-               "rm-reinstall", "rm-reinstall-hidden", "rm-savednote"):
+               "rm-reinstall", "rm-reinstall-hidden", "rm-savednote",
+               "rm-dirty-stalecopy"):
     # RM-DIRTY (2.1(b), speccheck 10): v.pdf with a pending mark and the
     # Viewer one mark ahead of its mirror. Kept: nameless, the removed
     # caption, the mark, read-only, dirty; its text the note, N = 2 (the
@@ -5583,6 +5599,9 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     # mirror write -> N = 1 and a mark lost.
     #   rm-dirty-copy (data-2): its Save As kept a copy -> the note and the
     #     line name it. Revert: drop the copy clause.
+    #   rm-dirty-stalecopy (review F2 (b)): the pointer names a copy that is
+    #     gone -> neither the note nor the line names it. Revert: drop
+    #     _kept_copy's os.path.exists.
     #   rm-dirty-twin: a keyed twin of the buffer with a mirror of its own
     #     -> N is the sum. Revert: count the first keyed view only.
     #   rm-d7 (D7): dirty with nothing to write -> "changes not yet saved".
@@ -5613,6 +5632,9 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
         KEPT = os.path.join(FILES, "kept-copy.pdf")
         shutil.copy(P1, KEPT)
         TAB1.settings().set("pdf_pane_saveas_kept", KEPT)
+    if ROUTE == "rm-dirty-stalecopy":
+        TAB1.settings().set("pdf_pane_saveas_kept",
+                            os.path.join(FILES, "gone-copy.pdf"))
     TWIN = None
     if ROUTE == "rm-dirty-twin":
         TWIN = View(WIN, P1, buf=TAB1.buf)
@@ -5651,6 +5673,11 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     if KEPT:
         check("rm-dirty-copy: the note and the line name the copy",
               KEPT in TAB1.text and KEPT in TAB1.get_status("pdfpane"))
+    if ROUTE == "rm-dirty-stalecopy":
+        check("rm-dirty-stalecopy: a copy that is gone is named nowhere",
+              "gone-copy" not in TAB1.text and "gone-copy"
+              not in TAB1.get_status("pdfpane") and "gone-copy" not in out,
+              TAB1.get_status("pdfpane"))
     check("%s: the console names the kept tab" % ROUTE,
           "kept the tab of v.pdf" in out, out.splitlines()[-3:])
     if ROUTE in ("rm-reinstall", "rm-reinstall-hidden"):
@@ -5715,6 +5742,29 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
               "saved as notes.txt while PdfPane was removed -- they are not "
               "in notes.txt" in out, out.splitlines()[-4:])
 
+elif ROUTE == "rm-dirty-named":
+    # Review F2 (c): v.pdf dirty with a mark, and the detach's retarget
+    # fails (the buffer stays named at v.pdf: "could not take v.pdf off
+    # its PDF"). The note is never written into a buffer still named at
+    # the PDF -- a save would put it there -- so its text stays the page
+    # lines; its line still says what it holds. Revert: drop
+    # _dress_kept's nameless guard -> the note in the named buffer.
+    add_mark(TAB1)
+    TAB1.retarget = lambda path: None   # Sublime refuses: still named
+    pages = TAB1.text
+    remove_event()
+    out = console(off)
+    check("rm-dirty-named: still named at v.pdf, not closed",
+          TAB1.file_name() == P1 and in_a_window(TAB1), TAB1.file_name())
+    check("rm-dirty-named: no note in the named buffer, its page lines kept",
+          "PdfPane was removed" not in TAB1.text and TAB1.text == pages,
+          TAB1.text[:60])
+    check("rm-dirty-named: its line says what it holds",
+          "held 1 mark not yet saved" in TAB1.get_status("pdfpane"),
+          bar_of(TAB1))
+    check("rm-dirty-named: the detach said it could not take it off",
+          "could not take" in out, out.splitlines()[-4:])
+
 elif ROUTE == "rm-orphan":
     # RM-ORPHAN (data-7): v.pdf's Split View clone left by Close Selected
     # Tabs (no hook ran: v.pdf's Viewer is an orphan), dirty, with no key
@@ -5745,7 +5795,9 @@ elif ROUTE.startswith("rm-stuck"):
     # (K-CAP), the mark and the record kept, not closed; say_stuck's cause
     # plus "has since been removed", on every view, printed, never erased.
     #   rm-stuck-reinstall: a reinstall in the same session leaves it
-    #     nameless, stuck, with say_stuck's own line, no retarget.
+    #     nameless, stuck, with say_stuck's own line, no retarget, and its
+    #     caption its PDF's name (review F1; revert: no caption back in the
+    #     give-back's stuck branch -> "(PdfPane removed)" stays).
     #   rm-stuck-restart: after a restart (a new process token) the mark is
     #     erased, the record gives the name back, the mirror the marks.
     # Reverts: keep the stuck tab named (rev 3) -> named after the removal;
@@ -5781,8 +5833,8 @@ elif ROUTE.startswith("rm-stuck"):
                     "Your annotated PDF is in %s: copy that file over %s. "
                     "Close this tab without saving." % (COPY, P2),
             "marks": cause + "Its 1 mark is kept in this tab only; only "
-                             "PdfPane can save them. Closing this tab "
-                             "discards them.",
+                             "PdfPane can save it. Closing this tab "
+                             "discards it.",
             "held": cause + "That save still holds v.pdf until Sublime "
                             "exits: restart Sublime before another program "
                             "writes it.",
@@ -5799,9 +5851,9 @@ elif ROUTE.startswith("rm-stuck"):
           type(mark_of(TAB1)) is list
           and TAB1.settings().get("pdf_pane_detached") == P1,
           (mark_of(TAB1), TAB1.settings().get("pdf_pane_detached")))
-    check("%s: its line, said and printed in full" % ROUTE,
-          TAB1.get_status("pdfpane_err") == want and want in out,
-          (TAB1.get_status("pdfpane_err"), want))
+    check("%s: its line, said, and printed in full once" % ROUTE,
+          TAB1.get_status("pdfpane_err") == want and out.count(want) == 1,
+          (TAB1.get_status("pdfpane_err"), want, out.count(want)))
     check("%s: no other line of ours on it" % ROUTE,
           list(bar_of(TAB1)) == ["pdfpane_err"], bar_of(TAB1))
     if ROUTE == "rm-stuck-reinstall":
@@ -5813,6 +5865,9 @@ elif ROUTE.startswith("rm-stuck"):
               TAB1.file_name() is None and TAB1.retargets == retargets
               and live().viewer.stuck(TAB1),
               (TAB1.file_name(), TAB1.retargets[len(retargets):]))
+        check("rm-stuck-reinstall: its caption is its PDF's name again, "
+              "never \"(PdfPane removed)\" (review F1)",
+              TAB1.name() == "v.pdf", TAB1.name())
         check("rm-stuck-reinstall: say_stuck's own line",
               "when PdfPane reloaded" in TAB1.get_status("pdfpane_err")
               and "has since been removed"
@@ -5863,7 +5918,7 @@ elif ROUTE in ("rm-files", "rm-files-hand"):
     out = console(off)
     left = sorted(os.listdir(schemes)) if os.path.isdir(schemes) else None
     check("%s: every scheme file of ours gone, his stays" % ROUTE,
-          left == ["My notes.txt"], left)
+          left == HIS_SCHEMES, left)
     cache_left = sorted(os.listdir(caches)) if os.path.isdir(caches) \
         else None
     if ROUTE == "rm-files":
@@ -5922,7 +5977,7 @@ elif ROUTE == "rm-order":
     check("rm-order: no scheme file deleted while anything named it",
           named_at_delete == [], named_at_delete)
     check("rm-order: the files are gone", sorted(os.listdir(schemes))
-          == ["My notes.txt"], os.listdir(schemes))
+          == HIS_SCHEMES, os.listdir(schemes))
     check("rm-order: the plain view, the exec panel and the kept tab wear "
           "none of ours, nor auto", not [
               (v.id(), k) for v in (PLAIN, EXEC, TAB1)
@@ -6088,7 +6143,7 @@ elif ROUTE == "rm-nocore":
           and "PdfPane was removed" not in TAB2.text,
           (TAB2.name(), bar_of(TAB2), TAB2.text[:40]))
     check("rm-nocore: the scheme files deleted by name",
-          sorted(os.listdir(schemes)) == ["My notes.txt"],
+          sorted(os.listdir(schemes)) == HIS_SCHEMES,
           os.listdir(schemes))
 
 elif ROUTE == "rm-close-events":
@@ -6228,15 +6283,24 @@ elif ROUTE == "rm-async-across":
     check("rm-async-across: c.pdf kept, v.pdf closed",
           kept_tab(TAB2, P2) and not in_a_window(TAB1))
 
-elif ROUTE in ("rm-zip-disable", "rm-zip-removed", "rm-lateunload",
-               "rm-corruptzip"):
+elif ROUTE in ("rm-zip-disable", "rm-zip-removed", "rm-zip-event",
+               "rm-lateunload", "rm-corruptzip"):
     # The zip shape (5a.4, ds-3): PdfPane as Package Control installs it,
     # a .sublime-package in Installed Packages, loaded through the real
     # loader's PackagePathFinder, no folder in Packages.
     #   rm-zip-disable (RM-ZIP a): a disable -> today's detach, nothing
     #     closed or deleted. Revert: drop package_nowhere()'s zip half -> a
     #     false removal.
-    #   rm-zip-removed (RM-ZIP b): the zip deleted -> a removal.
+    #   rm-zip-event (review F2 (d)): Package Control's own shape -- the
+    #     remove event set, the zip still there at the unload (its delete
+    #     comes after) -> a removal on the "event" route: both tabs closed,
+    #     our scheme and cache files deleted, his and Sublime's kept, no
+    #     status line of ours. Revert: drop the event term -> no removal.
+    #   rm-zip-removed (RM-ZIP b): the event set AND the zip already gone
+    #     at the unload (never seen: RC-8) -- both terms hold, and the
+    #     event's route wins: the cache files go too. (The zip gone with no
+    #     event is rm-lateunload's shape.) Revert: package_nowhere() asked
+    #     before the event -> the "nowhere" route, the cache files kept.
     #   rm-lateunload (RM-LATEUNLOAD, detect-2, RC-4): no event, the zip
     #     deleted by hand -> a removal on the "nowhere" route: tabs
     #     closed, the cache files kept, places.json written, one status
@@ -6261,15 +6325,27 @@ elif ROUTE in ("rm-zip-disable", "rm-zip-removed", "rm-lateunload",
         core.viewer.remember_page(P1, 5)
         expected = dict(core.viewer.places())
         os.remove(ZIP_PATH)
+    if ROUTE in ("rm-zip-removed", "rm-zip-event"):
+        remove_event()
     del STATUS[:]
     off()
-    removal = ROUTE in ("rm-zip-removed", "rm-lateunload")
-    if removal:
+    if ROUTE in ("rm-zip-removed", "rm-zip-event"):
+        check("%s: a removal on the event route, both tabs closed" % ROUTE,
+              core.host.removed == "event" and not in_a_window(TAB1)
+              and not in_a_window(TAB2), core.host.removed)
+        check("%s: our scheme and cache files gone, his and Sublime's kept"
+              % ROUTE, sorted(os.listdir(schemes)) == HIS_SCHEMES
+              and sorted(os.listdir(caches)) == [os.path.basename(sublimes)],
+              (os.listdir(schemes), os.listdir(caches)))
+        check("%s: the zip as the row left it" % ROUTE,
+              os.path.isfile(ZIP_PATH) == (ROUTE == "rm-zip-event"))
+        check("%s: no status line of ours" % ROUTE, STATUS == [], STATUS)
+    elif ROUTE == "rm-lateunload":
         check("%s: a removal on the hand route" % ROUTE,
               core.host.removed == "nowhere" and not in_a_window(TAB1)
               and not in_a_window(TAB2), core.host.removed)
         check("%s: the scheme files gone, the cache files kept" % ROUTE,
-              sorted(os.listdir(schemes)) == ["My notes.txt"]
+              sorted(os.listdir(schemes)) == HIS_SCHEMES
               and set(cache_names) <= set(os.listdir(caches)))
         with open(os.path.join(caches, "places.json")) as f:
             check("%s: places.json written" % ROUTE,

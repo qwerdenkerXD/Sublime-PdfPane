@@ -161,11 +161,18 @@ Control's panel closing re-activates the tab, cal2 A) runs on after it, harmless
 tab he saved as a file of his loses every `pdf_pane_*` key, with one line ("thesis.pdf's 3 marks were in a tab saved
 as notes.txt while PdfPane was removed -- they are not in notes.txt"); a kept tab given back loses its mark.
 
-**Readings within the design** (each named here so he can overrule it): the seventh panel, findui's
-`pdfpane_regex`, is destroyed too (§1's I9 lists six); a tab's `color_scheme: "auto"` goes with the two generated
-files it came with, so a kept tab shows his scheme, not Sublime's default pair; a kept or stuck tab's note is written
-only while it is nameless, and its context menu goes with the stuck tab's too; a stuck tab with no core gets the
-marks line when its mirror holds marks, else the plain one.
+**Readings within the design** (each named here so he can overrule it): (a) the event route's skip sits in
+`save_places` itself (above); (b) the seventh panel, findui's `pdfpane_regex`, is destroyed too (§1's I9 lists six);
+(c) a tab's `color_scheme: "auto"` goes with the two generated files it came with, so a kept tab shows his scheme,
+not Sublime's default pair; (d) a kept tab's note is written only while it is nameless, and the context menu goes from
+a stuck tab too; (e) a stuck tab with no core gets the marks line when its mirror holds marks, else the plain one;
+(f) the harness's 5a.1 and 5a.3 are on for the removal rows only (below); (g) the reinstall's K6 erases a kept tab's
+`pdf_pane_*` keys through `Settings.to_dict()` -- cal2's kits used `to_dict()` on 4215 and 4213, and it returned the
+merged keys, Preferences' included; erasing a key that is not on the view does nothing, and `pdf_pane_path` is erased
+by name first, so a Viewer cannot attach to his file whatever `to_dict()` lists. The hand-delete clause of the scheme
+paragraphs (README, install.txt) carries the same "on Windows" limit as the removal section: RC-4 was measured on
+Windows only, and T3 is the macOS check. A tab a removal left stuck gets its PDF's name back as its caption when
+PdfPane is installed again in the same session (it stays stuck, S-4).
 
 **Rows** (`tools/harness/boot_probe.py`, the 48 `rm-*` rows on both unload orders, each with its named revert red;
 the harness parts of §5a first: `pdf_pane_replace` writes its text unless read-only, close() dispatches its events in

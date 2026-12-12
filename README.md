@@ -1452,9 +1452,9 @@ hidden line — the match highlight, the selection, the caret, the text — in
 your background. The files are in `Packages/User/PdfPane/`, one per pair of
 background and foreground colours and named by them: `Pages 303841
 d8dee9.hidden-color-scheme` is Mariana's. *UI: Select Color Scheme* does not
-list them. When PdfPane is removed while it runs (by Package Control, or by
-deleting the package Package Control installed), PdfPane deletes them, after
-taking them off every open tab. Disabled first, installed with git or by hand,
+list them. When PdfPane is removed while it runs (by Package Control, or, on
+Windows, by deleting the package Package Control installed), PdfPane deletes
+them, after taking them off every open tab. Disabled first, installed with git or by hand,
 running from a folder or link of yours in `Packages`, or removed while Sublime
 is closed, they stay: delete the folder yourself. A PDF tab that a session or a
 project still remembers then shows *"Error loading colour scheme … Unable to

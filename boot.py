@@ -531,6 +531,10 @@ def _give_back_group(views):
     (F24)."""
     if _core.viewer.stuck(views[0]):
         _core.viewer.say_stuck(views[0])
+        # A tab a removal left stuck (2.1(c2)) is nameless under "(PdfPane
+        # removed)": PdfPane runs again, so the caption goes back to its
+        # PDF's name (K-CAP: it is nameless). Nothing else of S-4 changes.
+        _each(views, _removed_caption_back)
         return
     marked = [view for view in views
               if view.settings().get(DETACHED) is not None]
@@ -582,6 +586,13 @@ def _give_back_group(views):
             print("PdfPane: could not give %s its name back -- the next "
                   "load tries again" % name)
     _each(views, _core.viewer.give_back_caption)
+
+
+def _removed_caption_back(view):
+    """A nameless view still captioned "<pdf> (PdfPane removed)": "<pdf>"."""
+    name = view.name()
+    if name.endswith(REMOVED):
+        caption_if_nameless(view, name[:-len(REMOVED)])
 
 
 def _forget_pdfpane(view):
@@ -750,8 +761,8 @@ STUCK_COPY = ("PdfPane: a Save As of %s was interrupted when PdfPane "
               "reloaded, and PdfPane has since been removed. Your annotated "
               "PDF is in %s: copy that file over %s. Close this tab without "
               "saving.")
-STUCK_MARKS = ("Its %s kept in this tab only; only PdfPane can save them. "
-               "Closing this tab discards them.")
+STUCK_MARKS = ("Its %s kept in this tab only; only PdfPane can save %s. "
+               "Closing this tab discards %s.")
 STUCK_HELD = ("That save still holds %s until Sublime exits: restart Sublime "
               "before another program writes it.")
 STUCK_PLAIN = "Close this tab."
@@ -851,8 +862,9 @@ def _stuck_words(core, entry):
         entry.update(line=line, bar=_bar(core, line, copy[0]))
         return
     if marks:
+        them = "it" if marks == 1 else "them"
         line = STUCK_CAUSE % leaf + STUCK_MARKS % (
-            _counted(marks, "mark is", "marks are"))
+            _counted(marks, "mark is", "marks are"), them, them)
     elif held:
         line = STUCK_CAUSE % leaf + STUCK_HELD % leaf
     else:
@@ -984,7 +996,8 @@ def _dress_kept(core, entry):
 def _detach_stuck(entry):
     """2.1(c2), C15: a stuck buffer detached nameless, keeping its open-save
     mark -- the record naming its PDF, then the retarget, then the caption
-    (K-CAP) -- and its line on every view, printed in full."""
+    (K-CAP) -- and its line on every view (the summary prints it in
+    full)."""
     views = [view for view in entry["views"] if view.is_valid()]
     pdf = entry["pdf"]
     if not views:
@@ -1000,7 +1013,6 @@ def _detach_stuck(entry):
     _each(views, lambda view: caption_if_nameless(view, caption))
     _erase_furniture(views)
     _each(views, lambda view: view.set_status("pdfpane_err", entry["bar"]))
-    print(entry["line"])
 
 
 def _destroy_panels():

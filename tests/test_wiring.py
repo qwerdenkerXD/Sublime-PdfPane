@@ -4686,9 +4686,17 @@ class TestAStuckTab(unittest.TestCase):
         """S-6 at the first meeting (F24): boot's give back, and
         rebuild_views' loop."""
         give = _code(_defs(_tree("boot.py"))["_give_back_group"])
+        # Its one other step: a tab a removal left stuck gets its PDF's
+        # name back as its caption (the removal review's F1; K-CAP: only
+        # while nameless) -- no retarget, no record touched.
         self.assertTrue(give.startswith(
             "if _core.viewer.stuck(views[0]):\n"
-            "    _core.viewer.say_stuck(views[0])\n    return"), give[:120])
+            "    _core.viewer.say_stuck(views[0])\n"
+            "    _each(views, _removed_caption_back)\n    return"), give[:120])
+        self.assertEqual(_code(_defs(_tree("boot.py"))[
+            "_removed_caption_back"]),
+            "name = view.name()\nif name.endswith(REMOVED):\n"
+            "    caption_if_nameless(view, name[:-len(REMOVED)])")
         self.assertIn("say_stuck(view)", _code(self.VIEWER["rebuild_views"]))
 
 
