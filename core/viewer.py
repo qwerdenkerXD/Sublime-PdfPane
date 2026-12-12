@@ -7129,8 +7129,9 @@ class Viewer:
         closes, as the close's on_pre_close would have. Re-tested here, when
         it runs (F9): a view open again, or this Viewer closed meanwhile,
         ends it. Its survivors are live_views', which count a view inside
-        its move bracket; the tick that queues this never reads inside a
-        drag's gap (movecal C3)."""
+        its move bracket; it cannot run inside a drag's gap: poll() queues it
+        only after the tick's own read finds the view unlisted, and the tick
+        never reads inside the gap (movecal C3)."""
         self._handing = False
         if self._closed or live(self.view):
             return
@@ -22345,8 +22346,9 @@ def live_views(key):
     needs more.
 
     Its consumers, each right to count a moving view: live_keyed, and
-    through it tab_of, viewer_of and adopt's re-test (the fix: no clone
-    adopts a tab that is only being dragged); PdfPaneListener._keyed_for (a
+    through it tab_of, viewer_of, pdfpane_buffer (a save's _open,
+    buffer_facts, adoptable: keyed or orphan, both truthy) and adopt's
+    re-test (the fix: no clone adopts a tab that is only being dragged); PdfPaneListener._keyed_for (a
     save's pre); pdf_pane_open's clone branch; _erase_through_the_buffer
     (listed views come first); Viewer._hand_on; _copy_views; _list_heir;
     lists_parked_last_close."""

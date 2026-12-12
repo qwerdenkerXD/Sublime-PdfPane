@@ -11025,7 +11025,7 @@ unreadable, its marks, path and password coming from its Viewer; another package
 defeats route 3 (F6), C-58's trade -- without the read-only test a writable text buffer of blank lines Saved As over
 a PDF would be diverted, his call; a Save As from a survivor no event has adopted yet tests the target (F8): onto a new
 name it writes the page lines there (the source PDF untouched), onto another existing PDF it is adopted as that PDF and
-Sublime's overwrite confirmation is ignored; a tab whose view no window lists is one inside a mouse drag, and only
+Sublime's overwrite confirmation is ignored; an open tab whose view no window lists is one inside a mouse drag, and only
 between its `on_pre_move` and `on_post_move` (MEASURED: vhG 36 moves, movecal 27, all paired, 4215 and 4213); the tick
 never reads inside that gap (movecal C3: 0 of ~50,000 reads from other threads saw it), and the activation Sublime
 runs inside it is covered by the bracket (`live_views` counts a moving view while `is_valid()`); the poll walks every window's views for every Viewer
@@ -11048,7 +11048,7 @@ on it while it sits between its own `on_pre_move` and `on_post_move` and answers
 `adopt`'s re-test finds the dragged tab and refuses; `live()` stays "listed". Rows 1700-1702; the rig re-runs R28 and
 R45 (VERIFY)**); a raise in another package's `on_pre_close` does not skip PdfPane's hand-over: sublime_plugin
 (py314, byte-identical in 4213 and 4215) wraps every EventListener handler in `add_profiling`, which traps and
-prints the raise, and the next listener runs; a raising package loses only the rest of its own hook (PdfPane's own
+prints an Exception (not a SystemExit), and the next listener runs; a raising package loses only the rest of its own hook (PdfPane's own
 steps are guarded so that it never loses its own). Added by 15a: a PDF rewritten
 again and again (a running `latexmk -pvc`), or one whose identity
 changes during every read, keeps a read-back's hold, and its marks refused, for as long as it does (R3-7: declared,
