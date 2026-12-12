@@ -3374,8 +3374,6 @@ it, and nothing acts on a point of it.
     A failure of the very file claimed (`claimed`) retires nothing: the kept pages stay, and the reads, open again,
     redraw them;
   - a failed render (the failed sheet replaces it);
-  - a tint change, during the read or after it (until 2026-12-12: since his decision then a new tint keeps them as a new
-    appearance does, *The page appearance*);
   - scrolled out of sight, the budget, a new Viewer.
   
   While the build writes (`writing`) it stays: the build's end reloads.
@@ -4959,7 +4957,9 @@ readable; the real `restyle` and renderer: the old raster stays with its own ren
 K13 (was "a change of colour drops the previous build's pixels"), K13b, A2 (was "a tint during the read drops the
 kept pages"), R10t (new), all through the real `restyle` with the tint moved (`new_tint`); `ui_probe.py`'s "a new
 scheme tint does NOT -- the old pixels are the wrong ones" is now "a new scheme tint keeps them too"; `window_probe.py`
-W3 now stretches as restyle does. Reverts (`~/.claude-scratch/pdfpane/tint-swap/work/plant.py`, each alone on a copy,
+W3 drives the real `restyle` with the scheme moved and records its stretch (it called `invalidate()` by hand). The
+keep-pixels rule's "Retired" list above no longer names a tint change (its build's rows and reverts there are of
+that build). Reverts (`~/.claude-scratch/pdfpane/tint-swap/work/plant.py`, each alone on a copy,
 pycache purged, `PYTHONDONTWRITEBYTECODE=1`; logs `tint-swap/logs/rv/`): R1 restyle's tint branch back to a plain
 `invalidate()`: appearance T 8, bands-4 tint 2, K13, A2, R10t, ui_probe's tint row red; R2 a stretch with the reads open drops the previous
 build: K13, R10t (and H8) red; R3 a stretch with nothing reading drops it: A2 red. Docs: VERIFY's §8f eye box and

@@ -671,8 +671,11 @@ job in flight — that is how the links race above was reproduced.
   value, a cycle, no argument original <-> scheme, bad arguments said on
   the bar); the bar's one line ("auto" judged on the tab in sight); a
   broken, a BOM and a non-UTF-8 User file; the old keys and an unknown
-  value; and "auto" following a scheme switch (the rows of the retired
-  `invert_auto_probe.py`). The real Viewer, commands and listener behind
+  value; "auto" following a scheme switch (the rows of the retired
+  `invert_auto_probe.py`); and row T, a new scheme under the same
+  appearance (only the tint moves) keeping the pages in view on their old
+  raster until the new one lands, as a new appearance does (his decision
+  2026-12-12: both swap in one step, no blank). The real Viewer, commands and listener behind
   `scheme_fixture.py`; `appearance_fixture.py` sets an appearance through
   the setting for probes that drive a Viewer by hand.
 

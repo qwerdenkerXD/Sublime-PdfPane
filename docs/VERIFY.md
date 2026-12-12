@@ -247,8 +247,9 @@ HEAD, recorded (0b1bf5e, 2026-12-11, vhF): see *Answered*. Left: the drag betwee
       clip-222727.500-222729.600.mp4`, (c)(ii) `20261211-222940-f3ii/clip-223145.100-223146.000.mp4`, the new scheme
       `20261211-223210-f4/clip-223301.800-223305.600.mp4`, the "auto" reader `20261211-223358-f5/clip-223503.000-
       223505.000.mp4`). Each repaint there goes through a blank page of the new paper for 84-163 ms; you answered
-      that on 2026-12-12 (both swap in one step, no blank) and a new tint now keeps the old page until the new one
-      lands (PLAN, *The page appearance*), so the blank in these clips is gone. The rest:
+      that on 2026-12-12 (both swap in one step, no blank): the blank they show is what the decision removes (PLAN,
+      *The page appearance*), and *The swap, no blink* (Answers: the scheme picker's Down) checks it on the rig. The
+      rest:
       in each line's `record.mkv`, from the first Down to two seconds after the last
       key — the picker over a project window (no flash of a hovered scheme on the PDF
       tab, no caret, no redraw), Esc after a rest (one redraw to Breakers' paper, one

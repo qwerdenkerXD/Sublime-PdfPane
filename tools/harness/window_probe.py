@@ -325,20 +325,32 @@ check("W2 set_zoom at 20,000 pages: <= 1,000 adds, <= 1,000 bodies built",
 tick(v, 3)
 
 # ======================================================================= W3
-# A tint restyle (restyle's new-look branch: invalidate(stretch=True), the
-# pages in view kept up, his decision 2026-12-12) and the outline's arrival
-# (every title moves): <= 1,000 adds each.
+# A tint restyle and the outline's arrival (every title moves): <= 1,000
+# adds each. The restyle is the real one, the scheme moved under the scheme
+# appearance (put on by hand first, no redraw): its invalidate keeps the
+# pages in view up (stretch, his decision 2026-12-12), recorded.
 
 v.appearance = V.SCHEME                 # the scheme appearance: a tint
 v.refresh_placeholder({"background": "#203040", "foreground": "#e0e0e0"})
 tint = v.tint
+stretched = []
+real_invalidate = v.invalidate
+v.invalidate = lambda keep_anchor=True, stretch=False: (
+    stretched.append(stretch), real_invalidate(keep_anchor, stretch))
+real_sync, real_shown = V.sync_scheme, V.shown_appearance
+V.sync_scheme = lambda view: ("#402030", "#f0f0d0")    # the new scheme
+V.shown_appearance = lambda: V.SCHEME
 before = dict(API)
-v.refresh_placeholder({"background": "#402030", "foreground": "#f0f0d0"})
-moved = v.tint != tint
-v.invalidate(stretch=True)              # restyle's new-look branch
+try:
+    acted = v.restyle()
+finally:
+    V.sync_scheme, V.shown_appearance = real_sync, real_shown
+    del v.invalidate
+moved = acted and v.appearance == V.SCHEME and v.tint != tint
 adds = API["add_phantom"] - before["add_phantom"]
-check("W3 a tint restyle at 20,000 pages: <= 1,000 adds",
-      moved and 0 < adds <= 1000, "tint moved %s, adds %d" % (moved, adds))
+check("W3 a tint restyle at 20,000 pages: <= 1,000 adds, the pages in view "
+      "kept (stretch)", moved and stretched == [True] and 0 < adds <= 1000,
+      "tint moved %s, stretch %s, adds %d" % (moved, stretched, adds))
 tick(v, 2)
 before = dict(API)
 v._deliver_outline([(1, "Opening", 1), (1, "The middle", 9000),

@@ -16153,8 +16153,10 @@ class Viewer:
             kept = self._all_rasters()
             # The previous build's as a stretch keeps them: the read of a
             # recompile closes the reads, and a new look (an appearance or
-            # a tint, his decision 2026-12-12) keeps them in their old
-            # colours until each new page lands (paths F2).
+            # a tint) keeps them in their old colours until each new page
+            # lands. This reverses the keep-pixels attack's paths F2 fix
+            # (a tint here dropped them, as with the reads open), by his
+            # decision 2026-12-12: both swap in one step, no blank.
             previous = dict(self.previous) if stretch else {}
         else:
             kept = self._on_screen_rasters() if stretch else {}
