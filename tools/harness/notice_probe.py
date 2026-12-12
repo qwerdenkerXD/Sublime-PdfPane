@@ -749,8 +749,11 @@ for platform, (place, path, folders) in B_OFF.items():
           and USER32.calls == 0, repr((BOXES, note)))
 # U-linux a2's landing half (the review of 172929e, F2): an UNSTARTABLE
 # mutool's box b is noted with its launch text -- a restart with the note
-# kept shows none, another launch text one. Revert: the launch text out of
-# the verdict's value (the ENOEXEC landing shows none).
+# kept shows none, another launch text one. The verdicts are hand-built, so
+# what this pins is ToolNotice.key keying a verdict by its value (entry[5]):
+# revert -- the key without the value -- and the ENOEXEC landing shows none.
+# _attempt's half (the launch text in the value) is test_renderer's
+# test_u_linux_a2_once_per_launch_error.
 DENIED = "PermissionError: [Errno 13] Permission denied: 'mutool'"
 ENOEXEC = "OSError: [Errno 8] Exec format error: 'mutool'"
 FOUND_L = ("Linux", "pdftoppm", R.FOUND, "", "", "")
