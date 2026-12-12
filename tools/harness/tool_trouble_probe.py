@@ -143,6 +143,21 @@ SYNCTEX_OK = (0, b"This is SyncTeX command line utility, version 1.5\n", b"",
 #: there" into "could not start".
 R.spawn_sees = lambda exe: None
 
+def hide_candidates(*names):
+    """The candidate folders' files of `names` read as not there (the host's
+    /usr/bin/synctex is not this world's): a FileNotFoundError of a file
+    isfile saw is a launch error (the review of 172929e). Returns the undo."""
+    real_isfile = os.path.isfile
+    hidden = {os.path.join(folder, name)
+              for folders in R._CANDIDATE_DIRS.values() for folder in folders
+              for name in names}
+    os.path.isfile = lambda path: path not in hidden and real_isfile(path)
+
+    def undo():
+        os.path.isfile = real_isfile
+    return undo
+
+
 RUNS = []                       # every argv run_raw was asked, this world
 JS_OK = [True]                  # mutool's JavaScript check passes
 STATUS = []                     # the status bar, as sublime.status_message
@@ -184,6 +199,16 @@ def world(answers=None, platform=None, distro=""):
     # FileNotFoundError: a launch error included), and nothing else.
     R.spawn_sees = lambda exe: ("/fake/bin/" + exe) if answers.get(
         (exe, "-v"), FNF) is not FNF else None
+    # And a candidate folder's tool file is there only when this world
+    # answers it (the host's /usr/bin/mutool is not this world's).
+    real_isfile = os.path.isfile
+    candidates = {os.path.join(folder, name)
+                  for folders in R._CANDIDATE_DIRS.values()
+                  for folder in folders
+                  for name in ("mutool", "pdftoppm", "pdfinfo", "pdftotext",
+                               "pdftocairo", "synctex")}
+    os.path.isfile = lambda path: False if path in candidates and answers.get(
+        (path, "-v"), FNF) is FNF else real_isfile(path)
     if platform:
         sys.platform = platform
     try:
@@ -191,6 +216,7 @@ def world(answers=None, platform=None, distro=""):
     finally:
         sys.platform, R.run_raw = real
         R.spawn_sees = lambda exe: None
+        os.path.isfile = real_isfile
 
 
 def settings(**kw):
@@ -1753,8 +1779,10 @@ def _():
             ("not installed", "", True, U_SHORT, U_LONG),
             ("failed (a folder)", "/usr/bin", False,
              "PdfPane: SyncTeX failed (could not be started)", None)):
+        undo_hidden = lambda: None
         if fake:
             R.run_raw = no_synctex
+            undo_hidden = hide_candidates("synctex")
         try:
             _said, viewer, view, _probes = opened(path)
         finally:
@@ -1764,6 +1792,7 @@ def _():
             said, modals = press_first_line(viewer)
         finally:
             R.run_raw = real_run_raw
+            undo_hidden()
             MP.done_closing(viewer)
             V.VIEWERS.pop(view.id(), None)
         check("tt20 %s: the entry %s; a press says why" % (
@@ -2006,6 +2035,7 @@ def _():
             return answer[0]
         return real_run_raw(argv, timeout)
     R.run_raw = synctex_answers
+    undo_hidden = hide_candidates("synctex")    # synctex answers as told
     viewer = view = None
     try:
         _said, viewer, view, _probes = opened("")
@@ -2016,6 +2046,7 @@ def _():
         said, modals = press_first_line(viewer)
     finally:
         R.run_raw = real_run_raw
+        undo_hidden()
         V.find_tool = real_find_tool
         if viewer is not None:
             MP.done_closing(viewer)

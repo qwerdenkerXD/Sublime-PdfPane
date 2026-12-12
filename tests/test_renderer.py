@@ -6648,10 +6648,25 @@ def _on(platform_name, answers=(), release=None):
     # 172929e, F1).
     seen = {tuple(argv[:-1]) for argv, answer in answers
             if answer is not _NOT_FOUND and argv[-1:] == ["-v"]}
+    # The same for the candidate folders: a tool file there that run_raw
+    # does not answer is not there (a FileNotFoundError of a file isfile
+    # saw is a launch error too).
+    real_isfile = os.path.isfile
+    candidates = {os.path.join(folder, name)
+                  for folders in renderer._CANDIDATE_DIRS.values()
+                  for folder in folders
+                  for name in ("mutool", "pdftoppm", "pdfinfo", "pdftotext",
+                               "pdftocairo", "synctex")}
+
+    def isfile(path):
+        if path in candidates and (path,) not in seen:
+            return False
+        return real_isfile(path)
     patches = [mock.patch.object(sys, "platform", platform_name),
                mock.patch.object(renderer, "run_raw", runs),
                mock.patch.object(renderer, "spawn_sees",
-                                 lambda exe: exe if (exe,) in seen else None)]
+                                 lambda exe: exe if (exe,) in seen else None),
+               mock.patch.object(renderer.os.path, "isfile", isfile)]
     if release is not None:
         patches.append(mock.patch.object(renderer.platform, "release",
                                          lambda: release))
@@ -9338,6 +9353,31 @@ class TestUnstartable(unittest.TestCase):
         with self.linux_path(self.folder(self.poppler_files())):
             found = renderer.resolve({"distro": None, "own": {}})
         self.assertEqual(found.verdicts[0][:3], ("Linux", "mutool", "absent"))
+
+    def test_u_linux_d_a_candidate_with_a_missing_interpreter(self):
+        """U-linux arm d (the review of 172929e, the candidate-folder twin
+        of arm c), real files and spawns: the PATH holds no mutool, a
+        candidate folder holds an executable mutool whose #! names a
+        missing program -- isfile saw it, its probe raises
+        FileNotFoundError: unstartable, the launch text naming its path,
+        never "no mutool ... Install mutool". Revert: the candidate's
+        FileNotFoundError not reported (absent)."""
+        candidate = self.folder({"mutool": (b"#!/nonexistent/interpreter\n",
+                                            0o755)})
+        path = self.folder(self.poppler_files())
+        exe = os.path.join(candidate, "mutool")
+        with self.linux_path(path), mock.patch.dict(
+                renderer._CANDIDATE_DIRS, {"linux": [candidate]}):
+            found = renderer.resolve({"distro": None, "own": {}})
+            own = renderer._verdict(found.verdicts[0])
+            missing = ("FileNotFoundError: [Errno 2] No such file or "
+                       "directory: %r" % exe)
+            self.assertEqual(own, ("Linux", "mutool", "unstartable", missing,
+                                   "", missing))
+            box = renderer.tool_notice("Linux", found.backend,
+                                       found.verdicts).box("a.pdf")
+            self.assertIn("PdfPane could not start mutool (%s)" % missing, box)
+            self.assertNotIn("Install mutool", box)
 
     def test_u_mixed(self):
         """U-mixed (attack-d0 8): the bare name's launch error, then a

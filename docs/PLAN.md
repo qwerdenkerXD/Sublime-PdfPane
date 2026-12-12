@@ -3009,7 +3009,8 @@ location is looked up on its own and every Viewer is made on its file's location
   a file the spawn reaches that could not start (EACCES, ENOEXEC, "Access is denied"). A bare-name launch error counts
   only when the spawn's walk sees a file of that name (`spawn_sees`); else it is no failure and the tool is absent. A
   bare-name FileNotFoundError counts as a launch error too when the walk sees the file (a script whose `#!` names a
-  missing program, an ELF whose loader is absent: the review of 172929e, F1); with no file seen it is absent.
+  missing program, an ELF whose loader is absent: the review of 172929e, F1); with no file seen it is absent. So does
+  a candidate folder's FileNotFoundError for a file `isfile` saw, its text naming the path.
   Its words are the launch text, its remedy "Fix what keeps <tool> from starting, then restart Sublime.", its box b
   noted once per launch text; it sets no `cross_failed`. Failed's words are the first failure that is not a launch
   error. WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,

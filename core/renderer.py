@@ -2040,9 +2040,17 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
         path = os.path.join(directory, name)
         if not os.path.isfile(path):
             continue
-        version = _version_of(name, [path], report=report)
+        seen = {}
+        version = _version_of(name, [path], report=report, seen=seen)
         if version:
             return ToolSpec(name, [path], "native", version)
+        # A file isfile saw that raised FileNotFoundError is there and could
+        # not start (a missing #! interpreter or ELF loader): a launch error,
+        # its text naming the path (D0; the review of 172929e).
+        how = seen.get("how") or ""
+        if report is not None and "FileNotFoundError" in how:
+            report.append(Reason("could not be started",
+                                 launch=_strip_prefix(how, _NOT_STARTED)))
 
     if probe_login_shell and sys.platform == "darwin":
         path = _run_login_shell("command -v " + name).splitlines()
@@ -9470,7 +9478,8 @@ def _add_optional(backend, names, overrides, distro=None):
 #: (xplat-fix part 1, D0): a native search whose missing tool's reasons
 #: are all launch errors -- a file the spawn reaches that could not be
 #: started (EACCES, ENOEXEC, "Access is denied", and FileNotFoundError
-#: when the walk sees the file: a missing #! interpreter or ELF loader).
+#: when the walk or a candidate folder's isfile sees the file: a missing
+#: #! interpreter or ELF loader).
 #: Not FAILED: a restart
 #: cannot help, so no "ask again"; its words are the launch text.
 FOUND, ABSENT, UNAVAILABLE, ENTRY_WRONG, UNUSABLE, FAILED, NOT_LOOKED, \
