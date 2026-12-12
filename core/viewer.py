@@ -1080,14 +1080,16 @@ _FORWARD = {}
 _forward_gen = 0
 
 
-def forward_press(source):
+def forward_press(source, pdf=None):
     """A forward-search press from `source` that passed the command's
     checks (UI thread): it becomes the latest press from that view, the line
     an earlier press left there goes (it answered that press, not this
     one), and entries of views that are no longer valid are dropped.
     Returns tell_source(text, viewer), which writes `text` on `source` only
     while this is still its latest press and `source` is valid, records
-    `viewer` as the line's writer, and arms the 6 s clear."""
+    `viewer` as the line's writer, and arms the 6 s clear. Every line is
+    the PDF's, so its "this tab" names `pdf`'s tab there (the PDF's, or
+    else `viewer`'s; declined.told_on_source)."""
     for view_id, entry in list(_FORWARD.items()):
         if not entry[0].is_valid():
             del _FORWARD[view_id]
@@ -1103,6 +1105,10 @@ def forward_press(source):
         entry = _FORWARD.get(source_id)
         if entry is None or entry[1] is not token or not source.is_valid():
             return
+        tex = source.file_name() or ""
+        text = declined.told_on_source(
+            text, pdf or getattr(viewer, "path", None),
+            (tex, os.path.basename(tex)))
         _forward_gen += 1
         gen = _forward_gen
         entry[2], entry[3] = gen, viewer

@@ -31,6 +31,7 @@ No `sublime` import: tests/test_declined.py runs every rule here headless.
 
 import collections
 import os
+import re
 import threading
 
 
@@ -89,6 +90,28 @@ DISK_STATUS = "pdfpane_disk"
 
 def _base(path):
     return os.path.basename(path or "")
+
+
+#: "this tab" in a line of the PDF's tab, as a whole phrase.
+_THIS_TAB = re.compile(r"\b[Tt]his tab\b")
+
+
+def told_on_source(line, pdf_path, names=()):
+    """A line of the PDF's tab as it is told on the view a forward-search
+    press came from (the .tex's `pdfpane_forward`): there "this tab" would
+    be the .tex, so it names the PDF's tab -- "x.pdf's tab" -- and the
+    PDF's own bar keeps its words (the review of fwd-refuse, F1,
+    2026-12-12). The PDF's path and name and `names` (the .tex's) are
+    never rewritten, so a file called "this tab.pdf" keeps its name."""
+    name = _base(pdf_path)
+    if not line or not name:
+        return line
+    kept = sorted({each for each in (pdf_path, name) + tuple(names) if each},
+                  key=len, reverse=True)
+    parts = re.split("(%s)" % "|".join(map(re.escape, kept)), line)
+    tab = "%s's tab" % name
+    return "".join(part if index % 2 else _THIS_TAB.sub(tab, part)
+                   for index, part in enumerate(parts))
 
 
 #: disk_line's remedy, said by itself where the marks are not known

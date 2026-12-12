@@ -6629,7 +6629,7 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
         # this view, and every answer to it goes on this view's bar too (the
         # forward line on the .tex). The focus is back here before any answer
         # comes, so the PDF's own line alone is on a bar nobody looks at.
-        tell_source = V.forward_press(source)
+        tell_source = V.forward_press(source, target)
 
         def ready():
             window = source.window() or sublime.active_window()

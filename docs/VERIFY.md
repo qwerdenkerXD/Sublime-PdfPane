@@ -469,16 +469,20 @@ press, and your eye on the clips is the box after it.
       keyboard left on the PDF on 2 of 18 presses, exactly the refused ones).
 - [ ] **Your eye, on the clips of this section's routes.** The rig's textscan found no
       text frame before pages on 79 PDF routes in 21 runs (its control: not-a-pdf.pdf's
-      text caught on all 12 of its routes). The clips, in
-      `PdfPane-DevRig/runs/<run>/clip-FROM-TO.mp4` (4215 #1; the full list in vhH's
-      answers.md): `134818-n810` 134900.800-134902.000 (a side-bar click on verify.pdf:
-      empty view, placeholder, page 1); `134931-n812` 135013.000-135014.000 (not-a-pdf.pdf:
-      an empty view ~0.2-0.3 s, then its text, by design); `135057-n815`
-      135139.600-135145.000 (the encrypted right click: menu, prompt, two Escapes);
-      `135630-n824` 135755.500-135756.600 (forward search opening fw.pdf beside: an empty
-      half, placeholder, page); `135902-n826` 135943.550-135944.500 (R1 click),
-      140012.750-140013.700 (R5, the 5.3 MB rot.pdf), 140043.600-140044.700 (R7
-      `window.open_file`). **Report:** any frame of text before pages, on any route.
+      text caught on all 12 of its routes). The main clips, under `PdfPane-DevRig/runs/`
+      (4215 #1; the full list in vhH's answers.md):
+      `20261212-134818-n810/clip-134900.800-134902.000.mp4` (a side-bar click on
+      verify.pdf: empty view, placeholder, page 1);
+      `20261212-134931-n812/clip-135013.000-135014.000.mp4` (not-a-pdf.pdf: an empty view
+      ~0.2-0.3 s, then its text, by design);
+      `20261212-135057-n815/clip-135139.600-135145.000.mp4` (the encrypted right click:
+      menu, prompt, two Escapes);
+      `20261212-135630-n824/clip-135755.500-135756.600.mp4` (forward search opening fw.pdf
+      beside: an empty half, placeholder, page);
+      `20261212-135902-n826/clip-135943.550-135944.500.mp4` (R1, a click),
+      `20261212-135902-n826/clip-140012.750-140013.700.mp4` (R5, the 5.3 MB rot.pdf) and
+      `20261212-135902-n826/clip-140043.600-140044.700.mp4` (R7, `window.open_file`).
+      **Report:** any frame of text before pages, on any route.
 - [ ] **Explorer's Open With with Sublime closed** (the rig cannot: Explorer and
       your own file association) (new, 2026-12-09, the cold start, PLAN "Cold start"). Close
       Sublime. In Explorer, right click a PDF, *Open with* ▸ Sublime Text (or double-click one if PDFs open in

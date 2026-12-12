@@ -1614,14 +1614,18 @@ def _():
     """His decision 2026-12-12 ("Stay in the .tex"): a tab kept with no
     Viewer and NOT locked (its file missing, its load failed) refuses the
     press: the keyboard back on the .tex, the tab's own line told there
-    and kept on the tab. Revert: that branch's plain
+    and kept on the tab -- there its "this tab's" names the PDF's tab (the
+    review's F1; red on 1834d27). Revert: that branch's plain
     `return V.say_own_line(view)` (master's)."""
     window, tex, view, v = tex_with_pdf("tex-first")
     try:
         window.selected[0] = ids(tex, view)
         window.focus_view(tex)
-        own = "PdfPane: %s is not on disk -- PdfPane: Reload when it is " \
-              "back" % os.path.basename(v.path)
+        name = os.path.basename(v.path)
+        own = ("PdfPane: could not open %s -- this tab's mutool runs in "
+               "WSL's Debian, which cannot reach %s on a network share"
+               % (name, name))
+        own_tex = own.replace("this tab's", "%s's tab's" % name)
         view.set_status("pdfpane_err", own)
         del V.VIEWERS[view.id()]
         try:
@@ -1632,12 +1636,42 @@ def _():
             V.VIEWERS[view.id()] = v
         told = tex.get_status(V.FORWARD_STATUS_KEY)
         check("OPK10 a kept tab (not locked) refuses: the keyboard back on "
-              "the .tex, its line on the .tex and still on the tab",
+              "the .tex, its line on the .tex (naming the PDF's tab) and "
+              "still on the tab",
               not locked and window.focused is tex and not world.searched
-              and told == own and view.get_status("pdfpane_err") == own,
+              and told == own_tex and view.get_status("pdfpane_err") == own,
               "locked=%s focused=%s told=%r" % (
                   locked, getattr(window.focused, "_id", None), told))
         view.erase_status("pdfpane_err")
+    finally:
+        done(window, view, v)
+
+
+@row("OPK11")
+def _():
+    """The review's F1, master's older route: a press kept while a build
+    writes the PDF, and the build ends `changed`: the press is dropped and
+    its .tex is told the PDF's held line -- "since this tab read it" there
+    names the PDF's tab, the PDF's own line keeps "this tab". Red on
+    1834d27. Revert: the teller without declined.told_on_source."""
+    window, tex, view, v = tex_with_pdf("pdf-first")
+    try:
+        v._enter(V.declined.WRITING, V.file_state(v.path))
+        with Forward(v.path) as world:
+            press_forward(tex)
+            kept = len(v._after_reload)
+            v._enter(V.declined.CHANGED, V.file_state(v.path))
+            sublime.drain()
+        name = os.path.basename(v.path)
+        told = tex.get_status(V.FORWARD_STATUS_KEY) or ""
+        held = view.get_status(V.declined.DISK_STATUS) or ""
+        check("OPK11 a kept press dropped at `changed`: the .tex's line "
+              "names the PDF's tab, the PDF's keeps \"this tab\"",
+              kept == 1 and not world.searched and "this tab" not in told
+              and "since %s's tab read it" % name in told
+              and "since this tab read it" in held
+              and told.replace("%s's tab" % name, "this tab") == held,
+              "kept=%d told=%r held=%r" % (kept, told, held))
     finally:
         done(window, view, v)
 
@@ -1722,7 +1756,8 @@ def _():
     bar and on the PDF's (Cancel: no line, as before). Reverts: the
     refused route's refocus dropped (master's `elif will_repeat`), all
     arms; disk_allows' telling of the .tex dropped, the three line arms.
-    And a generation retired while the dialog is up (a plugin reload
+    The .tex's copy of item P's line names the PDF's tab, never "this
+    tab" (the review's F1; red on 1834d27). And a generation retired while the dialog is up (a plugin reload
     inside it) goes on with nothing: the keyboard stays where the box left
     it, nothing told (pdfpane_modal's rule; revert: the refocus with no
     retired test)."""
@@ -1745,6 +1780,12 @@ def _():
                     want = v._changed_line()
                 else:
                     want = None
+            # On the .tex the PDF's "this tab" names the PDF's tab (the
+            # review's F1): item P's "close this tab and open x.pdf again"
+            # read in the .tex said to close the .tex.
+            name = os.path.basename(v.path)
+            want_tex = want and want.replace(
+                "close this tab", "close %s's tab" % name)
             retire = arm.endswith("dialog") and arm != "changed, no dialog"
 
             def dialog(*a, **k):
@@ -1766,8 +1807,9 @@ def _():
                       " and the PDF's" if want else " (none)"),
                   window.focused is (view if retire else tex)
                   and not world.searched
-                  and not v._after_reload and told == want
+                  and not v._after_reload and told == want_tex
                   and on_pdf == want
+                  and "this tab" not in (told or "")
                   and len(asked) == (0 if want else 1),
                   "focused=%s told=%r pdf=%r asked=%d kept=%d" % (
                       getattr(window.focused, "_id", None), told, on_pdf,

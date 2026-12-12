@@ -1916,11 +1916,11 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   Sublime window during the load the keyboard stays there (it yanked it and could collapse his group: AS2). A locked
   tab (asked for its password there, pin #7) and `keep_focus: false` keep the PDF focused, as before. A press PdfPane
   refuses goes back to the .tex like every other press, its line on the .tex's bar -- **his decision 2026-12-12 (by
-  form):** forward search from a .tex while a build is writing the PDF: when PdfPane REFUSES the press ("<name>.pdf is
-  changing on disk -- try again in a moment"), the keyboard must **stay in the .tex**, like every other press; the
-  refusal line shows on the .tex's status bar instead of the PDF's. ("Stay in the .tex (Recommended)".) Until then a
-  refusal left the keyboard on the PDF (9df56ef); the dev rig saw it on 2 of 18 presses (vhH box 7, 571d9d1). The
-  routes: *A refused press stays in the .tex*, below.
+  form)**, to the question "On a refused press, where should the keyboard be?", his chosen option: "Stay in the .tex
+  (Recommended) — A refused press leaves the keyboard in the .tex like every other press; the refusal line shows on the
+  .tex's status bar instead of the PDF's. You keep typing and press again." Until then a refusal left the keyboard on
+  the PDF (9df56ef); the dev rig saw it on 2 of 18 presses (vhH box 7, 571d9d1). The routes: *A refused press stays in
+  the .tex*, below.
 - **A refused press stays in the .tex** (2026-12-12, branch `fwd-refuse`). The routes that end a press unrun once
   `open_at` has put the keyboard on the PDF's tab, and what each does now (`_search_on.ready`):
   1. reads paused while the PDF changes on disk ("<name>.pdf is changing on disk -- try again in a moment", the rig's);
@@ -1935,8 +1935,18 @@ Q5 (the event on every route); Q7 (S2 acceptable, class 3).
   failure included, goes on both bars by `_forward_line`); and before the hand-off nothing moves the keyboard (the
   command's checks, findpdf's answers, "the menu showed"), while a NEW tab whose load fails closes with the window's
   "could not open <name> -- see the console" (`_open_failed`; the rig saw the keyboard in fw.tex 6/6, vhH n824 A1/A2).
-  The line stays on the PDF as well: it is the PDF's state, written by `disk_allows` for every explicit action on
-  every view of the buffer, and every forward answer is said on both bars. `Viewer.will_repeat` is gone: every press
+  **The implementer's call, for him to overrule** (his words say "instead of the PDF's"): the line stays on the PDF
+  as well -- it is the PDF's state, written by `disk_allows` for every explicit action on every view of the buffer (a
+  clone too), and every forward answer is already said on both bars. On the .tex a line names the PDF's tab where
+  the PDF's own bar says "this tab" (`declined.told_on_source`, applied once in `forward_press`'s teller, which every
+  line to a source passes: `_forward_line`, `_tell_dropped` for a refused or a dropped kept press, a kept tab's own
+  line; the review's F1, a lying message: item P's "close this tab and open x.pdf again" read in the .tex said to
+  close the .tex). File names in the line (the PDF's, the .tex's) are never rewritten. Lines it reaches today:
+  `disk_line` ("since this tab read it", a dropped kept press), item P's remedy (`password_now_remedy`: "close this
+  tab and open x.pdf again"), a kept tab's `pdfpane_err` (`NOT_OPEN_FACT` "is not open in this tab", `unreachable`'s
+  "this tab's mutool runs in WSL's …", the marks' "your N marks in this tab"). Rows: OPK6's item-P arm, OPK10 (a
+  "this tab's mutool" line), OPK11 new (a kept press dropped at `changed`), test_declined `TestToldOnSource` (a PDF
+  named "this tab.pdf" keeps its name); red on 1834d27 and on the teller without it (`reverts.out`, R6). `Viewer.will_repeat` is gone: every press
   not run now takes the same refocus (`elif not sublime.retired`). Rows: focus_sel_probe OPK6 rewritten (the real
   `disk_allows`, five arms: the four refusals and the retired dialog), OPK3 made truly locked (its explicit ask
   recorded), OPK7 on a real `writing` keep, OPK10 new (the kept, unlocked tab); disk_probe Y10 new (real files:

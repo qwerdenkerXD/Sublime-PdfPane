@@ -167,6 +167,48 @@ class TestDecide(unittest.TestCase):
                                              False), declined.CHANGED)
 
 
+class TestToldOnSource(unittest.TestCase):
+    """The review of fwd-refuse, F1: a line of the PDF's tab told on the
+    .tex names the PDF's tab, never "this tab" (which there is the .tex);
+    file names are never rewritten."""
+
+    PDF = "/w/main.pdf"
+
+    def test_this_tab_names_the_pdfs_tab(self):
+        said = declined.told_on_source(
+            "PdfPane: main.pdf needs a password now -- close this tab and "
+            "open main.pdf again", self.PDF)
+        self.assertEqual(said, "PdfPane: main.pdf needs a password now -- "
+                         "close main.pdf's tab and open main.pdf again")
+        self.assertEqual(
+            declined.told_on_source(declined.disk_line(self.PDF), self.PDF),
+            "PdfPane: main.pdf changed on disk (its date or size) since "
+            "main.pdf's tab read it -- PdfPane: Reload reads it again")
+        self.assertEqual(declined.told_on_source(
+            "This tab's mutool cannot reach it", self.PDF),
+            "main.pdf's tab's mutool cannot reach it")
+
+    def test_names_are_kept(self):
+        pdf = "/w/this tab.pdf"
+        self.assertEqual(
+            declined.told_on_source(declined.disk_head(pdf), pdf),
+            "PdfPane: this tab.pdf changed on disk (its date or size) since "
+            "this tab.pdf's tab read it")
+        self.assertEqual(declined.told_on_source(
+            "PdfPane: this tab.tex is not part of main.pdf", self.PDF,
+            ("/w/this tab.tex", "this tab.tex")),
+            "PdfPane: this tab.tex is not part of main.pdf")
+
+    def test_nothing_else_changes(self):
+        for line in ("PdfPane: main.pdf is no longer on disk", "",
+                     "PdfPane: main.pdf is changing on disk -- try again "
+                     "in a moment", "PdfPane: this tabular page",
+                     "PdfPane: synthis tab"):
+            self.assertEqual(declined.told_on_source(line, self.PDF), line)
+        self.assertEqual(declined.told_on_source("close this tab", None),
+                         "close this tab")
+
+
 class TestTheLines(unittest.TestCase):
     """The design's words, each said once here."""
 
