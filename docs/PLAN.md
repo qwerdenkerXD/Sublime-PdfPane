@@ -1817,7 +1817,7 @@ mark (384 MiB, 10,010 pages, 200 MiB with the slow write), the API's Save As wit
     and repaired red; never trace -> fault, noclaim gone, fault+changed and oserror gone red; trace by the derived
     cause -> fault+changed and oserror gone red. Row 99229 (S9b, the out-of-room refusal) checks that no traceback is
     printed; "noroom" left out of the exemption turns it red (the review's finding 1). The rig's rerun (optional;
-    included by the coordinator's call): VERIFY §20.
+    included by the coordinator's call): VERIFY §20, passed on 78a2938 (*On the dev rig (v34)* below).
 - **v10-F2, Sublime's box on a refused dialog-free Save As (no fix).** Each refused "unread" Save As raised one
   Sublime box, 6/6, on both builds: `Unable to save …\h1\thesis.pdf` / `Error: Das System kann den angegebenen Pfad
   nicht finden.`
@@ -1832,6 +1832,25 @@ mark (384 MiB, 10,010 pages, 200 MiB with the slow write), the API's Save As wit
   acts while any window of any program is in front.
   It fired once per such box (9 in the counted runs) and put the rig window back in 157-175 ms (REFRONT to
   REFRONT-DONE in the probe's log).
+
+**On the dev rig (v34, 2026-12-13, master 78a2938, 4215 ×2 + 4213; VERIFY §20's rerun box, *Answered*;
+`~/.claude-scratch/pdfpane/v34/answers.md`).** v10-F1 and v10-F3 are fixed, 3/3. The round's conditions and the rig
+agent's calls are in *Finding the PDF of a .tex*, *On the dev rig (v34)*.
+- v10's r1unread job, unchanged: per run two Save As by the API (1 mark, then 2 marks), each with thesis.pdf
+  replaced and held by another program (a hidden, windowless powershell started by the probe, 30 s).
+- **The bar:** the same status message in all 6 Save As, `PdfPane: could not write the copy thesis-copy.pdf
+  (thesis.pdf changed on disk since this tab read it) -- nothing was written there, and thesis.pdf was not written`
+  (Rule U's tail). On the bar it follows the save line ("your 1 mark is not in thesis.pdf yet -- at the last save
+  attempt thesis.pdf could not be read; "), whole, ending at x 1419 (1 mark) and 1431 (2 marks) of 1920, the same on
+  both builds.
+- **The console:** per Save As exactly two `could not write the copy` lines, `… thesis-copy.pdf: thesis.pdf changed
+  on disk since this tab read it` and the bar's sentence; 0 `Traceback` and 0 `err|` lines in every console.txt
+  (Rule T). The positive control: v10's r1unread consoles on 00923ed, the same rig capture, have 2 Traceback lines
+  each.
+- **v10-F2, unchanged:** Sublime's "Unable to save …\hN\thesis.pdf / Error: Das System kann den angegebenen Pfad
+  nicht finden." came once per Save As and was answered by Enter. After it no window was in front; the refront
+  thread brought the rig back in 158-170 ms (REFRONT to REFRONT-DONE), twice a run.
+- **His eye:** the line on the bar (VERIFY §20, *The refused Save As's line, by your eye*).
 
 **Rows** (`savenet_probe.py`, real mutool 1.23.10, and 1.28.5 where PDFPANE_MUTOOL_WIN is set):
 - **S1** = rows 9901 (verify-nines, Q1's clause) and 9902 (unite, none), in place and W1-forced (the slow write: this
@@ -2392,7 +2411,8 @@ VERIFY *Answered*). All eleven [dev rig] boxes of VERIFY §27 pass. New beside t
   - A second look within one opening, when is_enabled's finishes before description is asked, is accepted
     (milliseconds; one look per .tex): the coordinator's call.
   - findpdf_probe FF9 (rename, second build, the click inherits). Reverts: the new line deleted -> rename and second
-    build red; the press moved into the `fresh` branch -> "the click inherits" red. The rig's rerun: VERIFY §27.
+    build red; the press moved into the `fresh` branch -> "the click inherits" red. The rig's rerun: VERIFY §27,
+    passed on 78a2938 (*On the dev rig (v34)* below).
 - **RQ-F4 at a start: `on_activated` fires for the restored .tex, and falls in the 2 s throttle.** In ms after the
   probe's import (it loads after PdfPane): the plugin_loaded sweep at +5-7 calls findpdf.activated(ch1.tex) and its
   look starts; on_init(views=[ch1.tex]) at +15-23; on_activated(ch1.tex) at +17-27 reaches findpdf.activated inside
@@ -2413,8 +2433,77 @@ VERIFY *Answered*). All eleven [dev rig] boxes of VERIFY §27 pass. New beside t
   was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as "… -- Show ch1.tex:101 ir", the
   question lost. Whether the question comes first is his eye's (VERIFY §27).
 
-**Open.** F-A's rig rerun (VERIFY §27; fixed in 074875e). His: VERIFY §27's three eye boxes (the menu rows, the lists with the cut placeholder, the wait
-line), RQ-F3 and RQ-F4's terminal half. RQ-F6 and RQ-F8 go with the Windows-TeX question (N2).
+**On the dev rig (v34, 2026-12-13, master 78a2938, 4215 ×2 + 4213; VERIFY §27's F-A rerun, *Answered*;
+`~/.claude-scratch/pdfpane/v34/answers.md`).** The round reran fix4's three rig boxes: this one, v13-F1's (*Find All
+as a list of every match*) and v10-F1/F3's (*Save As of a repaired PDF*), each with its own record. What holds for
+all three:
+- **The build and the rig.** Master 78a2938 holds 074875e, 004b305 and 83ba822; it was pinned from the rig agent's
+  own clone (`--repo v34/clone --commit 78a2938…`), his repo only read. The rig: PdfPane-DevRig on a temporary branch
+  `v34-rig`, perf-jobs a290691 plus v13-rig's points commit 06d546c cherry-picked (as 76bb4d5: `v13.panel.link2` and
+  `snip2`, the Find All panel's rows); afterwards the rig is back on perf-jobs a290691, clean, the lock free, and
+  `v34-rig` deleted.
+- **Every run:** its own TEMP (the rig's environment check passed); F11 with every rig window at 96 dpi, the probes'
+  `main_safe` gate before every input block and at the end; all input through the sender, none from a py step; no
+  clipboard, no file or print dialog (the probes fence them; the fence never fired), no browser; recorded, under the
+  AutoHotkey box watch, with a Win32 process listing before and after.
+- **12 counted runs** (4 jobs × 4215, 4215, 4213), all done on the first try: 0 guard stops, 0 refused activations,
+  0 retries, 0 Tracebacks in any console, 0 new processes after any run. Two pilots, not counted: rename-pilot
+  (180816) showed that N3's caption on the fixed build names thesis.pdf; rename-n2pilot (181047) showed the list at N2.
+  DPI was 96 at the last run's end gate.
+- **F-A: PASS, 3/3; the box's list at N3 was written for the old build.** The time-free facts (`tools/facts.py`)
+  and the look trace (`tools/rename34.py`) are identical in all 3 runs of each job (diff 0 lines, 4215 and 4213).
+  - **Counting:** the probe's `LOOK-START` logs each `findpdf.start` call with the seq it returns; a new seq is a
+    look started, the same seq a call that joined the running look.
+  - **rename (v27's job), N2 and N3 at N1's pixel,** after main.tex was renamed thesis.tex and thesis.pdf put in, by
+    the API, with no activation. N2's opening: exactly 1 LOOK-START, seq 3, new, called by `description`, the caption
+    "Show this line in a PDF…". N3's opening: exactly 1 LOOK-START, seq 4, new, by `description`, the caption **"Show
+    this line in ../build/thesis.pdf"**. On 35dc120 (v27) both openings had 0. N3's row clicked: `FWD-RUN`, and no
+    LOOK-START by the run; the forward line `PdfPane: ch1.tex:201 is on page 7`, the jump into build\thesis.pdf
+    (synctex expects page 7).
+  - **The box's wording** expected N3's list (../build/thesis.pdf first and preselected, ../build/main.pdf "built from
+    main.tex, which is gone", Enter into thesis.pdf). That was written for 35dc120's N3 caption, "a PDF…". On the
+    fixed build N2's look has already named thesis.pdf, so N3's caption reads "Show this line in ../build/thesis.pdf"
+    and its click jumps straight in: that is the fix working. The gone main.pdf is offered nowhere on the menu path.
+  - **The list and its Enter** are evidenced by `renamelist`, a job the rig agent added: it clicks the FIRST
+    reopening at N1's pixel (N2, "a PDF…"). N2's opening: 1 LOOK-START, seq 3, new, by `description`. The list:
+    placeholder `Show ch1.tex:201 in which PDF?`, preselected 0, its rows in order `../build/thesis.pdf` (no
+    annotation), `../build/main.pdf` "built from main.tex, which is gone", `../figure.pdf` "no SyncTeX data",
+    `../build/notes.pdf` "its SyncTeX data does not name this file's path", `Browse for the PDF of ch1.tex…`. Enter
+    (answer 0): `PdfPane: ch1.tex:201 is on page 7`, in thesis.pdf. The next reopening at that pixel (N3) reads "Show
+    this line in ../build/thesis.pdf".
+  - **A new spot's opening and its click** (rename N4 and N5, renamelist N5): each opening has 2 `findpdf.start`
+    calls, by `is_enabled` (the new slot) and by `description`, with ONE seq: one look, started at the opening. The
+    click: `FWD-RUN` and no LOOK-START by the run; `ch1.tex:101 is on page 4` in thesis.pdf (synctex: 4). After each
+    jump a LOOK-START with a new seq comes from `findpdf.activated`: ch1.tex is activated again once thesis.pdf
+    opens beside it, not the click. The same after N2's list pick and after Escape
+    on N6's list.
+  - **N6, the palette's list:** ../build/thesis.pdf first and preselected, ../build/main.pdf "built from main.tex,
+    which is gone".
+  - **His eye:** VERIFY §27, *F-A's fix, by your eye* (the menus N1-N5, N2's list, N6's list).
+- **The rig agent's calls, not the boxes' text (his to overrule), for the three boxes:**
+  1. The rig branch `v34-rig` (perf-jobs + v13-rig's cherry-picked points, for the panel's rows), deleted after.
+  2. The fixtures: the tars of v27/fx and v13/fx reused at the exact paths they were built at (`runs/v27-scratch`,
+     `runs/v13-scratch`), restored before each run and deleted at the end.
+  3. §27: the counted `rename` job menupicks N3's real caption ("…thesis.pdf"), learned in the pilot, instead of
+     v27's "a PDF…"; there is no list and no Enter at N3.
+  4. §27: `renamelist`, three runs, added to cover the box's list and Enter, at the first reopening at the same pixel.
+  5. §27: "one look" counted as one new seq; the extra `findpdf.start` call that joins the running look at a new
+     spot (`is_enabled` + `description`) counted as a join.
+  6. §13, C7: the PDF activated by a real click on its tab (point `rt.tabbar.2`), as the box says; v13 used the API.
+  7. §13: a 6 s wait after C6, so C6's posted line was gone before the control.
+  8. §13: the spy logs both functions, `matches.post` and `host.window_status_message`; an `inner` flag marks the
+     host call inside `post`.
+  9. The first inert and r1unread runs on 4215 (181215, 181436) count as 4215 #1: their job files did not change
+     after them.
+  10. §20: v10's probe check `temp_leftovers` (`tempfile.gettempdir()`) disabled; the r1unread job does not use it.
+  11. devrig ran under a `MemoryMax=2G` cap.
+- **Cleanup:** every rig run folder of the round deleted after its copy into `v34/`; each run's `-scratch` TEMP
+  removed by the rig; `runs/v27-scratch`, `runs/v13-scratch`, `runs/v34-bw`, the pin and `v34/clone` deleted (the
+  jobs' `put` paths name `v34/clone`: re-clone it to re-run). The final Win32 listing showed 0 new processes; no
+  wsl.exe touched; his display scaling untouched.
+
+**Open.** His: VERIFY §27's four eye boxes (the menu rows, the lists with the cut placeholder, the wait line, F-A's
+fix), RQ-F3 and RQ-F4's terminal half. RQ-F6 and RQ-F8 go with the Windows-TeX question (N2).
 
 ## Forward search scrolls sideways to the band (his answer to RQ6b)  *(built 2026-12-08, branch `fs-sideways`)*
 
@@ -14032,11 +14121,36 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     - matches_probe P4d (beside, pdf in front, clone in front, relist with the .tex in front, a gone source link
       double-clicked with another view in front). Reverts: no copy -> beside red; the copy always -> pdf in front and
       clone in front red; `press` ignored -> relist red; `press` dropped at `open_source` -> gone source red. The rig's
-      rerun: VERIFY §13.
+      rerun: VERIFY §13, passed on 78a2938 (*On the dev rig (v34)* below).
     - Not pinned: `press=True` at `keep_in_tab`'s "the PDF of this list is not open". When the PDF closes the list is
       retired first (`view_closed`), and a PDF view no window lists has no Viewer here, so that line takes the
       no-Viewer branch and the flag changes nothing that a real state reaches (the review's finding 2).
-  - **Open:** v13-F1's rig rerun (VERIFY §13; fixed in 004b305). R8's native half, a native synctex.exe (none on the machine; with the Windows-TeX
+  - **On the dev rig (v34, 2026-12-13, master 78a2938, 4215 ×2 + 4213; VERIFY §13's rerun box, *Answered*;
+    `~/.claude-scratch/pdfpane/v34/answers.md`).** v13-F1 is fixed, 3/3. The round's conditions and the rig agent's
+    calls are in *Finding the PDF of a .tex*, *On the dev rig (v34)*.
+    - **The instrument:** the probe (`probe/v13probe.py`, `spy_posts`) wraps `PdfPane.core.matches.post` and
+      `PdfPane.core.host.window_status_message`, installed by `hook_all` after PdfPane loads, a gate (`spy_ok`)
+      checking it is in place. Each call is one `POST` line with `via`, window id, text, kind and the window's active
+      view; a host call made from inside `post` is marked `inner`, so one post shows as 1 OUTER line plus its inner
+      host line. The positive control, every run: C5's link double-click logs the preview's refusal, 1 OUTER POST,
+      kind `refused`.
+    - **The sequence:** v13's steps, every gate passing: the list inert, its header and foot "source links: from the
+      build of …"; trees.tex opened once and the active view after C5.
+    - **C6, a double-click on row 2's text with trees.tex in front**, the same in 3/3: `FOLLOW` (row 2), then exactly
+      1 OUTER POST, via `matches.post`, kind `refused`, window 2, active `trees.tex`, text `PdfPane: the PDF changed
+      since this list read it -- search "anchor" and Find All again`, then its inner host line. `status.txt` has,
+      1 ms apart, `view 16 set pdfpane_find | <that line>` and `window 2 message | <that line>`. The bar in the clip
+      (box 0,1058,1100,22; ms after the sender's double-click) reads `Line 25, Column 1; PdfPane: the PDF changed …`
+      at +58 / +58 / +60 ms and `Line 25, Column 1` again at +4057 / +4059 / +4058 ms: the line stood about 4.0 s,
+      the crop's md5 identical in all 3 runs (v13 on 35dc120: the bar unchanged for 2.9 s).
+    - **C7, the control:** the PDF's tab clicked for real (point `rt.tabbar.2`, 300,37), gated (main.pdf the active
+      view, the panel still shown), then the same double-click, the same in 3/3: `FOLLOW` (row 2) and 0 POST lines;
+      `status.txt` `view 16 set pdfpane_find | <that line>` with no window message; the bar `Page 3 / 22  100%,
+      PdfPane: the PDF changed …` at +40 / +55 / +58 ms.
+    - Probe noise, not a finding: the probe's `clear()` hook logs a CLEAR pair every ~125 ms while the find panel is
+      open; it makes no host call, so nothing is posted.
+    - **His eye:** the bar crops (VERIFY §13, *The refused follow's line, by your eye*).
+  - **Open:** R8's native half, a native synctex.exe (none on the machine; with the Windows-TeX
     question, N2); rule 0.7's RW arms, his now (RW1 on FAT, exFAT, SMB and OneDrive, RW4 an elevated Sublime: the
     rig cannot reach them -- `\\localhost\C$` answers WinError 53; the NTFS control holds); and his eye
     (`docs/VERIFY.md` §13).
