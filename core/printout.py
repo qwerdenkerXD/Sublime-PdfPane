@@ -358,7 +358,7 @@ def _is_at(path, held):
     """Is the file at `path` the one the open file `held` is?"""
     try:
         here, mine = os.stat(path), os.fstat(held.fileno())
-    except OSError:
+    except (OSError, ValueError):
         return False
     return (here.st_dev, here.st_ino) == (mine.st_dev, mine.st_ino)
 

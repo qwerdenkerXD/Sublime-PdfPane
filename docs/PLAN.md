@@ -8094,7 +8094,10 @@ wrong folder); `_is_at` kept, matching renderer's `_holds`, though nothing in Pd
 **Open:** the job lock has the same window: `Job._let_go` closes, and a sweep's `lock_held` during a fork may read a
 just-finished job as running until the next sweep (nothing lost). `let_go_own_lock` and renderer's `_sweep_one` carry
 the same POSIX/Windows logic and could be merged. Windows is reasoned, not measured (no inherited handles, no delete of
-an open file).
+an open file). Declared (review 2026-12-13, class 3): no committed row pins "unlink while still held" -- a refactor to
+close-then-unlink passes every row, and its harm needs a second take at the same random 64-bit name in that gap; the
+reviewer's planted race (case 1) is what catches it. `_is_at` catches OSError and ValueError (a closed file), as
+renderer's `_holds` does.
 ## Counted time in every script: the outline walk under J10  *(built 2026-11-23, branch `forward-time`)*
 
 **The cause (measured, `~/.claude-scratch/pdfpane/p6/finding.md`).** J10: the WSL VM's realtime clock is stepped BACK
