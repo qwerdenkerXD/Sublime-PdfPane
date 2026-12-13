@@ -159,7 +159,13 @@ only in `shutdown` as §2.3 words it); five listener hooks return at once while 
 `retired`, so a start that raised keeps its activations). An `on_activated_async` entered before the unload (Package
 Control's panel closing re-activates the tab, cal2 A) runs on after it, harmless by G-7. The reinstall's K6: a kept
 tab he saved as a file of his loses every `pdf_pane_*` key, with one line ("thesis.pdf's 3 marks were in a tab saved
-as notes.txt while PdfPane was removed -- they are not in notes.txt"); a kept tab given back loses its mark.
+as notes.txt while PdfPane was removed -- they are not in notes.txt"; for one mark "1 mark was … it is not"); a
+kept tab given back loses its mark. The note and its line say "it" for one mark ("It is kept … it comes back …
+discards it. Saving this tab writes only …"), "they" for any other count, his decision's wording otherwise.
+**The note wraps** (the coordinator's call, his to overrule): the kept tab's views get `word_wrap` on with the note,
+because its path line ran off behind a horizontal scrollbar in a half-width pane (the rig's RC-7 look,
+`after/20261213-014818-rm-remove-4215/rc7/`); a give-back puts PdfPane's own value (off) back, since
+`y_everywhere` dresses a view only once.
 
 **Readings within the design** (each named here so he can overrule it): (a) the event route's skip sits in
 `save_places` itself (above); (b) the seventh panel, findui's `pdfpane_regex`, is destroyed too (§1's I9 lists six);
@@ -174,7 +180,7 @@ paragraphs (README, install.txt) carries the same "on Windows" limit as the remo
 Windows only, and T3 is the macOS check. A tab a removal left stuck gets its PDF's name back as its caption when
 PdfPane is installed again in the same session (it stays stuck, S-4).
 
-**Rows** (`tools/harness/boot_probe.py`, the 48 `rm-*` rows on both unload orders, each with its named revert red;
+**Rows** (`tools/harness/boot_probe.py`, the 50 `rm-*` rows on both unload orders, each with its named revert red;
 the harness parts of §5a first: `pdf_pane_replace` writes its text unless read-only, close() dispatches its events in
 the measured order, windows with their own ids and panels, a zip install served to the real loader's
 `PackagePathFinder`, a stub `package_control`). 5a.1 and 5a.3 are on for the removal rows only: the older rows' save
@@ -191,13 +197,30 @@ by another package's Python-side reload inside a PdfPane modal (§2.1(c2)); a ma
 read as present (ds-2(c)); his folder or link over the Package Control zip reads unmanaged and gets today's detach
 (ds-2(d)); a channel rename of PdfPane would run the pass (detect-4); removed while Sublime is closed or while
 PdfPane is disabled: unfixable, nothing of ours runs (§2.7, the README says so). A clean tab whose mark's flush failed, read
-back because something other than PdfPane set its `reload_file_on_change` true, and closed by a removal landing
+back because something other than PdfPane set its `reload_file_on_change` true or erased it (an erase falls back
+to the default, true), and closed by a removal landing
 inside that read-back (~20 ms, up to 1.6 s), loses that mark (the review's F4; the coordinator's call: no term
 added): unreachable on any measured route -- PdfPane writes the setting false at every prepare, activation, on_clone
 and sweep and never sets it true, and cal S puts the unload 967-1063 ms after on_post_save; the planted harness case
 is in `~/.claude-scratch/pdfpane/remove-cleanup/logs/f4-rows.diff`. macOS and Linux on a real Sublime are
 unmeasured (T3, VERIFY §33); RC-6/C2 (Package Control's syntax reset on a view with ~5,000 phantoms crashed Sublime)
 is an open thread outside this design.
+
+**The after-build rig job** (516bfe5, real Package Control 4.2.8 from a `file:///` repository, the named load;
+`~/.claude-scratch/pdfpane/remove-cleanup/after/`; VERIFY *Answered*): Remove 4/4 (4215 ×2, 4213 ×2; run
+`-014144-` stopped on the job's own gate, which counted the kept tab's key), `_detach_all`
+plus the pass 60.09-78.18 ms against 2 s, Package Control's syntax reset +2.86 to +29.83 ms on the MainThread, no
+crash; RC-9 3/3; RC-9b on 4215; Hand delete on 4215 (the unload 106.4 ms after the delete, route "nowhere", one
+status line, page 37 back after the restart); Disable every run, `places.json` equal. Enable, Upgrade and Upgrade
+place failed only on the older finding below (master the same), never on the removal.
+
+## Reload loses a clone-paired tab's place  *(OPEN, found 2026-12-13 by the removal's after-build rig job; being investigated separately)*
+
+A keyed tab whose buffer has a Split View clone in another group comes back at the wrong page after a reload of
+PdfPane: Enable after Disable and Upgrade Package both put pgfmanual's tab at 400 -> 7 and 7 -> 1, and Upgrade place
+put big20k's tab at 3000 -> 55 in one of two runs (there its clone kept 15000 and a hidden tab 250). Master f436492 does
+the same, so the removal did not cause it. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs
+`*-rm-deup-*`, `*-rm-uplace-*`, their `-master-` twins). Nothing is changed for it here.
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 

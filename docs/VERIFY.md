@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**130 boxes are open. The 47 marked [dev rig] are the dev rig's, not yours.** The
+**123 boxes are open. The 40 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1108,7 +1108,7 @@ Windows rows are the dev rig's.
 
 ## 33. Removing PdfPane — new, 2026-12-12
 
-PLAN, *Removing PdfPane*. The headless half is boot_probe's 48 `rm-*` rows. Every rig arm installs PdfPane from a
+PLAN, *Removing PdfPane*. The headless half is boot_probe's 50 `rm-*` rows. Every rig arm installs PdfPane from a
 `file:///` repository holding a `git archive` of the commit, through the REAL Package Control 4.2.8 (vendored in
 `~/.claude-scratch/pdfpane/remove-cleanup/vendor/`), with the design's rules for every arm (§9.3): the managed gate
 (`MANAGED_AT_LOAD` True, `REMOVE_AT_LOAD` False before acting), the two-way member check at each install, the
@@ -1116,33 +1116,13 @@ calibrated palette queries, and every PdfPane tab's phantom count before each Pa
 load: `pgfmanual.pdf` at page 400 with its Split View clone in a second group (the keyed view first in window order),
 `verify.pdf` at page 37, `outline.pdf`, `marks.pdf` with 2 marks not yet saved, one `.tex` view.
 
-- [ ] [dev rig] **Remove (RC-3), on 4215 and 4213.** **Working:** the clean tabs and the clone close, no view carries
-      `pdf_pane_path` after the unload, no "meanwhile" line; `marks.pdf` stays nameless, read-only and dirty, its text
-      the note with N = 2, one bar line; every `Pages *.hidden-color-scheme` gone and no view names one, no box, no
-      "Unable to find" or "Error loading colour scheme" in the console; `Cache/PdfPane` gone after Package Control's
-      delete; no `pdfpane-print-*`, no instance lock; the console summary printed and no status line of ours; no
-      view's `context_menu` or scheme key on a closed or kept view, no `findpdf` thread; `_detach_all` plus
-      `_removal_pass` together under 2 s from the remove event (Package Control's syntax reset reported apart).
-- [ ] [dev rig] **Disable and Enable.** **Working:** nothing closed, no scheme file deleted, every tab given back on
-      Enable, and `places.json`'s entries equal each tab's place before the command.
-- [ ] [dev rig] **Upgrade place** (1.0.1 through Upgrade Package; the query calibrated in the first run, `run_` naming
-      `upgrade_package`). The clone parked past page 10,000, a second tab hidden at page 250. **Working:** each view
-      back at its own place, the hidden tab draws its pages when shown, nothing closed, the managed gate holds.
-- [ ] [dev rig] **RC-9: reinstall in the same session** through Install Package. **Working:** the kept tab's marks and
-      page lines back, and `places.json` equal to the places before the removal for the kept tabs. If not, he is
-      asked (the note is his decision; no silent fallback).
-- [ ] [dev rig] **RC-9b: remove with the dirty tab, restart with hot exit "always", then Install Package.**
-      **Working:** the mark and the page lines back. If not, he is asked.
-- [ ] [dev rig] **Upgrade** (1.0.1): detach and give-back only, nothing closed.
-- [ ] [dev rig] **Hand delete**: `verify.pdf` at page 37, `install_missing: true`; delete the installed zip, then
-      restart. **Working:** the clean tabs closed, every scheme file deleted, exactly one status line ("PdfPane
-      removed -- see the console"), the cache files still there, `host.removed == "nowhere"`; after the restart
-      Package Control reinstalls from the local repository and `verify.pdf` opens at page 37 (a control: master keeps
-      the cache too).
-- [ ] **Your eye on the Remove arm's frames** (RC-7, one build). **Looks like:** the clean PDF tabs and the clone
-      vanish within about a second of Package Control's "Removing package" line; `marks.pdf (PdfPane removed)` stays,
-      showing the note legibly, with its one bar line; no box comes; the remaining views wear your scheme's colours.
-      **Tell me** what you saw.
+- [ ] **Your eye on the Remove arm's clip** (RC-7; the rig answered the rest of this section, *Answered*). Look at
+      `~/.claude-scratch/pdfpane/remove-cleanup/after/20261213-014818-rm-remove-4215/rc7/clip-015046.500-015053.000.mp4`
+      (frames `f-01.png` …, beside it). **Looks like:** the clean PDF tabs and the clone gone within about 0.25 s,
+      before Package Control's line; `marks.pdf (PdfPane removed)` in front, the note legible, one bar line; no box;
+      the views in your scheme's colours. **Judge also `f-07.png`**, one 17 ms frame: the old caption with the note
+      already in and shifted -- a blink you can ignore, or not? Since the clip the note wraps (its path line ran off
+      behind a horizontal scrollbar in a half-width pane: PLAN, *Removing PdfPane*). **Tell me** what you saw.
 - [ ] **(macOS) One removal by your eye** (T3): Package Control: Remove Package with one clean PDF tab and one with an
       unsaved mark. **Looks like:** the clean tab closes, the other stays as *"(PdfPane removed)"* showing its note,
       and `Packages/User/PdfPane/` is gone. It also gates the README's hand-delete paragraph, which ships for Windows
@@ -1477,6 +1457,13 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] Box a1 on a real absent tool (§23): a NixOS PDF with no mutool there and the Windows mutool set (RG5, b7c44c3, 2026-12-08, 4215)? | **Yes, as designed**: the PDF opens (300 pages, the Windows mutool), then ONE box, title "Sublime Text", a single OK, the a1 text; a second PDF of NixOS: no box; both bars "a.pdf: Windows mutool (no mutool in NixOS; slower saves of large PDFs)". Its look stays yours (§23). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RG5. |
 | [dev rig] The pick box's buttons on this German Windows (§24; RP1 and RP3, b7c44c3, 2026-12-08, 4215 + 4213)? | "Reopen 4 tabs \| Abbrechen" (four tabs changed) and "Reopen n.pdf (closes the second view of n.pdf) \| Abbrechen" (a tab with a clone). The title was not recorded; the look stays yours (§24). Record: `~/.claude-scratch/pdfpane/vfy-rig/answers.md`, RP1, RP3. |
 | UP1's PATH half (§24): does your PATH hold `WinGet\Links` or the versioned folder? | **The versioned folder**: `cmd.exe /c where mutool` (launched from WSL, 2026-12-05, after your "I just installed it with winget") printed `…\WinGet\Packages\ArtifexSoftware.mutool_…\mupdf-1.28.5-windows\mutool.exe`, not `WinGet\Links`. |
+| [dev rig] Remove (§33, RC-3): Package Control 4.2.8's Remove Package on the named load (516bfe5, 2026-12-13, 4215 ×2 + 4213 ×2)? | **Yes, 4/4**: route "event"; the clean tabs and the clone closed, the only keyed view left the kept `marks.pdf` (run `-014144-` stopped on the job's own gate, which counted that tab's key; its state equals the other runs'), nameless, read-only, dirty, its text the note with N = 2, one bar line; the scheme file gone, no box, no "meanwhile" line, no status line of ours (the job's REMOVE-VERDICT: no fails). `_detach_all` + `_removal_pass` 60.09-78.18 ms (plan 1.56-4.38 ms, detach 9.16-19.31 ms, pass 50.93-58.87 ms) against his 2 s; Package Control's syntax reset over 5 views +2.86 to +29.83 ms after the event, on the MainThread; no crash. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs `20261213-014144-` and `-014818-rm-remove-4215`, `-014443-` and `-015155-rm-remove-4213`). |
+| [dev rig] RC-9 (§33): Install Package again in the same session (516bfe5, 2026-12-13, 4213 ×2 + 4215)? | **Yes, 3/3**: the kept tab named at marks.pdf again, a Viewer, 2 marks pending, page lines (70), dirty, page 5 as before, `places.json` 5. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs `-014443-`, `-014818-`, `-015155-rm-remove-*`). |
+| [dev rig] RC-9b (§33): remove with the dirty tab, restart with hot exit "always" (`--reuse-data`), then Install Package (516bfe5, 2026-12-13, 4215)? | **Yes**: the tab came back nameless, read-only and dirty with the note; after Install Package a Viewer, 2 marks pending, page lines (70), page 5. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs `20261213-015603-rm-rc9b-1-4215`, `-015808-rm-rc9b-2-4215`). |
+| [dev rig] Hand delete (§33): the installed zip deleted with `verify.pdf` at page 37 and `install_missing: true`, then a restart (516bfe5, 2026-12-13, 4215)? | **Yes**: the unload 106.4 ms after the delete, route "nowhere", the clean tabs closed, the scheme files gone, the cache kept (`places.json` written), exactly one status line ("PdfPane removed -- see the console"); after the restart Package Control reinstalled from the local repository and `verify.pdf` opened at page 37. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs `20261213-015927-rm-hand-1-4215`, `-020117-rm-hand-2-4215`). |
+| [dev rig] Disable and Enable (§33; 516bfe5, 2026-12-13, 4215 ×2, master f436492 ×2)? | **Disable: yes**, every run: nothing closed, no scheme file deleted, route none, `places.json` equal to each tab's place before. **Enable** gave every tab back, but pgfmanual's keyed tab, whose buffer has a clone in another group, came back at the wrong page (400 -> 7), on master the same: that is the older finding, PLAN *Reload loses a clone-paired tab's place* (OPEN), not the removal's. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs `20261213-012139-`, `-013200-rm-deup-4215`; master `-012514-`, `-020236-rm-deup-master-4215`). |
+| [dev rig] Upgrade (§33): 1.0.1 through Upgrade Package, the query `UpgradePackage` calibrated (Package Control ran `UpgradePackageCommand`, not Upgrade All) (516bfe5, 2026-12-13, 4215 ×2, master ×2)? | **Detach and give-back only, nothing closed**, every run; pgfmanual's clone-paired tab came back at the wrong page (7 -> 1), on master the same: PLAN *Reload loses a clone-paired tab's place* (OPEN). Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs as Disable and Enable's). |
+| [dev rig] Upgrade place (§33): big20k at 3000 with its clone parked at 15000 in group 1, pgfmanual hidden at 250, then Upgrade Package (516bfe5, 2026-12-13, 4215 ×2, master ×2)? | **Nothing closed, the managed gate held, the clone kept 15000 and the hidden tab drew its pages at 250 when shown**; big20k's keyed tab kept 3000 in one run of each and came back at 55 in the other (build and master alike): PLAN *Reload loses a clone-paired tab's place* (OPEN). Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs `20261213-013537-`, `-020912-rm-uplace-4215`; master `-013841-`, `-020610-rm-uplace-master-4215`). |
 
 ## Standing platform facts
 

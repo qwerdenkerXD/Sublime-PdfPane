@@ -199,6 +199,7 @@ ROWS = [
     ("rm-dirty-copy", "pass"),
     ("rm-dirty-stalecopy", "pass"),
     ("rm-dirty-one", "pass"),
+    ("rm-savednote-one", "pass"),
     ("rm-dirty-named", "pass"),
     ("rm-dirty-twin", "pass"),
     ("rm-d7", "pass"),
@@ -5590,7 +5591,7 @@ elif ROUTE == "rm-clean-flip":
 
 elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
                "rm-reinstall", "rm-reinstall-hidden", "rm-savednote",
-               "rm-dirty-stalecopy", "rm-dirty-one"):
+               "rm-dirty-stalecopy", "rm-dirty-one", "rm-savednote-one"):
     # RM-DIRTY (2.1(b), speccheck 10): v.pdf with a pending mark and the
     # Viewer one mark ahead of its mirror. Kept: nameless, the removed
     # caption, the mark, read-only, dirty; its text the note, N = 2 (the
@@ -5620,12 +5621,14 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     #     and its first activation makes the note page lines. Reverts: the
     #     give-back's retarget skipped for a removed tab -> the note stays;
     #     the attach's buffer rebuild dropped -> the note stays.
+    #   rm-savednote-one: the same with one mark -> "1 mark was ... it is
+    #     not" (revert: the plural always -> red).
     #   rm-savednote (data-4a): the kept tab saved as notes.txt, then a
     #     reinstall -> notes.txt keeps the note, no pdf_pane_* key on the
     #     tab, no Viewer, the K6 line. Revert: drop K6's erase for a removed
     #     tab -> a Viewer attaches to notes.txt.
     PRE = None
-    if ROUTE == "rm-dirty-one":
+    if ROUTE in ("rm-dirty-one", "rm-savednote-one"):
         add_mark(TAB1)
     elif ROUTE != "rm-d7":
         add_mark(TAB1)
@@ -5651,7 +5654,8 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     check("the tab is read-only before", TAB1.is_read_only())
     remove_event()
     out = console(off)
-    marks = {"rm-d7": 0, "rm-dirty-twin": 3, "rm-dirty-one": 1}.get(ROUTE, 2)
+    marks = {"rm-d7": 0, "rm-dirty-twin": 3, "rm-dirty-one": 1,
+             "rm-savednote-one": 1}.get(ROUTE, 2)
     check("%s: kept (nameless, caption, mark, read-only, dirty)" % ROUTE,
           kept_tab(TAB1, P1), (TAB1.file_name(), TAB1.name(),
                                TAB1.is_read_only(), TAB1.is_dirty()))
@@ -5664,17 +5668,29 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
         check("rm-d7: changes not yet saved, never 0 marks",
               "held changes not yet saved in" in TAB1.text
               and "0 mark" not in TAB1.text, TAB1.text[:60])
+        # D7's words spelled here: "they", never the one mark's "it"
+        # (revert: one = count <= 1 -> red).
+        check("rm-d7: the note and its line say they",
+              all(w in TAB1.text for w in (
+                  "They are kept in this tab only. Install PdfPane again and "
+                  "they come\nback, ready to save",
+                  "discards them. Saving it writes only",
+                  "-- and the marks\ndo not come back after that."))
+              and TAB1.get_status("pdfpane").endswith(
+                  "They are kept in this tab only. Closing this tab (its "
+                  "last view) discards them."), TAB1.text)
     else:
         check("%s: the mirror holds every mark" % ROUTE,
               len(TAB1.settings().get("pdf_pane_pending") or [])
-              == (1 if ROUTE == "rm-dirty-one" else 2),
+              == (1 if ROUTE in ("rm-dirty-one", "rm-savednote-one")
+                  else 2),
               TAB1.settings().get("pdf_pane_pending"))
     if ROUTE in ("rm-dirty-one", "rm-dirty"):
         # The words themselves, spelled here (not from boot's template).
         one = ROUTE == "rm-dirty-one"
         words = ([("It is kept in this tab only. Install PdfPane again and it "
                    "comes\nback, ready to save"),
-                  "discards it. Saving it writes only",
+                  "discards it. Saving this tab writes only",
                   "-- and the mark\ndoes not come back after that."]
                  if one else
                  [("They are kept in this tab only. Install PdfPane again and "
@@ -5690,6 +5706,9 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
               all(w in TAB1.text for w in words)
               and TAB1.get_status("pdfpane").endswith(line),
               (TAB1.text, TAB1.get_status("pdfpane")))
+    check("%s: the note wraps (word_wrap on: its path line is wider than "
+          "a half pane, RC-7)" % ROUTE, TAB1.settings().get("word_wrap")
+          is True, TAB1.settings().get("word_wrap"))
     check("%s: no scheme key and no context menu on it" % ROUTE,
           TAB1.settings().get("color_scheme") is None
           and TAB1.settings().get("context_menu") is None,
@@ -5746,7 +5765,10 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
               == "", TAB1.text[:60])
         check("%s: dirty, the removed mark gone" % ROUTE, TAB1.is_dirty()
               and TAB1.settings().get("pdf_pane_removed") is None)
-    if ROUTE == "rm-savednote":
+        check("%s: PdfPane's own word_wrap back (off)" % ROUTE,
+              TAB1.settings().get("word_wrap") is False,
+              TAB1.settings().get("word_wrap"))
+    if ROUTE in ("rm-savednote", "rm-savednote-one"):
         NOTES = os.path.join(FILES, "notes.txt")
         # His Save As of the nameless tab: Sublime writes its text there
         # and names the buffer.
@@ -5761,16 +5783,20 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
         settle_a_little()
         with open(NOTES) as f:
             kept_text = f.read()
-        check("rm-savednote: notes.txt keeps the note, never page lines",
+        check("%s: notes.txt keeps the note, never page lines" % ROUTE,
               kept_text == written, kept_text[:60])
-        check("rm-savednote: no pdf_pane_* key on the tab",
+        check("%s: no pdf_pane_* key on the tab" % ROUTE,
               not [k for k in TAB1.settings() if k.startswith("pdf_pane_")],
               [k for k in TAB1.settings() if k.startswith("pdf_pane_")])
-        check("rm-savednote: no Viewer", TAB1.id()
+        check("%s: no Viewer" % ROUTE, TAB1.id()
               not in live().viewer.VIEWERS, list(live().viewer.VIEWERS))
-        check("rm-savednote: the K6 line", "v.pdf's 2 marks were in a tab "
-              "saved as notes.txt while PdfPane was removed -- they are not "
-              "in notes.txt" in out, out.splitlines()[-4:])
+        said = ("v.pdf's 1 mark was in a tab saved as notes.txt while "
+                "PdfPane was removed -- it is not in notes.txt"
+                if ROUTE == "rm-savednote-one" else
+                "v.pdf's 2 marks were in a tab saved as notes.txt while "
+                "PdfPane was removed -- they are not in notes.txt")
+        check("%s: the K6 line, 1 or N" % ROUTE, said in out,
+              out.splitlines()[-4:])
 
 elif ROUTE == "rm-dirty-named":
     # Review F2 (c): v.pdf dirty with a mark, and the detach's retarget

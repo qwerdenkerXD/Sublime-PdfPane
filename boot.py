@@ -103,6 +103,10 @@ MIRROR = "pdf_pane_pending"
 SAVE_AS_KEPT = "pdf_pane_saveas_kept"
 #: The context menu PdfPane names on its tabs (viewer.VIEW_SETTINGS).
 CONTEXT_MENU = ("context_menu", "PdfPane Context.sublime-menu")
+#: A kept tab's note wraps (its path line is wider than a half-width pane:
+#: the rig's RC-7 look); a give-back puts PdfPane's own value back
+#: (viewer.VIEW_SETTINGS).
+WORD_WRAP = ("word_wrap", False)
 #: Find All's results tab (viewer.RESULTS_TAB_SETTING) and the Report a bug
 #: tab still scratch (status.REPORT_WRITTEN).
 RESULTS_TAB = "pdf_pane_matches_tab"
@@ -551,9 +555,8 @@ def _give_back_group(views):
             # K6 for a tab a removal kept (2.1(b), data-4a): saved as his
             # text file meanwhile, it holds only the note -- his file now,
             # and nothing of PdfPane's stays on it, so no Viewer attaches.
-            leaf = os.path.basename(now)
-            print(SAVED_NOTE % (os.path.basename(name or ""),
-                                _what(_mirrored(views)), leaf, leaf))
+            print(SAVED_NOTE % dict(_held(_mirrored(views), name or ""),
+                                    file=os.path.basename(now)))
             _each(views, _forget_pdfpane)
             return
         if now is not None and now != name:
@@ -581,11 +584,20 @@ def _give_back_group(views):
             _each(views, lambda view: view.assign_syntax(
                 _core.viewer.page_syntax()))
             _each(views, lambda view: view.settings().erase(DETACHED))
+            _each(views, _unwrap_removed)
             _each(views, lambda view: view.settings().erase(REMOVED_MARK))
         else:
             print("PdfPane: could not give %s its name back -- the next "
                   "load tries again" % name)
     _each(views, _core.viewer.give_back_caption)
+
+
+def _unwrap_removed(view):
+    """A kept tab given back: PdfPane's own word_wrap again (the note had
+    it on). y_everywhere writes VIEW_SETTINGS once per view, and this one
+    has had them."""
+    if view.settings().get(REMOVED_MARK):
+        view.settings().set(*WORD_WRAP)
 
 
 def _removed_caption_back(view):
@@ -738,7 +750,7 @@ NOTE = ("PdfPane was removed while this tab held %(what)s not yet saved in\n"
         "%(they_come)s\n"
         "back, ready to save -- before you close this tab, and before you close\n"
         "Sublime unless it keeps unsaved tabs when it closes (hot exit).\n"
-        "Closing this tab (its last view) discards %(them)s. Saving it writes "
+        "Closing this tab (its last view) discards %(them)s. %(saving)s writes "
         "only\n"
         "this note to a file -- never save it over %(leaf)s -- and "
         "%(the_marks)s\n"
@@ -770,8 +782,8 @@ STUCK_HELD = ("That save still holds %s until Sublime exits: restart Sublime "
               "before another program writes it.")
 STUCK_PLAIN = "Close this tab."
 #: The reinstall's K6 for a kept tab he saved as a file of his.
-SAVED_NOTE = ("PdfPane: %s's %s were in a tab saved as %s while PdfPane was "
-              "removed -- they are not in %s")
+SAVED_NOTE = ("PdfPane: %(leaf)s's %(what)s %(were)s in a tab saved as %(file)s "
+              "while PdfPane was removed -- %(they_are_not)s not in %(file)s")
 #: The console summary, and the hand route's one status line.
 SUMMARY = "PdfPane: removed -- closed %s; deleted %s and %s"
 HAND_STATUS = "PdfPane removed -- see the console"
@@ -790,7 +802,11 @@ def _held(count, pdf):
             "they_come": "it comes" if one else "they come",
             "them": "it" if one else "them",
             "the_marks": "the mark" if one else "the marks",
-            "do": "does" if one else "do"}
+            "do": "does" if one else "do",
+            # "discards it. Saving it" would read as the mark: the tab.
+            "saving": "Saving this tab" if one else "Saving it",
+            "were": "was" if one else "were",
+            "they_are_not": "it is" if one else "they are"}
 
 
 def _what(count):
@@ -1001,6 +1017,7 @@ def _dress_kept(core, entry):
             through.run_command("pdf_pane_replace", {"text": entry["note"]})
         finally:
             through.set_read_only(True)
+        _each(views, lambda view: view.settings().set(WORD_WRAP[0], True))
     for view in views:
         for key in STATUS_KEYS:
             view.erase_status(key)

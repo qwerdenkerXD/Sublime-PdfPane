@@ -10095,6 +10095,8 @@ class TestTheRemoval(unittest.TestCase):
         menu = self.core("viewer.py", "VIEW_SETTINGS")
         self.assertEqual(self.boot("CONTEXT_MENU"),
                          ("context_menu", menu["context_menu"]))
+        self.assertEqual(self.boot("WORD_WRAP"),
+                         ("word_wrap", menu["word_wrap"]))
         self.assertIn("own.set(%r, items)" % self.boot("MIRROR"),
                       _code(_defs(_tree("viewer.py"))["Viewer._save_pending"]))
 
