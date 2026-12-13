@@ -236,10 +236,17 @@ On Linux PdfPane looks on the PATH Sublime started with, then in
 tools…**. A folder you add to PATH in ~/.profile is seen only if your desktop
 session read ~/.profile when you logged in.
 
+On macOS PdfPane looks on the PATH Sublime started with, then in
+/opt/homebrew/bin, /usr/local/bin, /opt/local/bin and /usr/bin, and for
+synctex also in MacTeX's /Library/TeX/texbin. Sublime reads your login
+shell's environment when it starts, so a folder your login profile adds to
+PATH is on the PATH Sublime started with. If the profile takes longer than
+Sublime allows, that PATH is missing and PdfPane looks only in the folders
+above: choose the tool with **PdfPane: Choose the tools…**.
+
 If a tool is installed somewhere PdfPane does not look, name it with
-`"mutool_path"`, `"pdftoppm_path"` or `"synctex_path"`. On macOS this is
-worth knowing about in advance: Sublime does not inherit your login shell's
-`PATH`. On Windows these are for PDFs on Windows, and a path inside WSL
+`"mutool_path"`, `"pdftoppm_path"` or `"synctex_path"`. On Windows these are
+for PDFs on Windows, and a path inside WSL
 names its distribution -- `\\wsl.localhost\Debian\usr\bin\mutool` -- and
 the tool runs there; the tools for the PDFs inside a WSL distribution are
 `"wsl_mutool_paths"`, `"wsl_pdftoppm_paths"` and `"wsl_synctex_paths"`, each

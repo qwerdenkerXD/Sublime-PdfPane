@@ -7444,7 +7444,7 @@ class TestTheSessionPin(unittest.TestCase):
       * every _Started(...) call outside its class passes only argv
         positionally, with no * or **;
       * (R3a) the `session` keyword, in EVERY call whatever its func, is
-        only the literal True, at exactly two sites: _run_login_shell and
+        only the literal True, at exactly one site:
         clipboard._linux_route;
       * (R3b) every mention of _Started or _linux_route is a direct call's
         func -- no alias, subclass, getattr or value passed -- and neither
@@ -7459,8 +7459,7 @@ class TestTheSessionPin(unittest.TestCase):
         clipboard tool can be stopped."""
 
     NAMES = ("_Started", "_linux_route")
-    SITES = [("core/clipboard.py", "_linux_route"),
-             ("core/renderer.py", "_run_login_shell")]
+    SITES = [("core/clipboard.py", "_linux_route")]
 
     def keys(self, tree):
         for node in tree.body:

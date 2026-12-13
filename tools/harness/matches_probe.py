@@ -6296,8 +6296,8 @@ def _():
               repr((noted, lst.pause, asked, len(s.look.asked),
                     s.v.tool_absent())))
         probed = []
-        V.find_tool = lambda name, override=None, probe_login_shell=True, \
-            report=None, **kw: probed.append(name)
+        V.find_tool = lambda name, override=None, report=None, **kw: \
+            probed.append(name)
         V.synctex_tool = REAL_TOOL
         del s.v.sync_usable                 # the Viewer's own, not Lookups'
         usable = s.v.sync_usable()
@@ -6535,8 +6535,7 @@ def _():
           got is None and report == ["timed out"], repr(report))
     calls = []
 
-    def failing_probe(name, override=None, probe_login_shell=True,
-                      report=None, **kw):
+    def failing_probe(name, override=None, report=None, **kw):
         calls.append(name)
         if report is not None:
             report.append("timed out")
@@ -6550,8 +6549,8 @@ def _():
         check("Y4 failed: not cached, probed again",
               first == ("failed", None, "timed out") and known == "unknown"
               and len(calls) == 2, repr((first, known, calls)))
-        V.find_tool = lambda name, override=None, probe_login_shell=True, \
-            report=None, **kw: calls.append(name)
+        V.find_tool = lambda name, override=None, report=None, **kw: \
+            calls.append(name)
         V.forget_synctex()
         absent = V.synctex_probe()
         n = len(calls)
@@ -6574,7 +6573,7 @@ def _():
     calls = []
     spec = R.ToolSpec("synctex", ["synctex"], "native", "synctex 1.5")
 
-    def slow(name, override=None, probe_login_shell=True, report=None, **kw):
+    def slow(name, override=None, report=None, **kw):
         calls.append(threading.current_thread().name)
         time.sleep(0.4)
         return spec
@@ -6724,8 +6723,7 @@ def _():
     probe. Revert: the tool-permanent row dropped (probe_failed)."""
     killer = _killing_synctex("killed synctex")
 
-    def find(name, override=None, probe_login_shell=True, report=None,
-             **kw):
+    def find(name, override=None, report=None, **kw):
         R._version_of("synctex", [killer], report=report)
         return None
     probe, head = _pause_head(find)
@@ -6746,8 +6744,7 @@ def _():
     tool-permanent row dropped."""
     launch = "PermissionError: [WinError 5] Access is denied"
 
-    def find(name, override=None, probe_login_shell=True, report=None,
-             **kw):
+    def find(name, override=None, report=None, **kw):
         report.append(R._probe_failure(
             None, b"", b"", "could not be started: " + launch,
             name="synctex", native=True))
@@ -6766,8 +6763,7 @@ def _():
     permanent row: "PdfPane could not use the Windows synctex (it ended
     with status ...) -- fix it or set "synctex_path", then Find All
     again". Revert: F.10's branch removed."""
-    def find(name, override=None, probe_login_shell=True, report=None,
-             **kw):
+    def find(name, override=None, report=None, **kw):
         # Read on Windows, the only OS that produces a status.
         real_platform, sys.platform = sys.platform, "win32"
         try:
@@ -6857,7 +6853,7 @@ def _():
                       "synctex 1.5")
     results = []
 
-    def slow(name, override=None, probe_login_shell=True, report=None, **kw):
+    def slow(name, override=None, report=None, **kw):
         time.sleep(0.4)
         return spec
 
@@ -6922,7 +6918,7 @@ def _():
     main = threading.main_thread()
 
     def probe(answer):
-        def find(name, override=None, probe_login_shell=True, report=None, **kw):
+        def find(name, override=None, report=None, **kw):
             if threading.current_thread() is main:
                 on_ui.append(name)
             time.sleep(0.05)

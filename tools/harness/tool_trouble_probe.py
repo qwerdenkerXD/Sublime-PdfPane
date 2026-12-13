@@ -807,7 +807,7 @@ SYNC_TWIN = ("synctex_path is set to %r, a path inside WSL, which "
              + FIX_WIN)
 #: The search's own order (xplat-fix part 1, V1b): Linux's folders; on
 #: Windows the PATH, then WSL's default distribution if there is one;
-#: macOS's folders (the login shell not named until part 2).
+#: macOS's folders (no login shell is asked on any OS).
 NOT_FOUND = ["  NOT FOUND. Install TeX Live or MiKTeX, or set "
              "\"synctex_path\".",
              "  Searched: the PATH Sublime started with, then /usr/local/bin, "
@@ -918,16 +918,25 @@ def _():
               got == want
               and (kind is None or not no_old_remedy(text, kind)),
               repr((got, want)))
-    # V1b (xplat-fix part 1): macOS's Searched line names its folders, and
-    # not the login shell (its "none" is not trusted until part 2; faked
-    # here, never run).
-    real_shell = R._run_login_shell
-    R._run_login_shell = lambda *a, **k: ""
-    try:
-        with synctex_world({}, dict(platform="darwin")):
-            got = status_tab()
-    finally:
-        R._run_login_shell = real_shell
+    # V1b (xplat-fix part 1): macOS's Searched line names its folders; no
+    # login shell is asked on any OS. HOME, ENV, BASH_ENV and ZDOTDIR are
+    # an empty folder's, so a revert that lets one through reads no
+    # profile of his.
+    profile = ("HOME", "ENV", "BASH_ENV", "ZDOTDIR")
+    real_env = {key: os.environ.get(key) for key in profile}
+    with tempfile.TemporaryDirectory(prefix="tt6 home ") as home:
+        os.environ.update(HOME=home, ENV=os.path.join(home, ".shrc"),
+                          BASH_ENV=os.path.join(home, ".bashrc"),
+                          ZDOTDIR=home)
+        try:
+            with synctex_world({}, dict(platform="darwin")):
+                got = status_tab()
+        finally:
+            for key, value in real_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
     check("tt6 U absent, macOS: Searched names its folders", got
           == NOT_FOUND_MAC, repr(got))
 

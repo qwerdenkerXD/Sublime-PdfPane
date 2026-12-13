@@ -1072,14 +1072,11 @@ class TestTheLoad(unittest.TestCase):
 
 
 class TestTheLoginShell(_Processes):
-    """H9: a session's run (`_Started(session=True)`, the mode
-    _run_login_shell and the Linux clipboard route start in): a holder
-    that left the session does not hold its collect past the timeout and
-    the grace; one in the group dies with it; and the group is never
-    signalled once its leader is reaped (its id may be another group's by
-    then). Retargeted from _run_login_shell to _Started itself (xplat-fix
-    part 2, section 0S 5): the guard refuses a login shell's argv in the
-    suite, and the session's group handling is what these rows pin."""
+    """H9: a session's run (`_Started(session=True)`, the mode the Linux
+    clipboard route starts in): a holder that left the session does not
+    hold its collect past the timeout and the grace; one in the group dies
+    with it; and the group is never signalled once its leader is reaped
+    (its id may be another group's by then)."""
 
     def shell(self, mode):
         """The holder shim's path (it ignores its argv)."""
@@ -1133,8 +1130,8 @@ class TestTheShellGuard(unittest.TestCase):
     """LS-guard (xplat-fix part 2, section 0S 4): no row ever runs his real
     login shell. clipboard_guard's one _Started wrapper refuses any argv
     whose [1:3] is ["-l", "-c"] unless argv[0]'s file name carries the
-    fake shells' mark, with ShellGuardRefused -- not an OSError, so
-    _run_login_shell's `except OSError` cannot swallow it -- and it does so
+    fake shells' mark, with ShellGuardRefused -- not an OSError, so no
+    `except OSError` in core/ can take it for a launch error -- and it does so
     in a renderer loaded again under a name of its own. Reverts: no guard
     (red); a guard on this module's attribute only (the reload arm red)."""
 
@@ -1168,9 +1165,8 @@ class TestTheShellGuard(unittest.TestCase):
         return path
 
     def test_a_real_login_shell_is_refused(self):
-        with mock.patch.dict(os.environ, {"SHELL": "/bin/sh"}):
-            with self.assertRaises(self.guard.ShellGuardRefused):
-                R._run_login_shell("command -v mutool", timeout=1.0)
+        with self.assertRaises(self.guard.ShellGuardRefused):
+            R._Started(["/bin/sh", "-l", "-c", "command -v mutool"])
         self.assertFalse(issubclass(self.guard.ShellGuardRefused, OSError))
         self.assertEqual(self.guard.SHELL_REFUSED[-1][:3],
                          ["/bin/sh", "-l", "-c"])
@@ -1196,9 +1192,8 @@ class TestTheShellGuard(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         path = self.shell("a shell")
-        with mock.patch.dict(os.environ, {"SHELL": path}):
-            with self.assertRaises(self.guard.ShellGuardRefused):
-                module._run_login_shell("command -v mutool", timeout=1.0)
+        with self.assertRaises(self.guard.ShellGuardRefused):
+            module._Started([path, "-l", "-c", "command -v mutool"])
         self.assertFalse(os.path.exists(self.canary))
 
 

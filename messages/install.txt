@@ -51,9 +51,9 @@ paste.
 
 If a tool is installed but not found, set "mutool_path" or "pdftoppm_path"
 with Preferences: PdfPane Settings (the palette), or run "PdfPane: Choose the
-tools…". On macOS in particular,
-Sublime does not inherit your login shell's PATH, so a Homebrew install in a
-non-standard prefix may need to be named explicitly.
+tools…". On macOS a tool on the PATH your login profile sets is found, since
+Sublime reads that profile when it starts; if the profile is slower than
+Sublime allows, name the tool the same way.
 
 
 Notes

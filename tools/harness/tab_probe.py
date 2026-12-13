@@ -3796,7 +3796,7 @@ def _():
     main = threading.main_thread()
     on_ui = []
 
-    def find(name, override=None, probe_login_shell=True, report=None, **kw):
+    def find(name, override=None, report=None, **kw):
         if threading.current_thread() is main:
             on_ui.append(name)
         return None

@@ -440,9 +440,8 @@ note's crop are in VERIFY §33's eye box, which stays his.
 **What and why.** The spec is `~/.claude-scratch/pdfpane/xplat-fix/part2.md` (rev 4.1: attacked three rounds,
 spec-checked; §S-§S4 settle every finding). Its build order's steps (a), (b) and (e) are built, under every answer to
 his three questions; question 2 is built as option A (a kill at start is noted once; §F.11's option B is a later
-delta). Not built: (b-a)/(b-b) (macOS's login shell, his question 3, after VERIFY LX3 -- until then master's darwin
-`command -v` step ships as it is, and no text names the shell), (c) §K (his question 1) and (d) §Q (after G6; G6
-answered 2026-12-13 on the fix, v35: *Cross-platform fixes, part 1*, *On the dev rig (v35)*). Step (e), F.10 and
+delta). Not built: (c) §K (his question 1) and (d) §Q (after G6; G6 answered 2026-12-13 on the fix, v35:
+*Cross-platform fixes, part 1*, *On the dev rig (v35)*). Step (e), F.10 and
 v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2).
 
 **His rules it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "Generic + README"
@@ -503,7 +502,17 @@ message is always fixed); no timers, never over 2 s, no modes.
 - **Step (b), §L.2b.** Linux's candidate folders gain `/home/linuxbrew/.linuxbrew/bin` and `~/.local/bin` (expanded
   at call time, spelled "~/.local/bin" by `_folder_said`); macOS's synctex search gains `/Library/TeX/texbin`
   (`_TEXBIN`). Linux asks no login shell (§L.2a). The settings comment's Linux half and README's Linux sentence say
-  so; macOS's texts keep master's wording until LX3.
+  so; macOS's say Sublime reads the login profile (§L.A).
+- **§L.A, no login shell of PdfPane's own** (commit (L) of `~/.claude-scratch/pdfpane/xplat-rest/spec.md` rev 2; his
+  answer to question 3, 2026-12-13: "(a) Drop it (Recommended)"). Master's darwin `command -v` step and
+  `_run_login_shell` are gone, and `find_tool` loses `probe_login_shell`: on every OS the native search is the bare
+  name on the PATH Sublime started with, then `_candidate_dirs`, and nothing in core/ starts a login shell. On macOS
+  Sublime itself reads the login shell's environment when it starts (SublimeHQ's changelog, builds 3143/3170/4180;
+  fetched, not measured on a Mac: VERIFY LX3, a 1.0 gate). The candidate folders and PdfPane: Choose the tools… stay.
+  No text PdfPane's code shows changes; README (a macOS paragraph), install.txt and the settings comment say Sublime
+  reads the login profile, and name no shell file. The login-shell guard stays, so the reverts run safely and no
+  future code runs his profile (the coordinator's call). `_Started(session=True)` has one user left, the Linux
+  clipboard route (`TestTheSessionPin`).
 - **Docs in the same commits:** the docstrings of F.3 item 13, R-TEXT and R-VERDICT above, README's "once per
   session when a tool or a place could not be asked or did not answer" and "a mutool that did not answer in time".
 
@@ -551,6 +560,14 @@ reads absent; the texts name only the places searched). Step (e)'s, the coordina
 - **X-WALK-DIR** (v32-W1E): on Windows a folder named `mutool.exe` ahead of the tool on the walk stops CreateProcess
   (Access denied); PdfPane says it could not start the Windows mutool with that launch text, which does not name the
   folder as the cause.
+§L.A's, part of option (a) as it was put to him (his words only "(a) Drop it (Recommended)"; the wording the
+coordinator's):
+- **X-MAC-SLOW-PROFILE:** on macOS, a login profile slower than Sublime's own limit for reading it (reported as
+  1500 ms; inferred, not measured on a Mac) leaves its PATH additions out of the PATH Sublime started with. A mutool
+  or synctex found only there reads absent: box b is noted once, as on a Mac without one, and its text names only
+  the places searched; PdfPane: Choose the tools… picks it. This is Sublime's own behaviour (his "no guard against
+  Sublime behavior"; SublimeHQ's changelog, builds 3143/3170/4180, fetched). Gone with master's darwin step: its
+  known faults (a banner hid a real mutool; a slow profile read none after a 5 s wait).
 
 **VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3, [dev rig] W1 and [dev rig] W2 (it gates F.10, which
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
@@ -741,7 +758,7 @@ front" (see *The tool map's texts*, R-BOX).
 - **§0: the place and the search.** `renderer.native_place()` ("Windows", "macOS", "Linux") is the one writer of
   this system's place (findui's `_os_name` too); `_native_search()` (the PATH Sublime started with, then
   `_CANDIDATE_DIRS`) feeds `native_search_order()` and `native_absent()`. The macOS login shell is named nowhere
-  until part 2 makes its "none" trustworthy.
+  until part 2 makes its "none" trustworthy (part 2 dropped PdfPane's login shell, 2026-12-13).
 - **§B: the search's words.** The Clear row and its write line, and Status's synctex "Searched:" line (a false
   Windows text: Windows has no usual directories; now "then WSL's default distribution, if there is one").
 - **§C: Choose the tools… everywhere.** A wrong tool path's line names the palette command on every OS (mutool and
@@ -781,7 +798,7 @@ is named by the OS in today's FAILED and UNUSABLE templates ("Linux could not be
 super+..., redo super+y. (4) ABSENT phrases of one place merge, which changes the Windows no-renderer console and
 Status text. (5) The panel's "-- see the console" is dropped. (6) V3 dropped: off Windows, Browse… keeps the dialog's
 own start folder. (7) Choose the tools… from any view of a PDF, rather than naming `mutool_path`. (8) Box b's
-identity drops Poppler's version. (9) The macOS texts leave the login shell out until part 2. (10) The tick's box
+identity drops Poppler's version. (9) The macOS texts leave the login shell out until part 2 (part 2 dropped PdfPane's login shell, 2026-12-13). (10) The tick's box
 retry goes with the foreground wait. (11) "Restart Sublime" on macOS: only the docs say "quit (⌘Q) and open it
 again" (X-RESTART-MAC). The build's own: test_wiring's STATE lists only mutable module state, so `_INSTALL_HELP`'s
 row went rather than becoming `GENERIC_INSTALL` (a str); the "%s could not be started" short form is one constant
@@ -18059,7 +18076,9 @@ code that resulted.
   Both tools print their banner on stderr with rc 0. Discovery runs async at
   `plugin_loaded()`; on macOS Sublime does not inherit the login shell's
   PATH, so it uses `/usr/bin/env bash -l -c`, a 5 s timeout,
-  `start_new_session=True`, and kills the process *group*.
+  `start_new_session=True`, and kills the process *group*. (dropped
+  2026-12-13, xplat-fix part 2 §L.A: Sublime itself reads the login
+  shell's environment since build 3143)
 - **Damaged PDFs fail silently, not loudly**: mutool repairs a truncated file
   and reports a plausible-but-wrong page count, emitting
   `<page pagenum="0">`. Both are rejected, and a page count disagreeing with

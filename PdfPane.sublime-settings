@@ -19,6 +19,8 @@
     // /home/linuxbrew/.linuxbrew/bin and ~/.local/bin; on macOS also
     // /opt/homebrew/bin, /usr/local/bin, /opt/local/bin and /usr/bin (and
     // /Library/TeX/texbin for synctex).
+    // On macOS the PATH Sublime started with holds what your login profile
+    // adds to it (Sublime reads the profile when it starts).
     // With no mutool found PdfPane uses
     // Poppler (view only) and tells you once. After installing a mutool,
     // restart Sublime. After setting one here or with "PdfPane: Choose the

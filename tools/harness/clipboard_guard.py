@@ -25,12 +25,13 @@ probe's folder through its PdfPane link (the harness).
 
 The same wrapper refuses a login shell (xplat-fix part 2, section 0S 4):
 no test ever runs his real login shell, which would read his own profile.
-Any start whose argv[1:3] is ["-l", "-c"] -- the shape of
-renderer._run_login_shell's run -- raises ShellGuardRefused, which is not
-an OSError (so a caller's `except OSError` can never take it for a launch
-error), unless argv[0]'s file name carries FAKE_SHELL_MARK: a test's own
-fake shell. Every refusal is kept in SHELL_REFUSED too, so a row can tell
-that none was swallowed on its way.
+Any start whose argv[1:3] is ["-l", "-c"] -- the shape of a login shell's
+run (core/ starts none since part 2's §L.A; the guard stays so that no
+revert, fake or future code runs his profile) -- raises ShellGuardRefused,
+which is not an OSError (so a caller's `except OSError` can never take it
+for a launch error), unless argv[0]'s file name carries FAKE_SHELL_MARK: a
+test's own fake shell. Every refusal is kept in SHELL_REFUSED too, so a row
+can tell that none was swallowed on its way.
 """
 import importlib.machinery
 import os

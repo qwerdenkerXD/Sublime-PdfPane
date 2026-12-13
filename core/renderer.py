@@ -1019,9 +1019,9 @@ class Rendered(dict):
 #      ended, and its children run on until then (MEASURED 2026-11-30,
 #      PLAN X-W1-KILLED).
 #      Every other tool is killed as it always was: the process PdfPane
-#      started, and nothing it started -- but for the two runs in a POSIX
-#      session of their own, _run_login_shell and the Linux clipboard route
-#      (clipboard._linux_route), whose kill is their group's, while its
+#      started, and nothing it started -- but for the one run in a POSIX
+#      session of its own, the Linux clipboard route
+#      (clipboard._linux_route), whose kill is its group's, while its
 #      leader is unreaped (copy-image 10.15 v3). At Sublime's exit no
 #      wsl.exe is started suspended, and one already between its
 #      CreateProcess and its resume is waited for (the start gate, E1).
@@ -1331,8 +1331,8 @@ class _Started:
     of its own, its kill, and the one wait for it (collect).
 
     `session` starts it in a session of its own, killed as a group: only
-    _run_login_shell and the Linux clipboard route (clipboard._linux_route,
-    whose tool's server must outlive Sublime's SIGHUP), pinned by
+    the Linux clipboard route (clipboard._linux_route, whose tool's server
+    must outlive Sublime's SIGHUP), pinned by
     test_wiring. Raises OSError when it cannot start, as Popen; and
     SystemExit, making nothing, for a wsl.exe start that would be
     suspended once Sublime's exit has closed the start gate. Started inside
@@ -1844,30 +1844,6 @@ def wsl_text(reason):
     return "%s (%s)" % (first, code.group(0)) if code else first
 
 
-def _run_login_shell(command, timeout=5.0):
-    """Run `command` through a login shell and return its stdout.
-
-    Sublime on macOS does not inherit the login shell's PATH, so a Homebrew
-    mutool is invisible to a plain exec -- ST's own exec.py works around it
-    the same way. A kill of the shell alone would leave whatever it spawned
-    alive, so it runs in a session of its own and the whole process group
-    is killed; whatever left the group is waited for STOP_GRACE at most.
-    """
-    # The user's own login shell, not bash. macOS has defaulted to zsh since
-    # Catalina, and this exists to read the PATH they set in their login
-    # profile -- which for a zsh user is ~/.zprofile, a file bash does not
-    # read. Falling back to bash keeps it working where SHELL is unset.
-    shell = os.environ.get("SHELL") or "/bin/bash"
-    try:
-        started = _Started([shell, "-l", "-c", command], session=True)
-    except OSError:
-        return ""
-    rc, out, _err, how, _stuck = started.collect(timeout)
-    if how is not None or rc != 0:
-        return ""
-    return _decode(out).strip()
-
-
 # ---------------------------------------------------------- tool discovery
 
 # rc == 0 alone is not enough and neither is "the name appears in the output":
@@ -1926,10 +1902,10 @@ def _folder_said(folder):
 def _native_search(name="mutool"):
     """Where this system's own search (find_tool, distro None) for `name`
     looks, as far as its answer can be trusted: (the PATH, the folders), in
-    find_tool's order. Read at call time. A macOS login shell is asked too,
-    but its "none" cannot be trusted yet (a timeout or a banner line reads
-    as none), so no text names it: one leaving it out says only what is
-    true (xplat-fix part 1, section 0)."""
+    find_tool's order. Read at call time. This is the whole search on every
+    OS: PdfPane asks no login shell (xplat-fix part 2, §L.A). On macOS the
+    PATH Sublime started with holds the login profile's additions when
+    Sublime's own read of the login shell succeeded."""
     return "the PATH Sublime started with", _candidate_dirs(sys.platform,
                                                             name)
 
@@ -2366,13 +2342,15 @@ def _probe_path(name, path, report, failed_inodes):
     return None
 
 
-def find_tool(name, override_path=None, probe_login_shell=True, report=None,
-              quiet=False, trouble=None, distro=None):
+def find_tool(name, override_path=None, report=None, quiet=False,
+              trouble=None, distro=None):
     """Locate `name` on one side, returning a ToolSpec or None.
 
     `distro` None: this system's own side -- an explicit override, or the
-    bare name on PATH, the platform's usual install dirs and a macOS login
-    shell. On Windows that is the native search only: a WSL tool for a
+    bare name on the PATH Sublime started with, then the platform's
+    candidate folders (`_candidate_dirs`); no login shell is asked on any
+    OS (on macOS Sublime itself reads the login shell's environment when
+    it starts). On Windows that is the native search only: a WSL tool for a
     Windows PDF is the tool map's cross step (resolve), never a fallback
     here. `distro` X (Windows only): WSL distribution X's own side -- its
     entry, or `wsl.exe -d X -e <name>`, X's PATH as `wsl -e` sees it (the
@@ -2449,14 +2427,6 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
         spec = _probe_path(name, path, report, failed_inodes)
         if spec is not None:
             return spec
-
-    if probe_login_shell and sys.platform == "darwin":
-        path = _run_login_shell("command -v " + name).splitlines()
-        path = path[0].strip() if path else ""
-        if path and os.path.isfile(path):
-            version = _version_of(name, [path], report=report)
-            if version:
-                return ToolSpec(name, [path], "native", version)
 
     return None
 
@@ -10908,8 +10878,8 @@ def detect_backend(preference="auto", overrides=None, trouble=None):
     always was (on Windows the cross step is resolve's).
 
     `preference` is 'auto' | 'mupdf' | 'poppler'. Discovery costs several
-    subprocesses (and a login shell on macOS), so callers should run this off
-    the UI thread once at plugin_loaded() and cache the result.
+    subprocesses, so callers should run this off the UI thread once at
+    plugin_loaded() and cache the result.
 
     `trouble`, a list: what kept a tool from being used, as plain entries
     (name, setting, written, line, kind) -- an override not used, a search

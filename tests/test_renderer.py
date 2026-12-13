@@ -535,8 +535,7 @@ class TestFindTool(unittest.TestCase):
         self.assertFalse(timed_out("mutool: cannot open document"))
 
     def test_a_nonexistent_tool_is_not_found(self):
-        self.assertIsNone(find_tool("pdfpane-no-such-tool",
-                                    probe_login_shell=False))
+        self.assertIsNone(find_tool("pdfpane-no-such-tool"))
 
     def test_an_override_that_is_not_the_tool_is_rejected(self):
         """rc == 0 is not enough: `wsl.exe -e mutool` prints
@@ -7946,7 +7945,9 @@ class TestToolMap(unittest.TestCase):
         js = (0, "ok\n", "") if js_ok else (1, "", "unknown command: run")
         out = io.StringIO()
         real_isfile = os.path.isfile
-        with mock.patch.object(sys, "platform", platform_name), \
+        with tempfile.TemporaryDirectory(prefix="pdfpane home ") as home, \
+                _no_profile(home), \
+                mock.patch.object(sys, "platform", platform_name), \
                 mock.patch.object(renderer, "run_raw", runs), \
                 mock.patch.object(renderer.MuPdfBackend, "_run_js",
                                   lambda *a, **k: js), \
@@ -7955,8 +7956,6 @@ class TestToolMap(unittest.TestCase):
                 mock.patch.object(renderer.os.path, "isfile", _seam_isfile(
                     real_isfile, lambda path: False if os.path.dirname(path)
                     in _world_dirs(sys.platform, "") else None)), \
-                mock.patch.object(renderer, "_run_login_shell",
-                                  lambda *a, **k: ""), \
                 contextlib.redirect_stdout(out):
             resolution = renderer.resolve(plan)
         return resolution, runs.calls, out.getvalue()
@@ -9150,8 +9149,8 @@ class TestOffWindowsTexts(unittest.TestCase):
                              "the Windows mutool")
 
     def test_xp_v5r_resolve_names_the_native_place(self):
-        """XP-V5r: resolve off Windows (run_raw, isfile and the login shell
-        faked: no real tool runs, the host's /usr/bin/mutool is never
+        """XP-V5r: resolve off Windows (run_raw and isfile faked, no login
+        shell asked: no real tool runs, the host's /usr/bin/mutool is never
         reached) names this system's place native_place() in every verdict,
         and the notice built from them is box b. Revert: own_place "" off
         Windows."""
@@ -9209,18 +9208,19 @@ class TestUnstartable(unittest.TestCase):
     @contextlib.contextmanager
     def faked(self, platform_name, answers, process_folders=None):
         """sys.platform, run_raw answering `answers`, mutool's JavaScript
-        check passing, no login shell; on Windows the CreateProcess walk's
-        folders as given. Yields the runs."""
+        check passing, HOME, ENV, BASH_ENV and ZDOTDIR an empty folder's
+        (_no_profile; no login shell is asked); on Windows the
+        CreateProcess walk's folders as given. Yields the runs."""
         runs = _Answers(answers)
         with contextlib.ExitStack() as stack:
+            stack.enter_context(_no_profile(stack.enter_context(
+                tempfile.TemporaryDirectory(prefix="pdfpane home "))))
             stack.enter_context(mock.patch.object(sys, "platform",
                                                   platform_name))
             stack.enter_context(mock.patch.object(renderer, "run_raw", runs))
             stack.enter_context(mock.patch.object(
                 renderer.MuPdfBackend, "_run_js",
                 lambda *a, **k: (0, "ok\n", "")))
-            stack.enter_context(mock.patch.object(
-                renderer, "_run_login_shell", lambda *a, **k: ""))
             if process_folders is not None:
                 stack.enter_context(mock.patch.object(
                     renderer, "_create_process_folders",
@@ -10690,13 +10690,19 @@ class TestTheWindowsWalk(unittest.TestCase):
                                    "C:\\ROOT", "/p1"])
 
 
-def _empty_profile(case, home):
-    """For the rest of `case`: HOME, ENV, BASH_ENV and ZDOTDIR an empty
-    folder's, so a revert that lets a real login shell through reads no
-    profile of his (the rows that could start a shell)."""
-    patch = mock.patch.dict(os.environ, {
+def _no_profile(home):
+    """HOME, ENV, BASH_ENV and ZDOTDIR the empty folder `home`'s, inside
+    (a context manager), so a revert that lets a real login shell through
+    reads no profile of his: the mapping's one writer."""
+    return mock.patch.dict(os.environ, {
         "HOME": home, "ENV": os.path.join(home, ".shrc"),
         "BASH_ENV": os.path.join(home, ".bashrc"), "ZDOTDIR": home})
+
+
+def _empty_profile(case, home):
+    """For the rest of `case`: _no_profile(home) (the rows that could start
+    a shell)."""
+    patch = _no_profile(home)
     patch.start()
     case.addCleanup(patch.stop)
 
@@ -10784,8 +10790,8 @@ class TestTheCandidateFolders(unittest.TestCase):
     def test_cd_tex_synctex_in_texbin(self):
         """CD-tex: macOS, synctex only in texbin (the constant redirected to
         a temp folder, the other folders empty so the host's /usr/bin/
-        synctex is out of reach), the login shell stubbed as part 1's
-        rows do: resolve_synctex FOUND there."""
+        synctex is out of reach), no login shell is asked (none exists):
+        resolve_synctex FOUND there."""
         texbin = tempfile.mkdtemp(prefix="pdfpane texbin ")
         empty = tempfile.mkdtemp(prefix="pdfpane empty ")
         for folder in (texbin, empty):
@@ -10797,8 +10803,6 @@ class TestTheCandidateFolders(unittest.TestCase):
                 mock.patch.object(renderer, "_TEXBIN", texbin), \
                 mock.patch.dict(renderer._CANDIDATE_DIRS,
                                 {"darwin": [empty]}), \
-                mock.patch.object(renderer, "_run_login_shell",
-                                  lambda *a, **k: ""), \
                 contextlib.redirect_stdout(io.StringIO()):
             spec, report, _trouble, _named = renderer.resolve_synctex(
                 {"distro": None, "own": None})
@@ -10806,13 +10810,15 @@ class TestTheCandidateFolders(unittest.TestCase):
 
 
 class TestNoShellAsked(unittest.TestCase):
-    """L.2a and L.7 of xplat-fix part 2: Linux, Windows and every WSL place
-    ask no login shell, under every answer to question 3: each row runs
-    with the guard, which refuses any `-l -c` argv; none is raised and
-    none reached _Started. Rows L-lx-none, L-lx-synctex, L-win, L-wsl.
-    Reverts: a login shell asked on linux (L-lx-none, L-lx-synctex raise
-    ShellGuardRefused); the gate open on win32 (L-win); the distro branch
-    falling through to the shell (L-wsl)."""
+    """L.2a, L.7 and L.A of xplat-fix part 2: Linux, macOS, Windows and
+    every WSL place ask no login shell, on every OS: each row runs with
+    the guard, which refuses any `-l -c` argv; none is raised and none
+    reached _Started. Rows L-lx-none, L-lx-synctex, L-win, L-wsl, LA-none,
+    LA-synctex-none. Reverts: a login shell asked on linux (L-lx-none,
+    L-lx-synctex raise ShellGuardRefused); master's darwin step restored
+    (LA-none, LA-synctex-none raise ShellGuardRefused); the gate open on
+    win32 (L-win); the distro branch falling through to the shell
+    (L-wsl)."""
 
     def setUp(self):
         import clipboard_guard
@@ -10827,9 +10833,9 @@ class TestNoShellAsked(unittest.TestCase):
     def assertNoShell(self):
         self.assertEqual(self.guard.SHELL_REFUSED, self.refused)
 
-    def linux(self):
+    def native(self, platform_name):
         stack = contextlib.ExitStack()
-        stack.enter_context(on_platform("linux"))
+        stack.enter_context(on_platform(platform_name))
         stack.enter_context(mock.patch.dict(os.environ,
                                             {"PATH": self.folder}))
         stack.enter_context(mock.patch.object(
@@ -10837,13 +10843,17 @@ class TestNoShellAsked(unittest.TestCase):
         stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         return stack
 
-    def test_l_lx_none(self):
+    def poppler(self):
+        """The three Poppler scripts in the PATH folder."""
         for name in ("pdftoppm", "pdfinfo", "pdftotext"):
             path = os.path.join(self.folder, name)
             with open(path, "w") as f:
                 f.write(_POPPLER_SCRIPT % name)
             os.chmod(path, 0o755)
-        with self.linux():
+
+    def test_l_lx_none(self):
+        self.poppler()
+        with self.native("linux"):
             found = renderer.resolve({"distro": None, "own": {}})
             notice = renderer.tool_notice("Linux", found.backend,
                                           found.verdicts)
@@ -10856,7 +10866,34 @@ class TestNoShellAsked(unittest.TestCase):
         self.assertNoShell()
 
     def test_l_lx_synctex(self):
-        with self.linux():
+        with self.native("linux"):
+            spec, report, _t, _n = renderer.resolve_synctex(
+                {"distro": None, "own": None})
+        self.assertEqual((spec, report), (None, []))
+        self.assertNoShell()
+
+    def test_la_none(self):
+        """LA-none: macOS, Poppler alone on the PATH, the candidate
+        folders empty: mutool absent with no login shell asked, and box b
+        names only the places searched."""
+        self.poppler()
+        with self.native("darwin"):
+            found = renderer.resolve({"distro": None, "own": {}})
+            notice = renderer.tool_notice("macOS", found.backend,
+                                          found.verdicts)
+            box = notice.box("a.pdf")
+        self.assertEqual(renderer._verdict(found.verdicts[0])[2], "absent")
+        self.assertTrue(box.startswith(
+            "a.pdf opened view only, with Poppler. No mutool on the PATH "
+            "Sublime started with or in %s.\n\n" % self.empty), box)
+        self.assertNotIn("profile", box)
+        self.assertNotIn("login", box)
+        self.assertNoShell()
+
+    def test_la_synctex_none(self):
+        """LA-synctex-none: macOS, nothing named synctex anywhere: none,
+        with no login shell asked."""
+        with self.native("darwin"):
             spec, report, _t, _n = renderer.resolve_synctex(
                 {"distro": None, "own": None})
         self.assertEqual((spec, report), (None, []))

@@ -1479,9 +1479,9 @@ def _buffer_key(view):
     return ("buffer", buffer_id())
 _ticking = False
 
-# Discovery costs several subprocesses and, on macOS, a login shell -- several
-# seconds in the bad case. It runs once, off the UI thread, and callers wait
-# on the result instead of doing it themselves.
+# Discovery costs several subprocesses -- several seconds in the bad case. It
+# runs once, off the UI thread, and callers wait on the result instead of
+# doing it themselves.
 _backend = None
 _backend_error = None
 _discovery_started = False
@@ -2454,11 +2454,11 @@ def synctex_tool(pdf=None):
     side, then the other one, silently as before, H4), or None. Worker
     threads only -- it spawns. `pdf` None: this system's own side.
 
-    Cached because find_tool() costs several subprocesses and, on macOS, a
-    login shell. A settings change that moves what a location's probe reads
-    drops its cache (forget_synctex), which is the only way a user can turn
-    a "not found" into a "found". A probe that FAILED (synctex_probe) is
-    not cached: None now, asked again by the next caller.
+    Cached because find_tool() costs several subprocesses. A settings change
+    that moves what a location's probe reads drops its cache
+    (forget_synctex), which is the only way a user can turn a "not found"
+    into a "found". A probe that FAILED (synctex_probe) is not cached: None
+    now, asked again by the next caller.
     """
     return synctex_probe(pdf)[1]
 

@@ -789,8 +789,7 @@ def _cut(line):
 # unchanged collect() waits for the launcher's exit alone, bounded. Both
 # tools leave a server behind that serves the selection until another
 # program takes it; it lives in the session of its own the run starts
-# (`session=True`, master's mode for _run_login_shell), so Sublime's SIGHUP
-# never reaches it.
+# (`session=True`), so Sublime's SIGHUP never reaches it.
 #
 # The run is never stopped: its _Started is made in _linux_route and is
 # only the receiver of its own collect(), with no runner. A stop between
