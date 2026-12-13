@@ -196,7 +196,9 @@ that makes no such promise.
 Homebrew works on Linux as well as macOS, and is worth knowing about if your
 distribution's MuPDF is old — 1.28.3 against Ubuntu's 1.23.10 at the time of
 writing. PdfPane finds a Homebrew on Linux or `~/.local/bin` mutool with no
-setting. `mupdf` and `mupdf-tools` are the same binaries and conflict with
+setting when no other mutool comes first in its search (the PATH Sublime
+started with, then /usr/local/bin, /usr/bin and /bin); to use it over one
+there, set `"mutool_path"` to it, which PdfPane always prefers. `mupdf` and `mupdf-tools` are the same binaries and conflict with
 each other; either will do.
 
 `winget` ships with Windows and needs nothing set up. `scoop install mupdf`

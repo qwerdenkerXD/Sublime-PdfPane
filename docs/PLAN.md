@@ -321,7 +321,10 @@ message is always fixed); no timers, never over 2 s, no modes.
   to before), "broken" (it started and could not work; a set path's line "which could not be used (…)",
   ENTRY_WRONG); WSL places keep "failed". `_remedies`: b′ and the no-renderer text say every verdict's remedy;
   UNAVAILABLE's "Install mutool for Windows" is dropped when the native mutool verdict says a mutool is there
-  (FAILED, UNSTARTABLE, UNUSABLE); with one FAILED verdict b′'s remedy paragraphs are as before. Status's synctex
+  (FAILED, UNSTARTABLE, UNUSABLE); with one FAILED verdict b′'s remedy paragraphs are as before. The console
+  prints a tool's whole stderr (the Reason's `detail`) where a text quotes only its tail (mutool and Poppler;
+  SyncTeX's surfaces print it themselves). A Poppler sibling that did not answer is named by the verdict's `about`
+  ("pdfinfo did not answer"). A set path's JavaScript failure keeps its own line. Status's synctex
   line and Find All's new `probe_broken` pause take L.5's permanent row for a native synctex that could not start
   or work (on Windows too, F.5 item 6); "broken" is treated as "unstartable" in matches and viewer.
 - **§W, the Windows walk.** `_create_process_folders(name)`: the image's folder (GetModuleFileNameW), the current
@@ -345,17 +348,28 @@ L-lx-synctex, L-win, L-wsl); test_killable `TestTheShellGuard` (LS-guard) and H9
 Windows launch and broken cases, F-pick, F-note; matches_probe PZ-kill, PZ-win, F-broken-refusal. Rewritten by
 design: tp12's linux arm, the 7-tuple asserts, U-mixed, U-trouble's control, b′ with every remedy (TestToolTexts,
 notice_probe T48), the Linux folder texts (S1, TestOffWindowsTexts, XP-PN, notice T49′, reopen_tool XP-V1,
-tool_trouble tt6, report). Every revert of the design's tables was run with bytecode purged and
-`PYTHONDONTWRITEBYTECODE=1`, each red as the table says (evidence in `xplat2/rev/`).
+tool_trouble tt6, report). The design's reverts were run with bytecode purged and `PYTHONDONTWRITEBYTECODE=1`
+(evidence in `xplat2/rev/`), each red as its table says, with these qualifications: "the wsl.exe guard dropped" is
+red only through F-x-wsl's rc -9 arm (127 is excluded on win32 anyway); "a world without the seams' fakes" is red
+once step (b)'s real `_candidate_dirs` reaches the home's ~/.local/bin (in `_on` and `TestToolMap.resolve`;
+in step (a)'s tree a fake equal to the real function changes nothing). `TestUnstartable.faked` keeps only the walk's
+fake and the isfile guard: its rows set the candidate folders themselves, so a `_candidate_dirs` fake there was a
+no-op and is gone. "Any path in a search text" has no revert: no path was ever added. The pins the review asked
+for are red under their reverts too: the console's stderr detail, the tail's `_decode`, `permanent_failure`'s
+stage check, a set path's JavaScript failure keeping its line, and a hanging Poppler sibling named by the short
+form. Every row that could start a shell under a revert runs with HOME, ENV, BASH_ENV and ZDOTDIR an empty
+folder's.
 
 **Declared** (the design's, class 3): X-SEARCH-NO-PATH, X-TAIL-FIRST, X-WRAPPED-SIGNAL, X-MIXED-FAILED,
 X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (option A), X-CRLF-ARG, X-WALK-SLOW. Put to him as a cost of the coordinator's
 rev 3.1 call: X-LINUX-PROFILE (a mutool only on a PATH `~/.profile` sets, in a session that did not read it,
 reads absent; the texts name only the places searched).
 
-**VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3 and [dev rig] W1; (Linux) G1 (a) and G5 name the five
-folders; the "clipped?" boxes run once more with the longest new phrase. W2, LX3, LA1/L1-L5, FQ1/FQ2 and the G4 arm
-wait for their steps.
+**VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3, [dev rig] W1 and [dev rig] W2 (it gates F.10, which
+the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
+folders; the "clipped?" boxes run once more with the longest new phrase. LX3, LA1/L1-L5, FQ1/FQ2 and the G4 arm
+wait for their steps. README says a user-prefix mutool is found only when none comes first, and that
+`"mutool_path"` is always preferred.
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 

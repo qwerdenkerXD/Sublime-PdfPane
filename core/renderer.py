@@ -2188,12 +2188,28 @@ def _version_of(name, argv, timeout=None, report=None, seen=None):
                 killed=reason.killed, tail=reason.tail)
         if reason is not None:
             report.append(reason)
+            _console_stderr(name, argv, reason)
     if how is not None or rc != 0:
         return None
     m = re.search(pattern, out + "\n" + err, re.I)
     if not m:
         return None
     return "%s %s" % (name, m.group(1))
+
+
+def _console_stderr(name, argv, reason):
+    """The console's whole account of a native tool that started and could
+    not work (xplat-fix part 2, F.2): every line it wrote to stderr (the
+    Reason's `detail`), where a text quotes only the tail. SyncTeX's own
+    surfaces print it there (viewer._console_detail), so its probe does
+    not."""
+    detail = getattr(reason, "detail", "")
+    if name == "synctex" or getattr(reason, "stage", None) != "run" \
+            or not detail:
+        return
+    print("PdfPane: %s (%s) %s; what it wrote to stderr:\n%s" % (
+        name, argv[0], reason, "\n".join(
+            "  " + line for line in detail.split("\n"))))
 
 
 def _probe_failure(rc, out, err, how, timeout=None, name=None, native=False):
@@ -9945,7 +9961,9 @@ def _attempt(cls, names, overrides, trouble, distro=None):
         retry = next((r for r in failures if reason_kind(r) == "failed"
                       and not _permanent(r)), None)
         if retry is not None:
-            return None, FAILED, _failure_words(retry, tool), "", "", \
+            # `about` names a Poppler sibling that did not answer, as an
+            # absent one's does (X-POPPLER-NAME): the short form's tool.
+            return None, FAILED, _failure_words(retry, tool), about, "", \
                 getattr(retry, "stage", None) or ""
         if failures and all(_permanent(r) for r in failures):
             # D0.2 and F.2: every failure of the missing tool's own is
@@ -10304,19 +10322,20 @@ def verdict_phrase(entry, home):
             _place_name(place, home), name, " (%s)" % about if about else "",
             JS_CHECK, detail)
     if verdict == FAILED:
-        if about:
-            # A set entry that did not answer: its own line, which names
-            # it and says why (as an entry wrong's).
-            return _line_phrase(words)
         if place == native_place():
             # The native place names the tool, not the place (xplat-fix
-            # part 2, F.4): its timeout's words are the phrase, its
-            # JavaScript check's are its detail.
+            # part 2, F.4): its timeout's words are the phrase (a Poppler
+            # sibling's `about` named in them), its JavaScript check's are
+            # its detail.
             if stage == "js":
                 return ("PdfPane's JavaScript check of %s failed to complete "
                         "(%s)" % (_tool_of(place, name), words))
             if _stopped_of(words):
                 return words
+        if about:
+            # A set entry that did not answer: its own line, which names
+            # it and says why (as an entry wrong's).
+            return _line_phrase(words)
         return "%s could not be asked: %s" % (_place_name(place, home),
                                               words)
     if verdict == UNSTARTABLE:
@@ -10354,9 +10373,9 @@ def verdict_short(entry, home):
     if verdict == UNUSABLE:
         return "%s %s" % (_tool_of(place, name), JS_CHECK)
     if verdict == FAILED:
-        if not about and place == native_place() and (
-                stage == "js" or _stopped_of(words)):
-            return DID_NOT_ANSWER % _tool_of(place, name)
+        if place == native_place() and (stage == "js"
+                                        or _stopped_of(words)):
+            return DID_NOT_ANSWER % _tool_of(place, about or name)
         return "%s could not be asked" % (about or _place_name(place, home))
     if verdict == UNSTARTABLE:
         return unstartable_short(place, about or name, stage)

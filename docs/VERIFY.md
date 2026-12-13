@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**119 boxes are open. The 30 marked [dev rig] are the dev rig's, not yours.** The
+**120 boxes are open. The 31 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1019,7 +1019,7 @@ and `TestNativeSearch`, notice_probe T49′ and T38-nowait, tool_trouble_probe t
 XP-V1 and XP-T1, native_probe row 128. What only a real Mac or Linux can show is below, one box per system; the two
 Windows rows are the dev rig's.
 
-Part 2's steps (a) and (b) (PLAN, *Cross-platform fixes, part 2*) add L8, F1, F3 and W1 below. Headless:
+Part 2's steps (a) and (b) (PLAN, *Cross-platform fixes, part 2*) add L8, F1, F3, W1 and W2 below. Headless:
 test_renderer `TestNativeFailed`, `TestTheRemedies`, `TestTheWindowsWalk`, `TestTheCandidateFolders` and
 `TestNoShellAsked`, test_killable `TestTheShellGuard`, tool_trouble_probe tt6/tt7 (the kill rows), F-pick and
 F-note, matches_probe PZ-kill, PZ-win and F-broken-refusal. Every "clipped?" box of this section (G2, G5, G6)
@@ -1108,7 +1108,7 @@ end in a carriage return").
 - [ ] **(Linux) F1, a wrapper with a missing interpreter** (part 2, F; texts: F-x). Setup: `printf '#!/usr/bin/env
       nonexistent-xyz\n' | sudo tee /usr/local/bin/mutool >/dev/null && sudo chmod 755 /usr/local/bin/mutool`, with
       Poppler installed. Quit and reopen. **Works:** box b says "PdfPane could not use mutool (it exited with code 127:
-      /usr/bin/env: 'nonexistent-xyz': No such file or directory)." and "Fix what keeps mutool from working, then
+      /usr/bin/env: 'nonexistent-xyz': No such file or directory)." (the quotes as your locale prints them) and "Fix what keeps mutool from working, then
       restart Sublime."; the bar "-- mutool could not be used". Quit and reopen: no box. Remove the file afterwards.
 - [ ] **(macOS) F3, an unsigned mutool** (part 2, F; texts: F-d2; the SIGKILL is inferred). Setup: Poppler installed
       (`brew install poppler`); `cp "$(brew --prefix)/bin/mutool" /tmp/mt && codesign --remove-signature /tmp/mt`,
@@ -1145,6 +1145,19 @@ end in a carriage return").
       `zzpdfpaneN.exe` in the walk's first folder and the copy later on the walk; record `run_raw`'s error. (5)
       Delete every copy and folder. **Works:** in every arm `run_raw` starts the copy whose printed image path
       `spawn_sees` named, and only then. A difference is a finding for a fix round.
+- [ ] [dev rig] **W2 (Windows): the exit codes of a mutool.exe that cannot load or crashes** (part 2, F.10; it gates
+      F.10, which is wanted: a Windows crash code must not read as "Install mutool"). In the rig's own Sublime copy,
+      **behind boxwatch** (a copy missing a DLL may raise the loader's hard-error box; nothing in core/ sets
+      SEM_FAILCRITICALERRORS, and the error mode is inherited). Subject: copy the rig Sublime's `plugin_host-*.exe`
+      alone into a temp folder and run `R.run_raw([copy, "-v"], timeout=10)`; and a long `ping -n 30 127.0.0.1` copy
+      through `run_raw`, then `taskkill /F` it; one arm with a tiny program that crashes (0xC0000005, 0xC0000409).
+      **Arm 1, as users run it** (today's error mode): record a box (yes/no) and its text, rc, whether `run_raw`
+      timed out, and whether the box outlives PdfPane's kill at the timeout (the time boxwatch closes it against the
+      kill's). **Arm 2:** `SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX)` in the rig's plugin host
+      before the start, restored after: does the child inherit it (no box), and which rc comes back? **Arm 3:**
+      `SetThreadErrorMode` on the spawning thread only: does a child inherit a thread's mode (a per-spawn route)?
+      **Works:** each rc recorded (3221225781 expected for the lone copy, if the DLL inference holds), with its
+      stderr. The answers decide F.10.
 
 ## 33. Removing PdfPane — new, 2026-12-12
 

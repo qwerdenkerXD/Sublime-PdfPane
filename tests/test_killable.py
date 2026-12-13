@@ -1146,6 +1146,15 @@ class TestTheShellGuard(unittest.TestCase):
         self.folder = tempfile.mkdtemp(prefix="shell guard ")
         self.addCleanup(shutil.rmtree, self.folder, True)
         self.canary = os.path.join(self.folder, "it ran")
+        # Should a revert let a real shell through, it reads an empty home's
+        # profile, never his (HOME, ENV, BASH_ENV, ZDOTDIR).
+        home = os.path.join(self.folder, "home")
+        os.mkdir(home)
+        patch = mock.patch.dict(os.environ, {
+            "HOME": home, "ENV": os.path.join(home, ".shrc"),
+            "BASH_ENV": os.path.join(home, ".bashrc"), "ZDOTDIR": home})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def restore(self):
         self.guard.SHELL_REFUSED[:] = self.refused

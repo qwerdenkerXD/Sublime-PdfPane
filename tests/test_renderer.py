@@ -40,6 +40,12 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(os.path.dirname(HERE), "core")
 sys.path.insert(0, CORE)
+sys.path.insert(0, HERE)
+
+# Before renderer is imported, and whether or not tests/run.py runs this
+# module: no row here may run a real clipboard tool or login shell.
+import clipboard_guard_arm  # noqa: E402
+clipboard_guard_arm.arm()
 
 from renderer import (MAX_RASTER_PIXELS, Backend, DamagedDocument,
                       MuPdfBackend, PageBox, PasswordRequired, PopplerBackend,
@@ -9218,11 +9224,10 @@ class TestUnstartable(unittest.TestCase):
                 stack.enter_context(mock.patch.object(
                     renderer, "_create_process_folders",
                     lambda name: list(process_folders)))
-            # The host's search seams (F-seam): the candidate folders the
-            # constant's as a row patches it, never expanded; the walk the
-            # rows' PATH or process folders; any other host file raises.
-            stack.enter_context(mock.patch.object(
-                renderer, "_candidate_dirs", _world_dirs))
+            # The host's search seams (F-seam): the walk the rows' PATH or
+            # process folders; any other host file raises. Its rows set
+            # the candidate folders themselves (_CANDIDATE_DIRS), so no
+            # _candidate_dirs fake: one would change nothing here.
             stack.enter_context(mock.patch.object(
                 renderer, "_exec_path", lambda name: list(process_folders or ())
                 if sys.platform == "win32" else os.get_exec_path()))
@@ -10106,6 +10111,75 @@ class TestNativeFailed(unittest.TestCase):
         self.assertEqual(renderer.tool_trouble(found.trouble),
                          "mutool_path did not answer")
 
+    def test_f_detail_the_console_has_every_line(self):
+        """F.2: a text quotes the tail; the console has the Reason's whole
+        detail -- every stderr line, the pyenv shim's last included -- so
+        X-TAIL-FIRST's escape is true. Revert: the detail always empty (no
+        such line)."""
+        self.tool(self.path_dir, "mutool", "#!/bin/sh\necho 'pyenv: mutool: "
+                  "command not found' >&2\necho \"Note: See 'pyenv help "
+                  "global' for tips.\" >&2\nexit 127\n")
+        self.poppler()
+        found, console = self.look()
+        self.assertEqual(self.own(found)[3], "it exited with code 127: pyenv: "
+                         "mutool: command not found")
+        self.assertIn("PdfPane: mutool (mutool) exited with code 127; what it "
+                      "wrote to stderr:\n  pyenv: mutool: command not found\n"
+                      "  Note: See 'pyenv help global' for tips.\n", console)
+
+    def test_f_tail_reads_through_decode(self):
+        """The tail reads stderr through _decode: a UTF-16 stderr (a
+        wsl.exe-style shim) is its words, not NULs escaped. Revert: a plain
+        UTF-8 decode."""
+        self.assertEqual(renderer._stderr_tail(
+            "lib gone: x\r\n".encode("utf-16-le"), "mutool"), "lib gone: x")
+
+    def test_permanent_failure_needs_a_native_stage(self):
+        """permanent_failure: a launch error through wsl.exe (no stage) is
+        not a native tool's permanent failure; with its stage it is.
+        Revert: the stage check dropped."""
+        self.assertFalse(renderer.permanent_failure(renderer.Reason(
+            "could not be started", launch="OSError: x")))
+        self.assertTrue(renderer.permanent_failure(renderer.Reason(
+            "could not be started", launch="OSError: x", stage="start")))
+        self.assertFalse(renderer.permanent_failure(renderer.Reason(
+            "timed out", after=20)))
+
+    def test_f_js_set_a_set_path_s_check_keeps_its_line(self):
+        """A native mutool_path whose JavaScript check did not complete keeps
+        today's FAILED: its own line, its setting as `about` (the new
+        template is a search's only). Revert: the template for a set path
+        too."""
+        path = self.tool(self.path_dir, "mutool", _MUTOOL_OK)
+        self.poppler()
+        with mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                               lambda *a, **k: (-1, "", "TIMED OUT after "
+                                                "20s")):
+            found, _ = self.look({"distro": None, "own": {
+                "mutool": renderer.ToolPath(path, "mutool_path")}})
+        words = ("ignoring a mutool that failed its JavaScript check: TIMED "
+                 "OUT after 20s")
+        self.assertEqual(self.own(found)[2:], ("failed", words, "mutool_path",
+                                               path, ""))
+        self.assertEqual(self.phrase(found), words)
+
+    def test_f_sibling_a_hanging_poppler_sibling_is_named(self):
+        """A Poppler sibling that did not answer is the one the short form
+        names: pdftoppm answers, pdfinfo hangs -- "pdfinfo did not answer".
+        Revert: `about` left '' (the short form says pdftoppm)."""
+        self.tool(self.path_dir, "pdftoppm", _POPPLER_SCRIPT % "pdftoppm")
+        self.tool(self.path_dir, "pdfinfo", _SLEEPER)
+        found, _ = self.look({"distro": None, "own": {},
+                              "preference": "poppler"})
+        own = self.own(found)
+        self.assertEqual(own[2:5], (
+            "failed", "PdfPane stopped its probe of pdfinfo after 0.5 s",
+            "pdfinfo"))
+        self.assertEqual(renderer.verdict_short(own, "Linux"),
+                         "pdfinfo did not answer")
+        self.assertEqual(self.phrase(found),
+                         "PdfPane stopped its probe of pdfinfo after 0.5 s")
+
     def test_f_look_the_new_kinds_look_again(self):
         """F-look: look_again_said over one entry of each new kind."""
         for kind in ("own_failed", "broken"):
@@ -10284,6 +10358,17 @@ class TestTheWindowsWalk(unittest.TestCase):
                                    "C:\\ROOT", "/p1"])
 
 
+def _empty_profile(case, home):
+    """For the rest of `case`: HOME, ENV, BASH_ENV and ZDOTDIR an empty
+    folder's, so a revert that lets a real login shell through reads no
+    profile of his (the rows that could start a shell)."""
+    patch = mock.patch.dict(os.environ, {
+        "HOME": home, "ENV": os.path.join(home, ".shrc"),
+        "BASH_ENV": os.path.join(home, ".bashrc"), "ZDOTDIR": home})
+    patch.start()
+    case.addCleanup(patch.stop)
+
+
 class TestTheCandidateFolders(unittest.TestCase):
     """L.2b of xplat-fix part 2: the candidate folders' one writer,
     _candidate_dirs -- Linux adds Homebrew's /home/linuxbrew/.linuxbrew/bin
@@ -10302,6 +10387,7 @@ class TestTheCandidateFolders(unittest.TestCase):
             "a login shell was asked"))
         self.home = tempfile.mkdtemp(prefix="pdfpane home ")
         self.addCleanup(shutil.rmtree, self.home, True)
+        _empty_profile(self, self.home)
 
     def tool(self, folder, name, script):
         os.makedirs(folder, exist_ok=True)
@@ -10404,6 +10490,7 @@ class TestNoShellAsked(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.folder, True)
         self.empty = tempfile.mkdtemp(prefix="pdfpane empty ")
         self.addCleanup(shutil.rmtree, self.empty, True)
+        _empty_profile(self, self.empty)
 
     def assertNoShell(self):
         self.assertEqual(self.guard.SHELL_REFUSED, self.refused)

@@ -17,7 +17,8 @@
     // discovery picks the wrong one. Empty means "search": the PATH
     // Sublime started with; on Linux also /usr/local/bin, /usr/bin, /bin,
     // /home/linuxbrew/.linuxbrew/bin and ~/.local/bin; on macOS also
-    // /opt/homebrew/bin, /usr/local/bin, /opt/local/bin and /usr/bin.
+    // /opt/homebrew/bin, /usr/local/bin, /opt/local/bin and /usr/bin (and
+    // /Library/TeX/texbin for synctex).
     // With no mutool found PdfPane uses
     // Poppler (view only) and tells you once. After installing a mutool,
     // restart Sublime. After setting one here or with "PdfPane: Choose the
