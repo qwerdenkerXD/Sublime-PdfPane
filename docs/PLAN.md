@@ -285,7 +285,7 @@ spec-checked; §S-§S4 settle every finding). Its build order's steps (a) and (b
 his three questions; question 2 is built as option A (a kill at start is noted once; §F.11's option B is a later
 delta). Not built: (b-a)/(b-b) (macOS's login shell, his question 3, after VERIFY LX3 -- until then master's darwin
 `command -v` step ships as it is, and no text names the shell), (c) §K (his question 1), (d) §Q (after G6), (e)
-F.10 (after W2).
+F.10 (after W2; W2 answered 2026-12-13, its second branch: *On the dev rig* below).
 
 **His rules it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "Generic + README"
 (no install command in any new text); box b / b′ at a PDF's first open on every OS; the severity rule (a lying
@@ -332,7 +332,8 @@ message is always fixed); no timers, never over 2 s, no modes.
   and GetWindowsDirectoryW, then the PATH; through a private kernel32 (`_walk_kernel32`, behind the platform:
   test_wiring's ctypes pin admits it); each read falls back (sys.executable's folder, the cwd, %SystemRoot%), the
   first fallback said once ("PdfPane: <call> failed (<error>); the Windows tool search falls back to <what>.").
-  `spawn_sees` walks `_exec_path(name)`. VERIFY W1 confirms it on the rig.
+  `spawn_sees` walks `_exec_path(name)`. VERIFY W1 confirmed it on the dev rig (2026-12-13), but for a folder named
+  like the tool earlier on the walk (v32-W1E, *On the dev rig* below).
 - **Step (b), §L.2b.** Linux's candidate folders gain `/home/linuxbrew/.linuxbrew/bin` and `~/.local/bin` (expanded
   at call time, spelled "~/.local/bin" by `_folder_said`); macOS's synctex search gains `/Library/TeX/texbin`
   (`_TEXBIN`). Linux asks no login shell (§L.2a). The settings comment's Linux half and README's Linux sentence say
@@ -370,6 +371,54 @@ the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a
 folders; the "clipped?" boxes run once more with the longest new phrase. LX3, LA1/L1-L5, FQ1/FQ2 and the G4 arm
 wait for their steps. README says a user-prefix mutool is found only when none comes first, and that
 `"mutool_path"` is always preferred.
+
+**On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's W1 and W2, *Answered*;
+`~/.claude-scratch/pdfpane/v32/answers.md`).** Every run behind the rig's box watch; no box in any run.
+- **W1, the walk, 3/3.** In the plugin host the image folder and the current folder are one folder: `sys.executable`
+  = `GetModuleFileNameW(None)` = the Sublime folder's `plugin_host-3.14.exe`, and `os.getcwd()` is that folder.
+  `NoDefaultCurrentDirectoryInExePath` (X) is absent; `_create_process_folders` = [the Sublime folder, the Sublime
+  folder (cwd), system32, System, the Windows folder, then the PATH], 31 folders. `spawn_sees` and `run_raw` agree
+  in five arms: the cwd copy with the variable absent, and again after `SetEnvironmentVariableW(X, None)`; none after
+  `SetEnvironmentVariableW(X, "")` (`run_raw`: FileNotFoundError [WinError 2]); the copy on the PATH only (a
+  control). The image-folder arm is moot here: it is the cwd's folder.
+- **v32-W1E, a folder named like the tool earlier on the walk (open: for part 2's fix round; its class is not
+  decided yet).** A FOLDER `zzpdfpane5.exe` in the cwd and the program later on the PATH: CreateProcess stops at
+  the folder, PermissionError [WinError 5] (in the rig's German UI "Zugriff verweigert"), while `spawn_sees`
+  (`os.path.isfile`) skips the folder and names the later file. So D0.1 reads a tool there, and UNSTARTABLE's
+  "PdfPane could not start the Windows mutool (PermissionError: [WinError 5] …)" is true of what CreateProcess did,
+  though the file `spawn_sees` named is not the one CreateProcess met (the texts name no path). Source:
+  `core/renderer.py` `spawn_sees` against Windows' own search. 3/3, on both builds.
+- **W2, the exit codes, 3/3.** Sublime's plugin host already runs with error mode 0x8001 (SEM_FAILCRITICALERRORS |
+  SEM_NOOPENFILEERRORBOX), thread mode 0, at the start of every run on both builds, and a child inherits it (a tiny
+  program printing its own `GetErrorMode()` read 0x8001). PdfPane's core/ sets none, so Sublime does
+  (`sublime_text.exe` or its plugin host: which one is not measured); the box's premise holds for core/ only.
+  - A plugin_host copy alone, the cwd at the copy's folder: rc 3221225781 = 0xC0000135 in 0.01 s, no box, in all
+    three arms. (With the host's cwd as it is, the copy found its DLLs in the Sublime folder and ran: rc 1,
+    "Unexpected number of arguments, expected 7".)
+  - Crashes: 0xC0000005 (a write to address 0) and 0xC0000409 (`__fastfail`), no box; ~1 s in arms 1 and 3 (Windows
+    Error Reporting's silent handling), 0.13-0.19 s in arm 2 (SEM_NOGPFAULTERRORBOX skips it). Stderr empty in every
+    crash and DLL arm; no arm timed out, so whether a box outlives the kill does not arise.
+  - Arm 2's process mode is inherited (the child read 0x0003); arm 3's thread mode is not (the child read 0x8001):
+    no per-spawn route.
+  - A ping copy through `run_raw`, `taskkill /F` after 3 s: `run_raw` rc 1 after 3.17 s, not timed out, stderr
+    empty.
+- **F.10's decided input (from W2).** Arm 1 shows a prompt exit code and no loader box, because Sublime's own error
+  mode already fails critical errors, so F.10 takes its second branch: today a `mutool.exe` missing a DLL returns
+  0xC0000135 at once and reads as ABSENT ("Install mutool for Windows"), and F.10's permanent words replace that.
+  No per-spawn error mode exists (arm 3), and none is needed for the DLL case. A `taskkill /F` of a running tool
+  reads rc 1, like an ordinary failure.
+- **The rig's method (the rig agent's calls, not the boxes' text).**
+  - The tiny programs (W1's printer, W2's two crashers and `errmode.exe`) are PE32+ console programs written byte
+    by byte by Python (`~/.claude-scratch/pdfpane/v32/tools/mkpe.py`): no CRT, one section, imports from
+    `KERNEL32.dll` only. Each job read the import table in the plugin host (`tools/pecheck.py`) and gated on it
+    before the first run; its positive control read the plugin host's own image as importing `python314.dll`
+    (refused). The box asked for a static-CRT build; this program passes the same import gate.
+  - W1's directory arm put the folder in the cwd, the walk's second folder (a rig scratch folder), not in the
+    walk's first (the image folder, the rig's own Sublime folder): the rig writes only under its run's scratch. The
+    later copy went on the PATH (the plugin host's PATH prefixed with a scratch folder, restored after). The
+    PATH-only control is the agent's addition.
+  - W2's second plugin_host arm, with the cwd moved to the copy's folder: with the host's cwd as it is, the copy is
+    missing nothing. `errmode.exe` is the agent's addition, so inheritance is read directly.
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 
@@ -465,6 +514,38 @@ unreadable) went with the test. Each revert of the spec's tables turned its rows
 (`~/.claude-scratch/pdfpane/xplat-fix/reverts/`, and §A-§C's in `../build-notes.txt` there).
 
 **What only a real Mac or Linux can show:** VERIFY §32 (G1-G5 per OS; G6 and G1w on the dev rig).
+
+**On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's G6 and G1w, both still open;
+`~/.claude-scratch/pdfpane/v32/answers.md`).**
+- **v32-F1, the no-renderer panel never shows, on any OS (open: being fixed; class 2 -- the coordinator's call).**
+  G6's setup: `"backend": "mupdf"`, `"mutool_path": "C:\\no&<pe\\mutool.exe"`, the default distribution's
+  `wsl_mutool_paths` entry `/nope/mutool`, a fresh session. Discovery finds no renderer, and the status line
+  ("PdfPane: no PDF renderer for verify.pdf -- see the console (ctrl+`)") and the console's no-renderer block are as
+  built. PdfPane calls `show_quick_panel` with its two rows (row 0's details escaped: `C:\\no&amp;&lt;pe\\mutool.exe`),
+  and the console's next line is `PdfPane: deferred command failed: String required`. No panel, 3/3, on 4215 and
+  4213; a run with no probe hook gave the same.
+  - **Cause:** `offer_disable_auto_open` (`core/pdfpane.py`) builds both rows with `_item(..., annotation=None)`.
+    Sublime's `Window.show_quick_panel` sends any annotation other than `""`, so `None` reaches
+    `sublime_api.window_show_quick_panel`, which raises `TypeError: String required`; the deferred-command guard in
+    `core/viewer.py` prints it. Every other `_item` caller passes `""`. Introduced in 170dc08 (§E above).
+  - Not Windows-specific: the same code runs on macOS and Linux, so VERIFY's G2 shows no panel either. What the user
+    loses is the one-click "Turn off auto-open" and the panel's text; the status line and the console still say
+    everything.
+  - **The fix:** `_item`'s annotation `None` -> `""` (branch `fix5`, being built). G6 runs again after it.
+  - **The replay** (in memory, not a build): `_item` patched to pass `""` for `None`, `_offered_disable` reset, and
+    PdfPane's own `offer_disable_auto_open` run again. The panel shows with master's texts: `&<` literal, the path
+    with doubled backslashes (the texts use `%r`), and both of row 0's detail lines clipped at the panel's right edge
+    (line 1 at "…wsl_mutool_paths' Ubuntu-24.04 entry", line 2 at "…(PdfPane: Cho"). Whether that is all right is
+    his eye (VERIFY §32, *G6's panel, by your eye*).
+  - Part 2's longest phrase (exit 127, N2's `#!` hint) cannot come on Windows: `_probe_failure`'s 126/127 branch and
+    N2's hint are off Windows only (the rig agent's reading of the code).
+- **G1w was not run.** The rig cannot set a launched Sublime's PATH today: its launch starts Sublime by
+  `CreateProcessW` with no environment of its own, so Sublime inherits the rig's. A rig change that launches with an
+  explicit environment (branch `env-launch`) is being built; then G1w runs as the dev rig's box.
+- **The rig's method (the rig agent's calls, not the box's text):** `wsl_mutool_paths` set in the rig's memory (it
+  is not on the rig's job allow-list), after PdfPane's own cross-step call named the default distribution
+  (Ubuntu-24.04), the session gated twice (no discovery started, `_offered_disable` False); the control run with no
+  probe hook; the candidate-fix replay above.
 
 ## The restart spot: each view's exact reading point kept while he reads (`pdf_pane_anchor` on rest)  *(built 2026-12-11, branch `restart-spot`)*
 
@@ -9494,6 +9575,43 @@ show.
 (`printing.print_subject`), while find searches its activation-tracked target (`findui.target_of`); after a
 missed activation the two could name different PDF tabs. Never observed; the find fix that would reconcile
 them (print_subject's docstring) is not built.
+
+**On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213, the recorder in the browser's place; VERIFY §9,
+*Answered*; `~/.claude-scratch/pdfpane/v32/answers.md`).** The winget mutool 1.28.5, MuPDF's threshold 30.
+- File ▸ Print… on verify.pdf: the prompt first; the launch caught 144-180 ms after the Enter; 70 sheets (17 and 18
+  landscape, 19 A5, page 69 "could not be drawn"), prepared in 13.4 / 9.6 / 12.3 s.
+- A click into the .tex and typing during the 338-page job: the bar kept counting, the text landed in the .tex, and
+  the rig's Sublime stayed the foreground window to the job's end and after it (prepared in 53.1-65.4 s).
+- The range prompt's caption on 338 pages, whole on one line; File ▸ Cancel Printing only while the job runs.
+- Scheme, readable and invert: white paper; only the unsaved highlight differs from the baseline (98.4 % yellow, 0
+  differing pixels outside it), so no search colour; the three appearances print byte-identical pages.
+- noprint.pdf: the page failed with "this PDF does not allow printing", no print call, and the bar's line names the
+  external viewer.
+- The wheel: 54 px a notch with and without the job; the longest UI stall 22.3-24.3 ms idle, 27.7-31.6 ms during the
+  job.
+- Two prints in a row, the rig's half: A's folder kept its pages 20 s after it was done and after print B; after
+  print C, A's folder was gone entirely (print.html, state.js, the pages, the marker), and B's was kept.
+- **v32-F2, a reload of A after print C cannot say "These pages were cleared" (class 3, a declared limit, unless he
+  says otherwise -- the coordinator's call).** The page shows CLEARED only from its poll's `onerror` while it still
+  polls (`printout._SCRIPT`'s `poll`), and a finished page stops polling (`finished = true`). A reload re-reads
+  `print.html`, which `sweep_folder` deleted with the rest (`unlink_ours`, then `rmdir`). So a reload shows the
+  browser's own file-not-found page (inferred from the code; not measured, the rig has no browser). VERIFY §9's
+  reload box asks what he sees. Making the old text come would take a change of the box's wording or a sweep that
+  keeps `print.html`.
+- **Two Sublimes, one %TEMP%: not run.** It needs two rig Sublimes at once, each with its own temp folder. The rig
+  launches one at a time, and a launch inherits the rig's environment, so it cannot give one its own TEMP. It waits
+  for the rig change `env-launch` (an explicit environment at launch, being built).
+- **The rig's method (the rig agent's calls, not the boxes' text).** Before any print, each job set
+  `tempfile.tempdir` in the rig's plugin host to a rig scratch folder (`PdfPane-DevRig\runs\v32-scratch\<run>\temp`)
+  and gated on `printing.print_folder()` naming it, so his %TEMP% was never a print folder; the rig copied each job
+  folder's `print.html`, `state.js` and marker into the record and deleted the scratch. Also the agent's: the File
+  menu read by Win32, `page_appearance` set in memory, the mark through the Viewer's `add_pending`, the wheel job's
+  cancel by the API, and the 20 s wait in two prints in a row.
+- **v32-F3 (the rig's, not a PdfPane bug).** `printing.plugin_loaded` starts `sweep_now(True, False)` in
+  `tempfile.gettempdir()` at every load, and in the rig's Sublime that was his %TEMP%. So every rig run's PdfPane
+  (this round's and every earlier one) listed his %TEMP% at start-up, and would delete a dead instance's
+  `pdfpane-print-*` folders and lock files there; a job can redirect only what comes after its first step. No
+  "left … in place" line appeared in any console. The rig change `env-launch` gives the rig's Sublime its own TEMP.
 
 ## The save net, stage 1  *(built 2026-10-17, branch `save-net-1`; the kept tab 2026-10-18, branch `save-net-371`)*
 

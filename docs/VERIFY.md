@@ -30,16 +30,16 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**108 boxes are open. The 14 marked [dev rig] are the dev rig's, not yours.** The
+**101 boxes are open. The 5 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 94 boxes** — 38 for your eye (or feel),
+*Answered* like any tick. **Yours: 96 boxes** — 39 for your eye (or feel),
 11 for your hands or your own setup, 9 decisions, 16 on another platform
-(marked *(macOS)* or *(Linux)*) and 20 the rig cannot do (each says why).
+(marked *(macOS)* or *(Linux)*) and 21 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
 
@@ -285,49 +285,51 @@ suite, `print_probe.py` and `tools/print/`'s Chromium checks; the dev rig's
 jobs J1–J8 passed 3 of 3 (2026-10-16, PLAN). The rig never opens a browser:
 its print boxes run with the browser's launch caught by its recorder, and
 read the prepared pages and the status lines. What the browser, its dialog
-and a real printer show is yours.
+and a real printer show is yours. The dev rig answered File ▸ Print… on
+verify.pdf, the click and typing during the 338-page job, the range prompt's
+caption with Cancel Printing, the white paper under scheme, readable and
+invert, the PDF that does not allow printing, the wheel during the job and
+its half of two prints in a row, on master 7874807 (2026-12-13, 4215 ×2 +
+4213; `~/.claude-scratch/pdfpane/v32/answers.md`; *Answered*). Two prints in
+a row found v32-F2: the reload's expected text cannot come (PLAN, *Print*).
 
-- [ ] [dev rig] **File ▸ Print… on `verify.pdf`** (the recorder in the browser's
-      place). **Working:** the range prompt first (70 pages, more than MuPDF's 30) --
-      Enter; the launch caught at once with *verify (printout)*; the sheets fill in
-      under *Preparing page k of 70…*; the prepared pages: 70, 17 and 18 landscape, 19
-      A5, and page 69 reading *page 69 could not be drawn*. **Log:**
-      `PdfPane: prepared 70 pages for printing in … s`.
-- [ ] [dev rig] **During the 338-page job, click into the `.tex` and type** (the
-      recorder in the browser's place). **Working:** the status keeps counting, and
-      Sublime keeps the keyboard and the typed text.
-- [ ] **During the 338-page job, the real browser** (the rig cannot: a browser).
+- [ ] **During the 338-page job, the real browser** (the rig cannot: a browser;
+      its half with the recorder answered on 7874807, *Answered*: Sublime kept the
+      keyboard and the typed text to the job's end and after it).
       Click into the `.tex` and type while it prepares. **Report:** did the browser
       take the keyboard when the last page landed?
-- [ ] [dev rig] **The range prompt's caption**, on the 338-page document, and *File ▸
-      Cancel Printing* present only during the job.
-- [ ] [dev rig] **The scheme, readable or invert appearance: white paper in the
-      prepared pages.** A search up plus an unsaved highlight: no search colour on
-      the paper, and the highlight on it YELLOW (the chunks' pixels).
-- [ ] [dev rig] **A PDF that does not allow printing**
-      (`tests/fixtures/print/noprint.pdf`). **Working:** the launch caught, then the
-      page says *PdfPane could not prepare these pages: this PDF does not allow
-      printing*, no print call, and the status line says to open it in the external
-      viewer.
 - [ ] **The dialog's defaults** (the rig cannot: the browser's print dialog): no
       date, title or `file:///` header or footer on the sheets.
 - [ ] **A real printer, A4:** what happens to page 19 (A5) and page 17
       (landscape)? Is anything cut at `slides.pdf`'s edges? Hairlines and
       text against the same page printed from Edge's PDF viewer?
-- [ ] [dev rig] **The wheel during the 338-page job** (the recorder in the
-      browser's place): the steps the pages move and the longest UI stall while the
-      job prepares, against the same wheel with no job.
 - [ ] **Scroll the PDF during the 338-page job, by feel:** does it still feel like
-      reading? (The rig's figures, the box above, are the measurable half.)
+      reading? (The rig's half answered on 7874807, *Answered*: 54 px a notch with
+      and without the job, the longest UI stall 27.7-31.6 ms during it, 22.3-24.3
+      ms without.) The clips, under
+      `~/.claude-scratch/pdfpane/v32/20261213-153452-p6-4215/`:
+      `clip-153543.900-153558.000.mp4` (10 notches, no job) and
+      `clip-153610.544-153630.000.mp4` (10 notches during the job). **Looks like:**
+      the page moves one step per notch, the same step in both clips, no blank or
+      late frame. **Tell me** whether the second feels like the first.
+- [ ] **Two prints in a row, the reload** (the rig cannot: a browser; the rig's
+      half answered on 7874807, *Answered*). Print A (pp. 1-3), then B (pp. 4-6),
+      then C (pp. 7-9), then reload A's page in the browser. **Looks like** (v32-F2,
+      PLAN *Print*): not *These pages were cleared*, which the page shows only while
+      it is still polling, but the browser's own file-not-found page: after print C,
+      A's folder is gone with its `print.html` (inferred from the code; the rig has
+      no browser). **Report:** what the reload shows, and whether that is all right.
 - [ ] [dev rig] **Two Sublimes, one %TEMP%** (the Windows half of G1:
       `msvcrt.locking`; needs a rig change: two of its Sublime copies running at once).
       Each prints (the recorder); then one is killed by its pid. **Working:** neither
       print's folder goes while both run; the survivor's next print removes the killed
       one's folders and its `pdfpane-instance-….lock`; while held, the lock file cannot
       be deleted (`os.remove` refused).
-- [ ] [dev rig] **Two prints in a row** (your rule, 2026-10-16: no timer). Print A,
-      then B (the recorder). **Working:** A's prepared folder still has its pages.
-      Print C, then reload A's page: *These pages were cleared.*
+      *Note, 2026-12-13:* not run in the dev rig's v32 round on 7874807. It needs two
+      rig Sublimes at once, each with its own temp folder: today the rig launches one
+      Sublime at a time, and a launch inherits the rig's environment, so it cannot give
+      one its own TEMP. A rig change that launches with an explicit environment (branch
+      `env-launch`) is being built; then this box runs.
 
 ## 10. The save net, stage 1 — new, 2026-10-17
 
@@ -1022,6 +1024,11 @@ also runs once with part 2's longest phrase: a mutool whose shared library is go
 missing (N2's hint, "…; the file is there, but its #! interpreter or loader may be missing, or its #! line may
 end in a carriage return").
 
+The dev rig answered W1 and W2 on master 7874807 (2026-12-13, 4215 ×2 + 4213, v32;
+`~/.claude-scratch/pdfpane/v32/answers.md`; *Answered*). W1's directory arm differs from `spawn_sees` (v32-W1E, PLAN
+*Cross-platform fixes, part 2*, open). G6 found that the no-renderer panel never shows (v32-F1, PLAN *Cross-platform
+fixes, part 1*: being fixed); the same code runs on macOS and Linux, so G2 shows no panel either until the fix lands.
+
 - [ ] **(macOS) G1, box b** (V5, D0). Setup: Poppler only (`brew install poppler`), no mutool, a fresh session.
       **Works:** (a) the first PDF: box b as soon as its page shows, naming the searched folders; the bar `a.pdf: view
       only (Poppler) -- no mutool found`. (b) A second PDF: no box; quit and reopen Sublime: no box. (c) `brew upgrade
@@ -1113,45 +1120,37 @@ end in a carriage return").
       "/nope/mutool"}`, so the cross step's entry is wrong too and no renderer is found; a fresh session. **Works:**
       the frames show the panel with row 0's two lines, whole or clipped, and the path with `&<` literal. The rig
       records and his eye judges.
+      *Note, 2026-12-13:* run in the dev rig's v32 round on 7874807 (4215 ×2 + 4213): no panel came, 3/3. Sublime
+      refuses its rows, and the console's next line is `PdfPane: deferred command failed: String required` (a run
+      with no probe hook gave the same). v32-F1, PLAN *Cross-platform fixes, part 1*: being fixed; this box runs
+      again after the fix. Part 2's longest phrase (exit 127, N2's `#!` hint) cannot come on Windows: both texts
+      are produced only off Windows.
+- [ ] **G6's panel, by your eye** (the rig's replay of the candidate fix, in memory, not a build: `""` for the rows'
+      annotation, then PdfPane's own offer again; v32-F1). The crop
+      `~/.claude-scratch/pdfpane/v32/shots/g6-replay-panel-crop-4215.png` (pixel-identical in all 3 runs, both
+      builds); the full shots `~/.claude-scratch/pdfpane/v32/<g6 run>/35-replay-panel.png` (runs
+      `20261213-145928-`, `-150402-g6-4215`, `-150719-g6-4213`); the clips under
+      `~/.claude-scratch/pdfpane/v32/20261213-145928-g6-4215/`: `clip-150027.700-150033.000.mp4` (the replayed
+      panel) and `clip-150007.500-150012.000.mp4` (the build's own moment: no panel comes). **Looks like:** the
+      panel at the top middle with two rows; row 0 "Keep opening PDFs in PdfPane" with two detail lines; the path
+      reads `'C:\\no&<pe\\mutool.exe'` with `&<` literal (no `&amp;`) and doubled backslashes (the texts use
+      `%r`). Both detail lines are clipped at the panel's right edge: line 1 ends at "…wsl_mutool_paths'
+      Ubuntu-24.04 entry", line 2 at "…(PdfPane: Cho". **Tell me** whether clipped is all right.
 - [ ] [dev rig] **G1w (Windows): D0's UNSTARTABLE**, on a **copy** of mutool.exe in the rig, never his installed one.
       Setup: copy his winget `mutool.exe` into a rig folder (e.g. `PdfPane-DevRig\runs\<job>\deny\mutool.exe`);
       `icacls <copy> /deny "%USERNAME%":(RX)`; start the rig's own Sublime with that folder **first** on its PATH;
-      open a Windows PDF in a fresh session. If the rig cannot set the launched Sublime's PATH, the box goes to him
-      with the same setup. **Works** (the rig's default distribution has mutool, so a2): the box leads "a.pdf is on
-      Windows. PdfPane could not start the Windows mutool (PermissionError: [WinError 5] Access is denied), so PdfPane
-      opened the PDF with <D>'s mutool (…), WSL's default distribution." and ends "Fix what keeps the Windows mutool
-      from starting, then restart Sublime. To choose another mutool: PdfPane: Choose the tools…."; the bar "a.pdf:
-      <D>'s mutool (the Windows mutool could not be started; slower saves of large PDFs)"; restart the rig's Sublime:
-      no box (noted). The exact WinError text, in the rig's UI language, is recorded as the fixture's reference.
+      open a Windows PDF in a fresh session. **Works** (the rig's default distribution has mutool, so a2): the box
+      leads "a.pdf is on Windows. PdfPane could not start the Windows mutool (PermissionError: [WinError 5] Access
+      is denied), so PdfPane opened the PDF with <D>'s mutool (…), WSL's default distribution." and ends
+      "Fix what keeps the Windows mutool from starting, then restart Sublime. To choose another mutool: PdfPane:
+      Choose the tools…."; the bar "a.pdf: <D>'s mutool (the Windows mutool could not be started; slower saves of
+      large PDFs)"; restart the rig's Sublime: no box (noted). The exact WinError text, in the rig's UI language, is
+      recorded as the fixture's reference.
       Cleanup: `icacls <copy> /remove:d "%USERNAME%"`, then delete the copy.
-- [ ] [dev rig] **W1 (Windows): the walk by the OS's own rules** (part 2, section W; texts: U-walk), in the rig's own
-      Sublime copy, **behind boxwatch**. The probe program is self-contained: built with the static CRT, importing
-      from kernel32 only; before its first run the job reads its PE import table in Python and stops if anything else
-      is imported. (1) Record `sys.executable`, `GetModuleFileNameW(None)`, `os.getcwd()`,
-      `os.environ.get("NoDefaultCurrentDirectoryInExePath")`, `NeedCurrentDirectoryForExePathW("zzpdfpane1")` and
-      `R._create_process_folders("zzpdfpane1")`. (2) Each arm uses its own name (`zzpdfpane1.exe` …): a copy of a
-      tiny program that prints its own `GetModuleFileNameW`; before each run assert exactly one copy exists across
-      the walk's folders. (3) Cwd arms: `os.chdir` to a fresh temp folder the rig owns (restored in `finally`), copy
-      there, run `R.run_raw(["zzpdfpaneN"], timeout=5)` -- with the variable absent; then set by
-      `SetEnvironmentVariableW(X, "")` (proved present: `GetEnvironmentVariableW` returns 0 with `GetLastError() ==
-      0`); then deleted by `SetEnvironmentVariableW(X, None)`; never `os.environ[X] = ""`. (4) Image-folder arm, only
-      if `dirname(sys.executable)` differs from the image folder. (4a) Directory arm: a folder named
-      `zzpdfpaneN.exe` in the walk's first folder and the copy later on the walk; record `run_raw`'s error. (5)
-      Delete every copy and folder. **Works:** in every arm `run_raw` starts the copy whose printed image path
-      `spawn_sees` named, and only then. A difference is a finding for a fix round.
-- [ ] [dev rig] **W2 (Windows): the exit codes of a mutool.exe that cannot load or crashes** (part 2, F.10; it gates
-      F.10, which is wanted: a Windows crash code must not read as "Install mutool"). In the rig's own Sublime copy,
-      **behind boxwatch** (a copy missing a DLL may raise the loader's hard-error box; nothing in core/ sets
-      SEM_FAILCRITICALERRORS, and the error mode is inherited). Subject: copy the rig Sublime's `plugin_host-*.exe`
-      alone into a temp folder and run `R.run_raw([copy, "-v"], timeout=10)`; and a long `ping -n 30 127.0.0.1` copy
-      through `run_raw`, then `taskkill /F` it; one arm with a tiny program that crashes (0xC0000005, 0xC0000409).
-      **Arm 1, as users run it** (today's error mode): record a box (yes/no) and its text, rc, whether `run_raw`
-      timed out, and whether the box outlives PdfPane's kill at the timeout (the time boxwatch closes it against the
-      kill's). **Arm 2:** `SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX)` in the rig's plugin host
-      before the start, restored after: does the child inherit it (no box), and which rc comes back? **Arm 3:**
-      `SetThreadErrorMode` on the spawning thread only: does a child inherit a thread's mode (a per-spawn route)?
-      **Works:** each rc recorded (3221225781 expected for the lone copy, if the DLL inference holds), with its
-      stderr. The answers decide F.10.
+      *Note, 2026-12-13:* not run in the dev rig's v32 round on 7874807. The rig cannot set a launched Sublime's
+      PATH today: its launch starts Sublime with no environment of its own, so Sublime inherits the rig's. A rig
+      change that launches with an explicit environment (branch `env-launch`) is being built; then this box runs.
+      Nothing was copied and no ACE was set.
 
 ## 33. Removing PdfPane — new, 2026-12-12
 
@@ -1538,6 +1537,15 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] The bar over a broken User file, L12 (§21): the rig's own `Packages/User/PdfPane.sublime-settings` (192 B) given a `"x": }` line (202 B), Sublime's parse box answered with Enter, then Scheme picked in the selector (palette, Down, Enter) (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3, and the 1920 px bar shows all of it**: Sublime's box "Error trying to parse settings: Expected value in Packages\User\PdfPane.sublime-settings:3:7" came ~4 s after the edit. The pages take Scheme (the Viewer's appearance 'scheme' at the Down, `page_appearance` 'scheme' from the Enter on). The bar's line, 185 characters beside the page line: "PdfPane: page appearance: Scheme -- not saved: User/PdfPane.sublime-settings has an error (Error trying to decode value: Expected value in (data):3:7); this holds until Sublime restarts", ending at x 1274 of 1920 at +0.4 s and +2 s, gone by +5 s (a status message). The file is byte for byte as written: sha 4c9e8356…, 202 B, at the parse box, after the Enter, and +3 s and +6.5 s later. The parse box is a TaskDialog; the probe's refront put the rig window back 160-175 ms after it closed (PLAN, *Save As of a repaired PDF*, the rig's method). Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §21 L12 (runs `20261213-130659-`, `-133724-l12-4215`, `-140901-l12-4213`; crops `v10/shots/<run>/bar-51-chosen-0.4s.png`). |
 | [dev rig] W1 at 200 MB, recorded on HEAD (§10b): save-pad200.pdf (209,714,991 B) on C:, WSL's mutool 1.23.10 set in memory (`w1_applies` True, the tool gated to mode wsl), a highlight on p. 1, the real ctrl+s; a window watch and a shot each second (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3: one UI hold of ~3.8 s, no ghost.** ctrl+s to "PdfPane: wrote 1 mark into save-pad200.pdf" 3.75 / 3.90 / 3.76 s; the UI hold by the tick 3.78 / 3.93 / 3.80 s, by a ping on Sublime's own thread 3.75 / 3.89 / 3.76 s. The file then ends with %%EOF, 209,715,893 B, one /Highlight in the tail. The watch (a probe thread every 50 ms with a heartbeat each second: any window of class `Ghost` or titled "Keine Rückmeldung" / "Not Responding", and IsHungAppWindow of every rig top-level) beat through the hold: no ghost, and IsHungAppWindow false at every beat (Windows marks a window hung after 5 s without messages). The clip has no new picture from the key until "wrote": the picture 7 ms after the key stays until +3.8 s. The rig's PrintWindow shots block until the hold ends, so the shots each second are taken from the recording. Your eye on the clips: §10b. Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §10b W1 (runs `20261213-130833-`, `-133857-w1-4215`, `-141035-w1-4213`). |
 | [dev rig] Inline pages, what was left (§10b): RB-I2 (`page_title_size` 1-24 × `page_gap` 4 / 22 / 60 / 100, set in memory, 96 arms a scheme a run), RB-I4 (a global `font_face` of Courier New) and RB-I12's unrun presses, on Mariana and Breakers (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3 each, on both schemes, with one limit.** RB-I2 (verify.pdf at fit, page 2's gap mid-screen, two GDI reads that agreed in every arm): the gap's rows on the screen = the gap (pitch − image) in all 96 arms; Breakers exactly one hairline row above and one below (the paper's own edge), Mariana none; a title in every arm -- at gap 4 one ink row (shrunk) with 3 rows under it, elsewhere ending 1-3 rows above the next page (0 rows at t ≥ 22-23 on gaps 60 / 100), at gap 22 growing to t 19 and then staying at 17 ink rows (the fit shrink); the 96 crops pixel-identical across the three runs and both builds. RB-I4: the tab's face stays Consolas, the gap 22 rows, the title on rows 10-19, Breakers' hairlines single; the worst UI tick gap in the 8 s after the change 31-32 ms, the timer floor (no stall). RB-I12 (verify.pdf at zoom 0.51, paper x 320-879, in a 0.7 group beside verify.tex; each press right of the paper with the .tex focused by the API and its caret at 0): ctrl double, ctrl triple, alt triple, alt+shift, ctrl+alt+shift, shift+right, ctrl+shift+right, alt+shift+right, ctrl+middle, alt+middle and plain -- no caret move in the PDF, no jump (viewport y 636), the .tex's caret unchanged, the PDF tab focused, no popup menu after a right-button press. Controls: a press in the .tex moves its caret 0 → 471; a left double with the right button held (Default's) changes the PDF's selection, so the instrument sees a change. **Limit:** the rig's `drag` verb allows only shift and ctrl, so the two column "drags" (alt+shift, ctrl+alt+shift) were presses at one point; PdfPane's binding is a `press_command`, which runs on the press. Whether large titles' descenders are whole is your eye (§10b). PLAN, *Inline pages*. Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §10b inline pages (runs `*-ri24-mariana-*`, `*-ri24-breakers-*`, `*-ri12-*`; 4215 #1's first ri12 void, a probe bug before any press, re-run as `20261213-142910-ri12-4215`). |
+| [dev rig] File ▸ Print… on verify.pdf (§9): the range prompt, Enter, the browser's launch caught by the rig's recorder, the prepared pages read from the files the page reads; the winget mutool 1.28.5, MuPDF's threshold 30 (master 7874807, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: the prompt first, `Print pages (Enter for all 70 -- about 58 MB on disk, more for photographs):`, initial `all`. The recorder's launch line +172 / +144 / +180 ms after the Enter, print.html's title `verify (printout)`, its note `Preparing page 0 of 70…`. `state.js`'s `done` grew 0 → 3 → 12 → … → 69, the bar counting `PdfPane: preparing pages for printing -- k of 70` each second. 70 sheets: 17 and 18 landscape (841.89 × 595.276 pt), 19 A5 (419.528 × 595.276), the other 67 A4; page 69 failed (`argument error: too many separations | cannot draw …`), its sheet reading "page 69 could not be drawn", the console's `PdfPane: page 69 could not be drawn for printing: …`. `PdfPane: prepared 70 pages for printing in 13.4 / 9.6 / 12.3 s`, then `all 70 pages are in your browser`. What only the browser shows is yours. PLAN, *Print*. Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §9 (runs `20261213-152514-`, `-153834-p1-4215`, `-155132-p1-4213`). |
+| [dev rig] During the 338-page job, click into the .tex and type (§9): rotated-and-large.pdf left, verify.tex right, File ▸ Print, Enter, the job running before the click and after the typing, the recorder in the browser's place (7874807, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: the click put the focus in the .tex and `typed during print ` went into it (the line `pdfsubject={One edge case per page},typed during print `, dirty, focused, at the typing and +6 s). The bar kept counting `preparing pages for printing -- k of 338` every second across the click and the typing (65 / 53 / 65 lines, to 332 / 328 / 332), then `prepared 338 pages for printing in 64.9 / 53.1 / 65.4 s`. The rig's Sublime stayed the foreground window at +6 s, at the job's end and after it, the .tex focused with the text. With the recorder nothing is launched at the end; the real browser is your box (§9). Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §9 (runs `20261213-152642-`, `-153952-p2-4215`, `-155257-p2-4213`). |
+| [dev rig] The range prompt's caption on the 338-page document, and File ▸ Cancel Printing only during the job (§9) (7874807, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: `Print pages (Enter for all 338 -- about 272 MB on disk, more for photographs):`, whole on one line of the input panel (crop `v32/shots/p3-prompt-crop-20261213-152905-p3-4215.png`, pixel-identical on 4213). The File menu read by Win32 with the menu open: idle, no "Cancel Printing"; while the job ran, "Cancel Printing" last, after "Open PDF…"; after the job, gone (frames `v32/shots/p3-menu-{idle,running,after}/`). The job prepared 338 pages in 59.0 / 55.7 / 63.0 s. Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §9 (runs `20261213-152905-`, `-154202-p3-4215`, `-155521-p3-4213`). |
+| [dev rig] The scheme, readable or invert appearance: white paper in the prepared pages, with a search up and an unsaved highlight (§9): verify.pdf page 1 printed four times, a baseline (original, no search, no mark), then a Highlight on p. 1 (72,72-200,90 pt) and per appearance the find panel up with `the` searched (7874807, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: all four corners (255,255,255) in every print's `page-0001.jpg` (2481 × 3508). Only the highlight differs from the baseline: 41,442 px, all inside x 286-846, y 300-374 (= 72-200 × 72-90 pt at 300 dpi), mean colour (254.9, 254.9, 4.1), 98.4 % yellow; 0 differing pixels outside it (the largest difference there 24 of 765), so no search colour on the paper. Scheme, readable and invert print byte-identical pages (md5 ae8c2a89…), the same in all 3 runs and on both builds. Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §9 (runs `20261213-153128-`, `-154422-p4-4215`, `-155750-p4-4213`; shot `<run>/61-p4-scheme-search.png`). |
+| [dev rig] A PDF that does not allow printing (§9): `tests/fixtures/print/noprint.pdf` (one page, so no prompt), the recorder in the browser's place (7874807, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: the launch caught (the recorder's line), then `state.js` failed with `this PDF does not allow printing`, 0 pages; the page script shows `PdfPane could not prepare these pages: ` + the reason on a failure and calls `window.print()` only when done, so no print call. The bar (and console): `PdfPane: this PDF does not allow printing -- "PdfPane: Open in external viewer" may`. Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §9 (runs `20261213-153346-`, `-154633-p5-4215`, `-160009-p5-4213`). |
+| [dev rig] The wheel during the 338-page job (§9): 10 notches down at the view's centre, one per step, first with no job, then during the job (running before and after the notches), the recorder in the browser's place (7874807, 2026-12-13, 4215 ×2 + 4213)? | **The same step, and no stall, 3/3**: every notch moved the pages 54 px, idle and during the job, on both builds (10/10; 4215 #2's job phase sampled 9, its 10th notch after the 18 s window). Each move landed 9-39 ms before the sender's own stamp for that notch, idle and during the job alike: no notch waited. The longest UI stall (a 10 ms timer chain on the plugin host's UI thread): idle 24.3 / 24.2 / 22.3 ms, during the job 27.7 / 31.3 / 31.6 ms, the tick's floor. Your feel on the clips: §9. Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §9 (runs `20261213-153452-`, `-154742-p6-4215`, `-160121-p6-4213`). |
+| [dev rig] Two prints in a row, the rig's half (§9): print A (pp. 1-3), 20 s, print B (pp. 4-6), print C (pp. 7-9), the recorder in the browser's place (7874807, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: A's folder still had its 3 pages 20 s after it was done (no timer) and after print B; after print C, A's folder was gone entirely (print.html, state.js, the pages, the marker), B's kept (the newest done one). Each print prepared 3 pages in 1.4 s. The box's "reload A's page: *These pages were cleared*" cannot come after that sweep (v32-F2, PLAN *Print*); the reload is your box (§9). Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §9 (runs `20261213-153650-`, `-154946-p7-4215`, `-160318-p7-4213`). |
+| [dev rig] W1 (§32, Windows): the walk by the OS's own rules, in the rig's own Sublime, behind the box watch; a 1024 B PE32+ program importing only KERNEL32 (its import table read before the first run) that prints its own `GetModuleFileNameW` (7874807, 2026-12-13, 4215 ×2 + 4213)? | **As `spawn_sees` says in 5 arms; the directory arm differs, 3/3.** Recorded: `sys.executable` = `GetModuleFileNameW(None)` = the Sublime folder's `plugin_host-3.14.exe`, `os.getcwd()` the same folder, `NoDefaultCurrentDirectoryInExePath` (X) absent, `NeedCurrentDirectoryForExePathW` True, `_create_process_folders` = [the Sublime folder, the Sublime folder (cwd), C:\WINDOWS\system32, C:\WINDOWS\System, C:\WINDOWS, then the PATH] (31 folders). Arms: the cwd copy with X absent, rc 0 and the cwd copy; X set by `SetEnvironmentVariableW(X, "")`, `spawn_sees` None and `run_raw` FileNotFoundError [WinError 2]; X deleted, the cwd copy; the image-folder arm not run (it is the cwd's folder); a control with the copy on the PATH only, the PATH copy. **The directory arm:** a FOLDER `zzpdfpane5.exe` in the cwd (the walk's second folder) and the copy later on the PATH: `spawn_sees` names the PATH copy, `run_raw` cannot start it, PermissionError [WinError 5] (v32-W1E, PLAN *Cross-platform fixes, part 2*, open). Every copy and folder deleted, X and the cwd restored. Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §32 W1 (runs `20261213-150054-`, `-150528-w1-4215`, `-150843-w1-4213`). |
+| [dev rig] W2 (§32, Windows): the exit codes of a mutool.exe that cannot load or crashes, behind the box watch; arm 1 today's error mode, arm 2 `SetErrorMode(FAIL \| NOGP)` in the plugin host (restored), arm 3 `SetThreadErrorMode` on the spawning thread (7874807, 2026-12-13, 4215 ×2 + 4213)? | **A prompt exit code and no box in every arm, 3/3.** Sublime's plugin host already runs with error mode 0x8001 (SEM_FAILCRITICALERRORS \| SEM_NOOPENFILEERRORBOX), and children inherit it; PdfPane's core/ sets none. A plugin_host copy alone, with the cwd at its own folder: rc 3221225781 = 0xC0000135 in 0.01 s, no box, in all three arms (with the host's cwd as it is, it found its DLLs there and ran). Crashes: 0xC0000005 and 0xC0000409, ~1 s in arms 1 and 3, 0.13-0.19 s in arm 2, no box; stderr empty. A thread's error mode is not inherited (the child read 0x8001 in arm 3), so no per-spawn route exists. A ping copy killed by `taskkill /F` after 3 s: `run_raw` rc 1, not timed out. So F.10 takes its second branch (PLAN *Cross-platform fixes, part 2*). Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §32 W2 (runs `20261213-150146-`, `-150619-w2-4215`, `-150935-w2-4213`). |
 
 ## Standing platform facts
 
