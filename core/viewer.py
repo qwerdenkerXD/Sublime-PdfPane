@@ -16961,8 +16961,9 @@ class Viewer:
         wrote 'Page 55 / 20000' on a tab that was off, and its page key
         beat the anchor at the next load (the stale tick, rig run
         20261213-020912). The flag comes before the pairs, the pairs before
-        the erase: only a write that passed this test before the flag can
-        still land, its reading taken right after the test."""
+        the erase: only a write whose test came before the flag can still
+        land, and its reading came before that test, so before the erase --
+        a true place, at most a poll old."""
         return not (self._closed or self._handed_off)
 
     def tab_valid(self):

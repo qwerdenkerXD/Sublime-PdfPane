@@ -130,17 +130,26 @@ was off showed a page line. The investigation's headless rows are `~/.claude-scr
    20000" on a tab that was off -- and a second tick at the same y was a rest, so `save_resume_point` wrote the
    anchor too while the Viewer was not closed yet. At the next load `parse_resume_point` saw the anchor and the
    page key disagree, the page key won, and the tab landed on the wrong page.
-2. **Phantoms erased before `carry_out`** (`ERASE_FIRST`): Package Control's syntax reset drops the buffer's
-   phantoms before `plugin_unloaded` (phcount 2026-12-12), so `carry_out`'s pair is itself read at the row y.
-   **Open, not addressed here.**
-3. **The tab moved to its row-based y with its phantoms kept, before `carry_out`** (`JUMP_FIRST`). **Open, not
-   addressed here.** Both stay red on this build, as on master.
+2. **`carry_out`'s fresh read of a tab Package Control's syntax reset has just moved.** The reset runs before
+   `plugin_unloaded`, so the pair `carry_out` reads is already the row-based y. Two headless variants: `ERASE_FIRST`
+   (the buffer's phantoms dropped before `carry_out`; phcount 2026-12-12) and `JUMP_FIRST` (the tab moved to its
+   row-based y with its phantoms kept); both stay red on this build, as on master. Measured on the dev rig
+   (2026-12-13, `~/.claude-scratch/pdfpane/clone-place/rig/`, Upgrade on 4215 and 4213): the reset moved both views
+   to their row y 31-43 ms before `carry_out`, and the hand-over carried page 7. **Open, not addressed here;** the
+   fix (the pair from the place's last stored reading) is his call, asked 2026-12-13.
+3. **The Enable case: Sublime snaps the view back.** Measured on the dev rig (same folder, 18 runs, 4215 and 4213):
+   PdfPane's load writes the right place (tab 400, clone 900); then, with no write of ours, Sublime puts every view
+   back on the exact pixel y it had while PdfPane was off, first seen after the first poll push that re-lays out
+   (93-130 ms after it), in every run, a lone tab (400 -> 4) and a clone in the same group too. PdfPane's
+   renderer-arm reload (`RENDERER_STAMP` is None for a `.sublime-package`) is what brings the clone back; without it
+   the tab ends at 448 and the clone at 15. **Open, not addressed here;** his call, asked 2026-12-13.
 
 **The fix (route 1 only).** `carry_out` sets `Viewer._handed_off` on each Viewer before it writes the pairs;
 `Viewer.writes_places()` is false once the Viewer is closed or handed off, and `Place.update_status` (the page
 line), `Place.remember_place` (`pdf_pane_page`, `remember_page`) and `Place.save_resume_point` (the anchor, whose
 own C4 `_closed` check it replaces) write nothing then. The flag comes before the pairs and the pairs before the
-erase, so only a write that passed the test before the flag can still land. Unchanged: `carry_out`'s pair,
+erase, so only a write whose test came before the flag can still land, and its reading came before that test, so
+before the erase: a true place, at most a poll old. Unchanged: `carry_out`'s pair,
 `handoff_pair`, `rows_laid`, the tab exemption, `RENDERER_STAMP`, `_loaded`. Not covered: an unload that writes no
 hand-over (a removal; a hand-over still waiting, L-10) sets no flag, so only the close stops its tick.
 
