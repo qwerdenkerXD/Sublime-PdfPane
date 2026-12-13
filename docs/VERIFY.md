@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**104 boxes are open. The 3 marked [dev rig] are the dev rig's, not yours.** The
+**102 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -200,8 +200,11 @@ decides whether a fallback signal can fire, or fires when it should not.
 **Ten of the fourteen were answered on 2026-09-23** — two of them in half — by the
 old rig on a real build 4213 (`../PdfPane-Rig`, `ANSWERS.md`, retired since); those
 rows are in *Answered*, and so is In Selection with Find Prev (the dev rig,
-2026-11-14). What is left here is the dev rig's where a run can reach it, and yours
-where only your own setup can.
+2026-11-14). The race half of *Find and a sideways scroll at once* is answered too, by
+the dev rig's keytilt verb on master 523a927 (2026-12-13, v35, *Answered*; PLAN, *§8 in
+the editor, and the round it started*, *The race half on the dev rig (v35)*, with its two
+findings v35-F1 and v35-F2). What is left here is yours, where only your own setup can
+answer.
 
 - [ ] [panel] **When a set of ours is lost, what does Sublime show?** A watch item
       for your reading, not a run: only if you ever see the view jump back to the page holding the `…` after a Find:
@@ -214,23 +217,6 @@ where only your own setup can.
       setup, which the rig's clean copies do not have). Commit a composed word
       into the find field over a PDF tab. **Log:** how many `buffer modified
       in` lines the commit made, and any `fallback to the prompt` line.
-- [ ] [dev rig] [panel] **Find and a sideways scroll at once** (needs a new rig verb). The platform half and the
-      zoomed half are answered: the furthest x is `layout_extent − viewport_extent + 17`,
-      and PdfPane puts x back after Sublime's find (2026-10-10). Left: press Find and
-      scroll sideways at once. The tab must stay on Sublime's panel, since a view left at
-      the x Sublime's find scrolled to counts as its undoing, and your own sideways scroll
-      as nothing. PdfPane's restore runs 2 to 19 ms after the menu's commit, and no rig
-      verb can put a sideways wheel inside that window yet: the rig needs one first.
-      **Log:** no `fallback to the prompt`
-      line.
-      *Note, 2026-12-11:* not run in the dev rig's batch on 0cc60fc, which
-      answered the rest of §8c and §8d: the rig still has no sideways-wheel
-      verb (`~/.claude-scratch/pdfpane/vhA/answers.md`).
-      *Note, 2026-12-13:* not run in the dev rig's v10 round on 00923ed either
-      (`~/.claude-scratch/pdfpane/v10/answers.md`, *Not run*). It needs a new rig
-      verb that sends the key and the tilt in one burst, because the window is
-      2-19 ms. That verb is its own rig job, with an implementer, a reviewer and a
-      positive control that it lands inside the window. Nothing is built yet.
 
 ### 8f. A second window
 
@@ -1047,8 +1033,8 @@ your display (PLAN): pp. 1-2 exact at 125 % and 150 % at full width, and a live 
 PLAN, *Cross-platform fixes, part 1*. Headless: test_keys, test_renderer `TestUnstartable`, `TestOffWindowsTexts`
 and `TestNativeSearch`, notice_probe T49′ and T38-nowait, tool_trouble_probe tt1-tt3 and XP-V6a, reopen_tool_probe
 XP-V1 and XP-T1, native_probe rows 128 and 129 (v32-F1). What only a real Mac or Linux can show is below, one box
-per system; the two Windows rows, G6 and G1w, are the dev rig's (G1w answered 2026-12-13, *Answered*; its look is
-yours: *G1w's box, by your eye*).
+per system; the two Windows rows, G6 and G1w, were the dev rig's (both answered 2026-12-13, *Answered*; their looks
+are yours: *G6's panel, by your eye* and *G1w's box, by your eye*).
 
 Part 2's steps (a) and (b) (PLAN, *Cross-platform fixes, part 2*) add L8, F1, F3, W1 and W2 below. Headless:
 test_renderer `TestNativeFailed`, `TestTheRemedies`, `TestTheWindowsWalk`, `TestTheCandidateFolders` and
@@ -1063,7 +1049,8 @@ The dev rig answered W1 and W2 on master 7874807 (2026-12-13, 4215 ×2 + 4213, v
 `~/.claude-scratch/pdfpane/v32/answers.md`; *Answered*). W1's directory arm differs from `spawn_sees` (v32-W1E, PLAN
 *Cross-platform fixes, part 2*, open). G6 found that the no-renderer panel never shows (v32-F1, PLAN *Cross-platform
 fixes, part 1*: fixed, PLAN *The no-renderer quick panel shows*); the same code runs on macOS and Linux, so G2
-showed no panel either before the fix.
+showed no panel either before the fix. The dev rig's rerun on the fix passed 3/3, with a hookless control, on master
+523a927 (2026-12-13, 4215 ×2 + 4213, v35; `~/.claude-scratch/pdfpane/v35/answers.md`; *Answered*).
 The dev rig answered G1w on master 4f8386b (2026-12-13, 4215 ×2 + 4213, v33; `~/.claude-scratch/pdfpane/v33/answers.md`;
 *Answered*): PASS 3/3, the restart 3/3; in the rig's German UI the WinError text is "PermissionError: [WinError 5]
 Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*).
@@ -1154,27 +1141,23 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       (`brew install poppler`); `cp "$(brew --prefix)/bin/mutool" /tmp/mt && codesign --remove-signature /tmp/mt`,
       then `"mutool_path": "/tmp/mt"`. **Send:** the box's first paragraph, which shows the signal. Clear the setting
       and remove the file afterwards.
-- [ ] [dev rig] **G6 (Windows): the no-renderer panel's long and escaped lines.** Setup: `"backend": "mupdf"`;
-      `"mutool_path": "C:\\no&<pe\\mutool.exe"`; `"wsl_mutool_paths": {"<WSL's default distribution's name>":
-      "/nope/mutool"}`, so the cross step's entry is wrong too and no renderer is found; a fresh session. **Works:**
-      the frames show the panel with row 0's two lines, whole or clipped, and the path with `&<` literal. The rig
-      records and his eye judges.
-      *Note, 2026-12-13:* run in the dev rig's v32 round on 7874807 (4215 ×2 + 4213): no panel came, 3/3. Sublime
-      refuses its rows, and the console's next line is `PdfPane: deferred command failed: String required` (a run
-      with no probe hook gave the same). v32-F1, PLAN *Cross-platform fixes, part 1*: fixed (PLAN, *The
-      no-renderer quick panel shows*). **Rerun on the fix** (kept open for it: the coordinator's call). Part 2's
-      longest phrase (exit 127, N2's `#!` hint) cannot come on Windows: both texts are produced only off Windows.
-- [ ] **G6's panel, by your eye** (the rig's replay of the candidate fix, in memory, not a build: `""` for the rows'
-      annotation, then PdfPane's own offer again; v32-F1). The crop
-      `~/.claude-scratch/pdfpane/v32/shots/g6-replay-panel-crop-4215.png` (pixel-identical in all 3 runs, both
-      builds); the full shots `~/.claude-scratch/pdfpane/v32/<g6 run>/35-replay-panel.png` (runs
-      `20261213-145928-`, `-150402-g6-4215`, `-150719-g6-4213`); the clips under
-      `~/.claude-scratch/pdfpane/v32/20261213-145928-g6-4215/`: `clip-150027.700-150033.000.mp4` (the replayed
-      panel) and `clip-150007.500-150012.000.mp4` (the build's own moment: no panel comes). **Looks like:** the
-      panel at the top middle with two rows; row 0 "Keep opening PDFs in PdfPane" with two detail lines; the path
-      reads `'C:\\no&<pe\\mutool.exe'` with `&<` literal (no `&amp;`) and doubled backslashes (the texts use
-      `%r`). Both detail lines are clipped at the panel's right edge: line 1 ends at "…wsl_mutool_paths'
-      Ubuntu-24.04 entry", line 2 at "…(PdfPane: Cho". **Tell me** whether clipped is all right.
+- [ ] **G6's panel, by your eye** (the dev rig's rerun on the fixed build, master 523a927, its measured half
+      *Answered*; v32-F1). The crop `~/.claude-scratch/pdfpane/v35/shots/g6-panel-crop.png` (pixel-identical in all
+      8 panel shots, 4 runs × 2, both builds, with the probe's hook and without, and to v32's replay crop); the full
+      shots `19-panel.png` and `22-panel-2.png` in `~/.claude-scratch/pdfpane/v35/<g6 run>/` (runs
+      `20261213-194656-`, `-195229-g6-4215`, `-195643-g6-4213`, and the hookless control `-194812-g6ctl-4215`); the
+      clips, the panel coming, holding and closed by Escape:
+      `~/.claude-scratch/pdfpane/v35/20261213-194656-g6-4215/clip-194734.265-194752.499.mp4`,
+      `~/.claude-scratch/pdfpane/v35/20261213-195229-g6-4215/clip-195306.367-195324.506.mp4`,
+      `~/.claude-scratch/pdfpane/v35/20261213-195643-g6-4213/clip-195722.040-195740.283.mp4` and the control's
+      `~/.claude-scratch/pdfpane/v35/20261213-194812-g6ctl-4215/clip-194850.928-194909.401.mp4`; the pictures around
+      its coming in `~/.claude-scratch/pdfpane/v35/shots/g6-194656-frames/` and `g6-195643-frames/` (the first with
+      the panel: `194734.719.png`, `195722.494.png`). **Looks like:** the panel at the top middle with two rows; row 0
+      "Keep opening PDFs in PdfPane" with two detail lines; the path reads `'C:\\no&<pe\\mutool.exe'` with `&<`
+      literal (no `&amp;`) and doubled backslashes (the texts use `%r`); row 1 "Turn off auto-open for PDFs" with
+      "PDFs stay ordinary tabs; open them from the palette instead". Both detail lines are clipped at the panel's
+      right edge: line 1 ends at "…wsl_mutool_paths' Ubuntu-24.04 entry", line 2 at "…(PdfPane: Cho". **Tell me**
+      whether clipped is all right.
 - [ ] **G1w's box, by your eye** (the dev rig's run on 4f8386b, its measured half *Answered*: UNSTARTABLE from a
       denied copy of mutool.exe first on the rig Sublime's PATH, in the rig's German UI). The crop
       `~/.claude-scratch/pdfpane/v33/shots/g1w-box-4215a.png` (pixel-identical in all 3 runs, both builds: `-4215b`,
@@ -1261,7 +1244,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | ctrl+a in a PDF tab (the rig)? | **Nothing moves** — one `stray` landing and no `pre select_all`. |
 | A caret key with no search ever opened (the rig)? | **It jumps** — y 11700 to 975, page 1. The log is not *"none"*: `pre move: … the reader is at (0.0, 11700.0)` is traced, so the position is in hand. The design step is his: `PLAN.md`, *"Stage 1b, batch 1"*. |
 | Find ▸ Quick Find All from the menu in a PDF tab (the rig)? | **It reaches the hook** and does what alt+f3 does: `pdf_pane_find_first`, the reader back to the first match. So do the menu's Find Next, Quick Find, Quick Add Next and Replace… on 4213. |
-| Zoomed past fit-width, does the view keep its x after a Find (the rig)? | **Yes** — Find ▸ Find Next scrolled x to 681.7 and 656.7, and PdfPane put it back to 520 both times, with no fallback. Measured once; the rig's own job for it took the wrong route and is to be fixed. |
+| Zoomed past fit-width, does the view keep its x after a Find (the rig)? | **Yes** — Find ▸ Find Next scrolled x to 681.7 and 656.7, and PdfPane put it back to 520 both times, with no fallback. Measured once; the rig's own job for it took the wrong route and is to be fixed. The race half (a sideways notch inside the restore): the v35 row below. |
 | A clone made mid-session with Split View: what does it show, and is it a PdfPane tab (the rig)? | **No PdfPane tab** — `pdf_pane` None, `color_scheme` Mariana. But it is not empty: page 1 is drawn, with no title line, a gutter and *"Line 1, Column 1"* in the bar. Photograph kept; `PLAN.md`, *"Stage 1b, batch 1"*. |
 | Typing mid-page: does the view move before you stop? | **No, not even for a frame**, and then the first match from that page on is highlighted and scrolled to. |
 | Find and Find Prev, the panel's own buttons? | **One match each, in the order clicked** — so the buttons do report their landings in his editor, which is what the whole design rests on. |
@@ -1587,6 +1570,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] The same spot after a build, F-A's fix (§27): v27's rename job, two right clicks at N1's pixel (N2, N3) after main.tex became thesis.tex and thesis.pdf was put in, with no activation; a new spot's opening and its click (78a2938, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3: F-A is fixed; the box's list at N3 was written for the old build.** The time-free facts and the look trace are identical in all 3 runs of each job. Counted by the probe's LOOK-START (each `findpdf.start` call with the seq it returns; a new seq is a look started, the same seq a join). N2's opening: 1 LOOK-START, seq 3, new, by `description`, the caption "Show this line in a PDF…"; N3's opening: 1 LOOK-START, seq 4, new, by `description`, the caption **"Show this line in ../build/thesis.pdf"** (on 35dc120 both openings had 0). N3's row clicked: `FWD-RUN` and no LOOK-START by the run; the forward line `PdfPane: ch1.tex:201 is on page 7`, in build\thesis.pdf (synctex: 7). **The box's N3 expectation** (a list, thesis.pdf preselected, Enter) was written for 35dc120's "a PDF…" caption: on the fixed build N2's look has already named thesis.pdf, so N3's caption names it and its click jumps straight in -- the fix working; the gone main.pdf is offered nowhere on the menu path. **The list and its Enter**, by the rig agent's added `renamelist` job (N2's row clicked): `Show ch1.tex:201 in which PDF?`, preselected 0, its rows `../build/thesis.pdf`, `../build/main.pdf` "built from main.tex, which is gone", `../figure.pdf` "no SyncTeX data", `../build/notes.pdf` "its SyncTeX data does not name this file's path", `Browse for the PDF of ch1.tex…`; Enter: page 7 in thesis.pdf; the next reopening there (N3) reads "…../build/thesis.pdf". **A new spot** (N4, N5): its opening calls `findpdf.start` twice (`is_enabled`, `description`) with one seq, one look; its click: `FWD-RUN`, no LOOK-START, `ch1.tex:101 is on page 4` in thesis.pdf (synctex: 4); the LOOK-START after each jump is `findpdf.activated` (ch1.tex active again once thesis.pdf opens beside it), not the click. N6's palette list: thesis.pdf first and preselected, main.pdf "built from main.tex, which is gone". Your eye: §27, *F-A's fix, by your eye*. PLAN, *Finding the PDF of a .tex*, *On the dev rig (v34)*. Record: `~/.claude-scratch/pdfpane/v34/answers.md`, §27 (runs `20261213-181728-`, `-182030-rename-4215`, `-182814-rename-4213`; `-181905-`, `-182208-renamelist-4215`, `-182954-renamelist-4213`). |
 | [dev rig] A refused follow is said where it is seen, v13-F1's fix (§13): v13's inert sequence, then a double-click on the `trees.tex:25` row's text with trees.tex in front (C6), and the same with the PDF's tab clicked first (C7, the control) (78a2938, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3.** The probe's spy wraps `PdfPane.core.matches.post` and `PdfPane.core.host.window_status_message`, installed after PdfPane loads and gated, one `POST` line a call, a host call inside `post` marked inner; the positive control in every run: C5's link double-click logs the preview's refusal, 1 outer POST, kind `refused`. Every gate of v13's sequence passed (the list inert, its header and foot "source links: from the build of …"; trees.tex opened once, the active view after C5). **C6:** `FOLLOW` (row 2), then exactly 1 outer POST, via `matches.post`, kind `refused`, window 2, active trees.tex, text `PdfPane: the PDF changed since this list read it -- search "anchor" and Find All again`, then its inner host line; `status.txt` has the PDF's `pdfpane_find` key and the window message 1 ms apart. The bar (box 0,1058,1100,22) reads `Line 25, Column 1; PdfPane: the PDF changed …` at +58 / +58 / +60 ms after the sender's double-click and `Line 25, Column 1` again at +4057 / +4059 / +4058 ms, so the line stood about 4.0 s (the crop identical in all 3 runs; on 35dc120 the bar stayed unchanged for 2.9 s). **C7** (the PDF's tab clicked for real, gated: main.pdf active, the panel still shown): `FOLLOW` (row 2) and 0 POST lines, the key alone in `status.txt`; the bar `Page 3 / 22  100%, PdfPane: the PDF changed …` at +40 / +55 / +58 ms. Your eye: §13, *The refused follow's line, by your eye*. PLAN, *Find All as a list of every match*, v13-F1. Record: `~/.claude-scratch/pdfpane/v34/answers.md`, §13 (runs `20261213-181215-`, `-182339-inert-4215`, `-183123-inert-4213`). |
 | [dev rig] A refused Save As says it truly, v10-F1/F3's fix (§20): v10's `r1unread` job unchanged, two Save As by the API (1 mark, then 2 marks), each with thesis.pdf replaced and held by another program (78a2938, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3.** The status message, the same in all 6 Save As: `PdfPane: could not write the copy thesis-copy.pdf (thesis.pdf changed on disk since this tab read it) -- nothing was written there, and thesis.pdf was not written`, on the bar after the save line, whole, ending at x 1419 (1 mark) and 1431 (2 marks) of 1920, the same on both builds. The console: per Save As exactly two `could not write the copy` lines (`… thesis-copy.pdf: thesis.pdf changed on disk since this tab read it`, and the bar's sentence); 0 `Traceback` and 0 `err\|` lines in every console.txt (the positive control: v10's r1unread consoles on 00923ed, the same capture, have 2 Traceback lines each). Sublime's "Unable to save …\hN\thesis.pdf" box (v10-F2, unchanged) came once per Save As and was answered by Enter; the refront thread brought the rig back in 158-170 ms, twice a run. Your eye: §20, *The refused Save As's line, by your eye*. PLAN, *Save As of a repaired PDF*, v10-F1/F3. Record: `~/.claude-scratch/pdfpane/v34/answers.md`, §20 (runs `20261213-181436-`, `-182534-r1unread-4215`, `-183317-r1unread-4213`). |
+| [dev rig] Find and a sideways scroll at once, the race half (§8d): the Find menu's Find Next committed by Enter and one sideways wheel notch in one burst (the rig's keytilt verb, the notch 0-30 ms after the key), Sublime's find panel open over a zoomed PDF (523a927, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3: no fallback and the panel stayed; two findings, v35-F1 and v35-F2.** verify.pdf at zoom 2.0, page 3, "orchard" (one hit) typed in the panel; the reader's place where the typed search left it, x0 = 788, y0 = 10506, put back by the API before each burst. Per burst: alt+i, Down (the Find menu, Find Next highlighted), then one keytilt burst: Enter (the menu's commit) and one notch at the view's centre, the gap swept right 0-30 ms step 2 (16 bursts) and left 0-28 step 4 (8). 90 bursts, 30 a run: 72 with a notch, 12 the find alone, 3 plant-x, 3 plant-y. **The 84 find bursts:** 0 fallbacks -- no `findui.fall_back` call, no "fallback to the prompt" trace line, no prompt line on the console, `fell_back` False -- and the panel still `find` after each. **The positive control, plant-y** (the view set back to the y Sublime's find had scrolled to, before each of PdfPane's checks): fell back 3/3, "a view restore lost its retry too: wanted (788.0, 10506.33), the view is at (788.0, 8964.0)", seen by the hook, the trace, `fell_back` and the console, the panel closed. **Times after the commit** (bursts without the keytilt watch): Sublime's landing 0.47-1.83 ms, PdfPane's restore set 1.5-4.7, its first check 16.7-34.4, a retry's second check 34.2-54.9. The box's "2 to 19 ms" is the set to the check at their 0 and 16 ms timers; measured, the first check came as late as ~34 ms. **Where the notches landed** (sent from −3.7 to +26.8 ms after the commit; a notch is applied frame-paced): 46 of 72 applied between the set and the first check -- the check read x0 ± 25 and the retry wrote x0 back (v35-F1) -- and 26 after the first check held, kept at x0 ± 25 (813 / 763); none was applied before the set, while x was still Sublime's find x, so that sub-window was not reached. **v35-F2:** plant-x showed that a set to Sublime's find x (3159.74) is clamped to 1631, so `_undone`'s x branch cannot match at this width. Run `20261213-194403-f8-4215` is void, not counted: the rig agent's trace reader sliced from the length at arming and `findui.TRACE` is capped at 120 lines, so its plant gate saw nothing (its 30 bursts gave no fallback either); replaced by `-195802-`. PLAN, *§8 in the editor, and the round it started*, *The race half on the dev rig (v35)*. Record: `~/.claude-scratch/pdfpane/v35/answers.md`, §8 (runs `20261213-194930-`, `-195802-f8-4215`, `-195344-f8-4213`; per-burst tables `v35/logs/sum8-<run>.txt`). |
+| [dev rig] G6 on the fix (§32, Windows): the no-renderer panel's long and escaped lines, with `"backend": "mupdf"`, `"mutool_path": "C:\\no&<pe\\mutool.exe"`, the default distribution's `wsl_mutool_paths` entry `/nope/mutool` and a fresh session (523a927, 2026-12-13, 4215 ×2 + 4213, and a control on 4215 with no probe hook)? | **Yes, 3/3, and the control: the panel shows.** Discovery spawned `C:\no&<pe\mutool.exe -v`, the cross step, then `wsl.exe -d Ubuntu-24.04 -e /nope/mutool -v`: no renderer. PdfPane's `show_quick_panel` got two QuickPanelItems, annotation `""` (the fix), row 0's details escaped once (`C:\\no&amp;&lt;pe\\mutool.exe`); the panel's first picture came 48 / 61 / 47 ms after the call (the control, with no hook to stamp the call, 19:48:51.389), held ~17.2 s until Escape and was gone in the first picture after it. Row 0 "Keep opening PDFs in PdfPane" with two detail lines, **both clipped at the panel's right edge** (line 1 at "…wsl_mutool_paths' Ubuntu-24.04 entry", line 2 at "…(PdfPane: Cho"); `&<` literal, no `&amp;`, the path with doubled backslashes (`%r`); row 1 "Turn off auto-open for PDFs". The console: the no-renderer block as built, and 0 `String required`, 0 `deferred command failed`, 0 Traceback lines in all 4 runs. The panel's crop is pixel-identical in all 8 panel shots and to v32's replay crop. Your eye: §32, *G6's panel, by your eye*. PLAN, *The no-renderer quick panel shows*; *Cross-platform fixes, part 1*, *On the dev rig (v35)*. Record: `~/.claude-scratch/pdfpane/v35/answers.md`, §32 G6 (runs `20261213-194656-`, `-195229-g6-4215`, `-195643-g6-4213`; the control `-194812-g6ctl-4215`). |
 
 ## Standing platform facts
 

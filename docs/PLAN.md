@@ -177,8 +177,11 @@ After the review's follow-ups, on master 46beec0 (code eab9b76, harness and test
 78a2938, whose later commits touch docs only): suite OK (2426), native (RESULT PASS) and tool_trouble (all passed),
 tmp left 0; test_wiring after the docs. The full gate runs before landing.
 
-**VERIFY.** §32 G6 stays an open [dev rig] box for a rerun on this fix (the coordinator's call); the clipping the
-v32 replay showed is his box *G6's panel, by your eye*. Open boxes, unchanged by this fix: 104, 6 of them [dev rig].
+**VERIFY.** §32 G6 stayed an open [dev rig] box for a rerun on this fix (the coordinator's call); the dev rig's rerun
+passed 3/3 with a hookless control on master 523a927 (2026-12-13, v35: *Cross-platform fixes, part 1*, *On the dev
+rig (v35)*; VERIFY *Answered*). The clipping the v32 replay showed is the build's own (v35's crop is pixel-identical
+to the replay's) and stays his box *G6's panel, by your eye*, now on v35's crop and clips. Open boxes, unchanged by
+this fix: 104, 6 of them [dev rig]; after v35: 102, 1 of them [dev rig].
 
 ## Reload loses a clone-paired tab's place  *(route 1, the stale tick, built 2026-12-13, branch `stale-tick`)*
 
@@ -358,7 +361,8 @@ place failed only on the older finding below (master shows it too), never on the
 spec-checked; §S-§S4 settle every finding). Its build order's steps (a) and (b) are built, under every answer to
 his three questions; question 2 is built as option A (a kill at start is noted once; §F.11's option B is a later
 delta). Not built: (b-a)/(b-b) (macOS's login shell, his question 3, after VERIFY LX3 -- until then master's darwin
-`command -v` step ships as it is, and no text names the shell), (c) §K (his question 1), (d) §Q (after G6), (e)
+`command -v` step ships as it is, and no text names the shell), (c) §K (his question 1), (d) §Q (after G6; G6 answered
+2026-12-13 on the fix, v35: *Cross-platform fixes, part 1*, *On the dev rig (v35)*), (e)
 F.10 (after W2; W2 answered 2026-12-13, its second branch: *On the dev rig* below).
 
 **His rules it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "Generic + README"
@@ -587,11 +591,11 @@ and 128 (K4); print_probe K4. The foreground rows (T38 not the foreground progra
 unreadable) went with the test. Each revert of the spec's tables turned its rows red
 (`~/.claude-scratch/pdfpane/xplat-fix/reverts/`, and §A-§C's in `../build-notes.txt` there).
 
-**What only a real Mac or Linux can show:** VERIFY §32 (G1-G5 per OS; G6 on the dev rig; G1w answered there
-2026-12-13, *On the dev rig (v33)* below).
+**What only a real Mac or Linux can show:** VERIFY §32 (G1-G5 per OS; G6 and G1w, the Windows rows, answered on the
+dev rig 2026-12-13, *On the dev rig (v35)* and *(v33)* below).
 
-**On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's G6, still open, and G1w, answered in
-v33 below; `~/.claude-scratch/pdfpane/v32/answers.md`).**
+**On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's G6, answered on the fix in v35 below,
+and G1w, answered in v33 below; `~/.claude-scratch/pdfpane/v32/answers.md`).**
 - **v32-F1, the no-renderer panel never shows, on any OS (fixed: *The no-renderer quick panel shows*, above; class 2
   -- the coordinator's call).**
   G6's setup: `"backend": "mupdf"`, `"mutool_path": "C:\\no&<pe\\mutool.exe"`, the default distribution's
@@ -607,12 +611,14 @@ v33 below; `~/.claude-scratch/pdfpane/v32/answers.md`).**
   - Not Windows-specific: the same code runs on macOS and Linux, so VERIFY's G2 showed no panel either before the fix. What the
     user lost is the one-click "Turn off auto-open" and the panel's text; the status line and the console still say
     everything.
-  - **The fix:** `_item` passes `annotation or ""` (*The no-renderer quick panel shows*, above). G6 runs again on it.
+  - **The fix:** `_item` passes `annotation or ""` (*The no-renderer quick panel shows*, above). G6 ran again on it
+    in v35 (below): the panel shows, 3/3.
   - **The replay** (in memory, not a build): `_item` patched to pass `""` for `None`, `_offered_disable` reset, and
     PdfPane's own `offer_disable_auto_open` run again. The panel shows with master's texts: `&<` literal, the path
     with doubled backslashes (the texts use `%r`), and both of row 0's detail lines clipped at the panel's right edge
     (line 1 at "…wsl_mutool_paths' Ubuntu-24.04 entry", line 2 at "…(PdfPane: Cho"). Whether that is all right is
-    his eye (VERIFY §32, *G6's panel, by your eye*).
+    his eye (VERIFY §32, *G6's panel, by your eye*; since v35 on the build's own panel, pixel-identical to this
+    replay's).
   - Part 2's longest phrase (exit 127, N2's `#!` hint) cannot come on Windows: `_probe_failure`'s 126/127 branch and
     N2's hint are off Windows only (the rig agent's reading of the code).
 - **G1w was not run in v32.** The rig could not set a launched Sublime's PATH: its launch started Sublime by
@@ -690,6 +696,44 @@ done on the first try, 0 tracebacks.
   ms each time. The direct `subprocess.run` of the copy (and of the original as a control) after PdfPane's part. The
   restart with the rig's `--keep-data` / `--reuse-data --record-from-launch`, the tab focused by the API, a 25 s
   window for a box. A pilot pair before the counted three (not counted; the same readings).
+
+**On the dev rig (v35, 2026-12-13, master 523a927, 4215 ×2 + 4213; VERIFY §32's G6 on the fix, *Answered*;
+`~/.claude-scratch/pdfpane/v35/answers.md`).** 523a927 holds the fix (eab9b76, 41be6b1; the later commits are docs).
+It was pinned from the rig agent's own clone (`--repo v35/clone --commit 523a927…`), his repo only read. The rig:
+PdfPane-DevRig on perf-jobs 0df50f4 (= vfy-rig), left there, clean, the lock free. Every run: F11, recorded, 96 dpi
+(the monitor and every rig window at every run's start and end), all input through the sender, no clipboard, no
+dialog, no browser, under the box watch (no box), a process listing before and after (0 new processes); no guard
+stop, no refused activation, no retry. The same round answered VERIFY §8d's race half (*§8 in the editor, and the
+round it started*, *The race half on the dev rig (v35)*).
+- **G6 on the fix: PASS, 3/3 (4215 ×2, 4213), and a control on 4215 with no probe hook.** v32's job without its
+  replay: `"backend": "mupdf"`, `"mutool_path": "C:\\no&<pe\\mutool.exe"` (the job file); `wsl_mutool_paths`
+  `{"Ubuntu-24.04": "/nope/mutool"}` set in the rig's memory, D named by PdfPane's own `default_distro_tool` call; a
+  fresh session, gated three times (no discovery started, the panel not offered). Discovery spawned
+  `C:\no&<pe\mutool.exe -v`, the cross step, then `wsl.exe -d Ubuntu-24.04 -e /nope/mutool -v`: no renderer.
+  - **The panel:** `show_quick_panel` with two QuickPanelItems, annotation `""` (the fix), row 0's details
+    HTML-escaped once (`C:\\no&amp;&lt;pe\\mutool.exe`). On screen 48 / 61 / 47 ms after the call (the probe's
+    QUICK-PANEL stamp 19:47:34.671 / 19:53:06.773 / 19:57:22.447; the first picture with it 19:47:34.719 /
+    19:53:06.834 / 19:57:22.494; the control, with no hook to stamp the call, 19:48:51.389); held ~17.2 s until
+    Escape, gone in the first picture after it.
+  - **Row 0:** "Keep opening PDFs in PdfPane" with two detail lines, **both clipped at the panel's right edge**: line
+    1 "mutool_path is set to 'C:\\no&<pe\\mutool.exe', which does not run as mutool; wsl_mutool_paths' Ubuntu-24.04
+    entry" (cut there), line 2 "Fix or clear mutool_path (PdfPane: Choose the tools…). Fix or clear wsl_mutool_paths'
+    Ubuntu-24.04 entry (PdfPane: Cho" (cut). The full texts: `files/v35.jsonl`, QUICK-PANEL, in each hooked run.
+    `&<` literal (no `&amp;`), the path with doubled backslashes (`%r`). Row 1 "Turn off auto-open for PDFs" / "PDFs
+    stay ordinary tabs; open them from the palette instead".
+  - **The crop** (x 655, y 50, 610 × 150) is pixel-identical in all 8 panel shots (4 runs × 2 shots, both builds, hook
+    and no hook) and to v32's replay crop `v32/shots/g6-replay-panel-crop-4215.png`: the box *G6's panel, by your
+    eye* now shows the build's own panel.
+  - **The console:** the no-renderer block as built (the mutool_path line, the wsl_mutool_paths line, "could not open
+    …", "no PDF renderer found.", backend mupdf, both remedies, "Then open the PDF with PdfPane: Open PDF.", the
+    looks-again line, the Disable auto-open line); 0 `String required`, 0 `deferred command failed` and 0 Traceback
+    lines in all 4 runs. The status: "looking for a PDF renderer...", "could not open verify.pdf -- see the
+    console", "no PDF renderer for verify.pdf -- see the console (ctrl+`)".
+  - **His eye:** VERIFY §32, *G6's panel, by your eye* (v35's crop, full shots, clips and first pictures).
+- **The rig's method (the rig agent's calls, not the box's text):** v32's job without its replay; the hookless
+  control on 4215; D named by PdfPane's own cross-step call, as in v32 (it runs `wsl.exe -e /bin/sh -c …` in the
+  default distribution); the clips from 400 ms before the status "could not open" to 600 ms after Escape; the rig left
+  on perf-jobs (the same commit as vfy-rig) instead of checking out vfy-rig.
 
 ## The restart spot: each view's exact reading point kept while he reads (`pdf_pane_anchor` on rest)  *(built 2026-12-11, branch `restart-spot`)*
 
@@ -15016,7 +15060,8 @@ photographs are in the rig's scratch evidence. Each answer is a row in VERIFY's
   times, with no fallback. That was measured once, in the verifier's probe. The rig's
   own job for the box takes the wrong route: f3 in the field is `pdf_pane_find_step`,
   PdfPane's own search, which never lands. The job is to be fixed, and the race half
-  of the box stays open.
+  of the box stays open. (The race half: answered on the dev rig on 523a927, 2026-12-13,
+  *The race half on the dev rig (v35)* below.)
 
 **Answered differently from what VERIFY expected:**
 - **A caret key with no search** (§8c) jumps: y 11700 to 975, page 1. Its log is not
@@ -15295,6 +15340,117 @@ Four of the five, put to him with what each would cost. Each was marked in the c
 closed-panel menu finds did not reach it, and neither has anything else: the decoder takes
 the verb from the command name that preceded the landing, so it never has to read the
 caret. It is the one path in the decoder that has no live exercise behind it.
+
+### The race half on the dev rig (v35, 2026-12-13)
+
+VERIFY §8d's last [dev rig] box, *Find and a sideways scroll at once*: press Find and scroll sideways at once; the tab
+must stay on Sublime's panel, since a view left at the x Sublime's find scrolled to counts as its undoing, and the
+reader's own sideways scroll as nothing. **PASS, 3/3 (4215 ×2, 4213), with two findings, v35-F1 and v35-F2.** Now a row
+in VERIFY's *Answered*. Record: `~/.claude-scratch/pdfpane/v35/answers.md`, §8; per-burst tables
+`v35/logs/sum8-<run>.txt`; runs `20261213-194930-f8-4215`, `-195802-f8-4215`, `-195344-f8-4213`.
+
+**The build and the rig.** Master 523a927, pinned from the rig agent's own clone (`--repo v35/clone --commit
+523a927…`), his repo only read. PdfPane-DevRig on perf-jobs 0df50f4 (= vfy-rig), which carries **keytilt**, the verb
+the box was waiting for: one key and sideways wheel notches in one burst, the notch `gap_ms` (0-30) after the key.
+Every run: F11, recorded, 96 dpi, all input through the sender, no clipboard, no dialog, no browser, under the box
+watch (no box), a process listing before and after (0 new processes); no guard stop, no refused activation, no retry.
+The same round reran VERIFY §32 G6 (*Cross-platform fixes, part 1*, *On the dev rig (v35)*).
+
+**The method.**
+- **Setup:** verify.pdf (the repo's fixture) at zoom 2.0, page 3; ctrl+f, "orchard" typed (one hit in the document,
+  so PdfPane's act after each landing reveals the same hit and does not scroll). The reader's place is where the
+  typed search left the view: x0 = 788, y0 = 10506 (the furthest x 1631.5, the viewport 1751 × 950).
+- **Per burst:** the view put back at (x0, y0) by the API and gated; alt+i, Down (the Find menu with Find Next
+  highlighted); then ONE keytilt burst: Enter (the menu's commit) and one sideways notch at the view's centre,
+  `gap_ms` after it. The sweep, per run: right gaps 0-30 step 2 (16), left 0-28 step 4 (8).
+- **What the probe stamps,** on the sender's QueryPerformanceCounter: the `find_next` pre-hook (the commit; a window
+  command, 1/1 every burst), PdfPane's `findui.landed`, `ViewportRestore.begin` / `_set` / `_check` (with the x each
+  check reads), `findui.fall_back` and every `findui.trace` line; afterwards the final x, `active_panel()`,
+  `fell_back(view)` and the console's "this tab uses PdfPane's find prompt" lines.
+- **Working:** every find burst ends with `fell_back` False, no `fall_back` call, no "fallback to the prompt" trace
+  line, no prompt line on the console, the panel still `find`. **Failing:** any of those four at the burst where it
+  happens (a gate stops the run there, the record written first); and an undoing the detector cannot see shows as a
+  final x that is neither x0 nor x0 ± 25.
+
+**The results.** 90 bursts, 30 a run: 72 with a notch (24 a run), 12 the find alone (4 a run, two of them with the
+keytilt watch on), 3 plant-x, 3 plant-y.
+- **The 84 find bursts:** 0 fallbacks, by all four readers, and the panel still `find` after each.
+- **The positive control, plant-y,** last in each run: the view set back, by an API call, to the y Sublime's find had
+  scrolled to, before each of PdfPane's checks (PdfPane's own detector does the rest). 3/3 fell back, "a view restore
+  lost its retry too: wanted (788.0, 10506.33), the view is at (788.0, 8964.0)", seen by the `fall_back` hook, the
+  trace hook, `fell_back` and the console's prompt line, and the panel closed (`active_panel` None). So the readers
+  could see a fallback.
+- **The other controls, every run:** the notch alone (the DevRig key and 1 notch, the watch on): right 788 -> 813,
+  left 788 -> 764 -> 763 (one notch = 25 px on this view); the find alone: x0 back, no retry, 4/4 a run.
+- **Times, in ms after the commit** (the find bursts without the keytilt watch): Sublime's landing 0.47-1.83;
+  PdfPane's restore set 1.5-4.7; its first check 16.7-34.4; a retry's second check 34.2-54.9. **The box's "2 to 19
+  ms" is the set to the check at their 0 and 16 ms timers (SET 0, CHECK 16); measured, the first check came as late
+  as ~34 ms.** The commit reached the plugin host 3.5-7.4 ms after the Enter's Send returned. The sent gap minus the
+  target: +0.15…+1.49 ms on 4215, +0.13…+2.41 ms on 4213, in the counted runs (4213's r-g30: 32.41 for 30).
+
+**What the rig could and could not place.** A notch is applied frame-paced, so its effect is not at its send time.
+Sent from −3.7 to +26.8 ms after the commit, every one of the 72 counted notches showed:
+
+| outcome | 4215 #1 (194930) | 4215 #2 (195802) | 4213 (195344) | what happened |
+|---|---|---|---|---|
+| undone at check 1 | 14 | 16 | 16 | applied between PdfPane's set and its first check: the check read x0 ± 25, the retry wrote x0 back, the final x is x0 |
+| kept | 10 | 8 | 8 | applied after the first check held: the final x is x0 ± 25 (813 / 763) |
+| gone (never seen) | 0 | 0 | 0 | -- |
+
+Not monotonic in the gap (frame pacing): 4213's r-g10 was kept, its r-g12 undone. Notches sent before the commit (gaps
+0-4) still took effect after the set (undone). **Not placed:** a notch applied before PdfPane's set, while x was still
+Sublime's find x or PdfPane's rule-4 zero (the ~1-4 ms between the landing and the set) -- none of the 72 was; and
+keytilt cannot send a notch before the key (its gap is 0-30 ms after it). So the window the box names was hit, 46 of
+72 inside set -> first check, and the earlier sub-window was not.
+
+**The void run, `20261213-194403-f8-4215`, not counted.** Its 30 bursts gave no fallback either (undone 15, kept 9),
+and its plant-y fell back with the hook, the console line and `fell_back` all seeing it; only the rig agent's trace
+reader returned nothing: `findui.TRACE` is capped at 120 lines, and a reader that slices from the length at arming
+sees nothing once it is full. Its gate stopped the run. The reader was fixed by hooking `findui.trace`, and
+`-195802-` replaced the run. Its table: `v35/logs/sum8-20261213-194403-f8-4215-VOID.txt`.
+
+**v35-F1, a reader's sideways notch inside the restore is put back (DECLARED, class 3: the coordinator's call).** A
+notch Sublime applies between PdfPane's restore set and its first check (~2-34 ms after the find's commit) is lost:
+the check reads x0 ± 25, `ViewportRestore._check` (`core/viewport.py`) takes it as a set that did not hold and writes
+the target again, so the reader's scroll is undone -- 46 of 72 notches here. No fallback follows (the x is not
+Sublime's find x), so the box's "your own sideways scroll as nothing" holds for the fallback; the put-back is the
+side effect. Under the severity rule a rare UX-only coincidence: declared in this line, no design round.
+
+**v35-F2, `_undone`'s x branch cannot match at these widths (OPEN, for a cleanup: the coordinator's call, not fixed
+now).** Sublime's find put the view at x 3159.74 at zoom 2.0 (3841.74 at zoom 3.5, a pilot), 1528.25 px past the
+furthest x the view can hold after PdfPane's refold (1631.49 / 2313.49). A set to it is clamped: plant-x (an API
+set of the find's x before each check, recorded only) read 1631.0 at both checks in all 4 runs, and 2313.0 in the
+zoom 3.5 pilot. So `_undone`'s "Across: back at the x the find scrolled to" (`core/viewport.py` ~157) can never
+match there, and an undoing across would leave the view at the furthest x, unseen by the detector: it would show as a
+jump, not as a fallback. It never mattered in a real burst: every final x was x0 or x0 ± 25. Measured at a 1751 px
+viewport at two zooms; that it holds for every width is the rig agent's inference from those two points (the layout
+minus the find x is 205.75 px at both, so the branch could match only with a viewport under ~223 px). The cleanup:
+remove the branch, or compare against the clamped x.
+
+**Rig method facts.**
+- **The keytilt watch delays PdfPane's restore.** Its viewport reads hold up PdfPane's `set_timeout(0)` set: 8.2-18.0
+  ms after the commit with the watch, against 1.5-4.7 without (2 + 2 find-alone bursts a run), and its reads stall up
+  to ~21 ms while Sublime works. So §8's find bursts ran without it, and x was read by PdfPane's own checks plus the
+  final read.
+- **`findui.TRACE` is capped at 120 lines:** a reader that slices from the length at arming sees nothing once it is
+  full (the void run above); hook `findui.trace` instead (the rig's find-r1 branch knew this).
+
+**The rig agent's calls, not the box's text:**
+1. "Press Find" = the Find menu's Find Next (alt+i, Down, Enter as keytilt's key): the route the box's "menu's commit"
+   names. Not the panel's Find button (chrome; no click-and-notch verb) and not Enter in the field (PdfPane's own
+   `pdf_pane_find_step`, no Sublime landing).
+2. verify.pdf, zoom 2.0, page 3, the query "orchard" (one hit); x0 where the typed search left the view; the notch at
+   the view's centre, 1 notch; the gap sweep above.
+3. The find bursts without the keytilt watch (the pilot showed it delays PdfPane's set); 2 find-alone bursts with it
+   kept a run, as the comparison.
+4. The positive controls: plant-y (a counted gate), plant-x recorded only; the notch alone; the find alone. A zoom
+   3.5 pilot (not counted), to see whether Sublime's find x becomes reachable (it did not).
+5. A fourth §8 run on 4215, to replace the one the trace-reader bug voided.
+6. G6's calls (*Cross-platform fixes, part 1*, *On the dev rig (v35)*).
+7. The f8 runs' Mariana scheme and the WinGet mutool.exe as `mutool_path` (v32's convention); the rig left on
+   perf-jobs (the same commit as vfy-rig) instead of checking out vfy-rig.
+
+**His eye:** nothing the box asks; each run's clip is its `record.mkv` in `~/.claude-scratch/pdfpane/v35/<run>/`.
 
 ## The VERIFY round of 2026-09-11
 
