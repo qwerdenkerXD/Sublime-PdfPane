@@ -30,16 +30,16 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**104 boxes are open. The 8 marked [dev rig] are the dev rig's, not yours.** The
+**104 boxes are open. The 6 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 96 boxes** — 39 for your eye (or feel),
+*Answered* like any tick. **Yours: 98 boxes** — 40 for your eye (or feel),
 11 for your hands or your own setup, 9 decisions, 16 on another platform
-(marked *(macOS)* or *(Linux)*) and 21 the rig cannot do (each says why).
+(marked *(macOS)* or *(Linux)*) and 22 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
 
@@ -319,17 +319,18 @@ a row found v32-F2: the reload's expected text cannot come (PLAN, *Print*).
       it is still polling, but the browser's own file-not-found page: after print C,
       A's folder is gone with its `print.html` (inferred from the code; the rig has
       no browser). **Report:** what the reload shows, and whether that is all right.
-- [ ] [dev rig] **Two Sublimes, one %TEMP%** (the Windows half of G1:
-      `msvcrt.locking`; needs a rig change: two of its Sublime copies running at once).
-      Each prints (the recorder); then one is killed by its pid. **Working:** neither
+- [ ] **Two Sublimes, one %TEMP%** (the Windows half of G1: `msvcrt.locking`; the
+      rig cannot: it runs one Sublime per run, and two at once sharing one TEMP would
+      be a large rig change; so this runs in your own setup: two Sublimes at once, one
+      %TEMP%). Each prints; then one is killed by its pid. **Working:** neither
       print's folder goes while both run; the survivor's next print removes the killed
       one's folders and its `pdfpane-instance-….lock`; while held, the lock file cannot
       be deleted (`os.remove` refused).
-      *Note, 2026-12-13:* not run in the dev rig's v32 round on 7874807. It needs two
-      rig Sublimes at once, each with its own temp folder: today the rig launches one
-      Sublime at a time, and a launch inherits the rig's environment, so it cannot give
-      one its own TEMP. A rig change that launches with an explicit environment (branch
-      `env-launch`) is being built; then this box runs.
+      *Note, 2026-12-13:* yours since the dev rig's v33 round (the coordinator's call;
+      PLAN, *Print*, lists what the rig lacks). The lock logic itself is covered
+      headlessly by `print_instances_probe` (two real processes on one temp folder,
+      one killed; under WSL, so with `fcntl.flock`); what only Windows shows is
+      `msvcrt.locking`'s part, this box.
 
 ## 10. The save net, stage 1 — new, 2026-10-17
 
@@ -1041,7 +1042,8 @@ your display (PLAN): pp. 1-2 exact at 125 % and 150 % at full width, and a live 
 PLAN, *Cross-platform fixes, part 1*. Headless: test_keys, test_renderer `TestUnstartable`, `TestOffWindowsTexts`
 and `TestNativeSearch`, notice_probe T49′ and T38-nowait, tool_trouble_probe tt1-tt3 and XP-V6a, reopen_tool_probe
 XP-V1 and XP-T1, native_probe row 128. What only a real Mac or Linux can show is below, one box per system; the two
-Windows rows are the dev rig's.
+Windows rows, G6 and G1w, are the dev rig's (G1w answered 2026-12-13, *Answered*; its look is yours: *G1w's box, by
+your eye*).
 
 Part 2's steps (a) and (b) (PLAN, *Cross-platform fixes, part 2*) add L8, F1, F3, W1 and W2 below. Headless:
 test_renderer `TestNativeFailed`, `TestTheRemedies`, `TestTheWindowsWalk`, `TestTheCandidateFolders` and
@@ -1056,6 +1058,9 @@ The dev rig answered W1 and W2 on master 7874807 (2026-12-13, 4215 ×2 + 4213, v
 `~/.claude-scratch/pdfpane/v32/answers.md`; *Answered*). W1's directory arm differs from `spawn_sees` (v32-W1E, PLAN
 *Cross-platform fixes, part 2*, open). G6 found that the no-renderer panel never shows (v32-F1, PLAN *Cross-platform
 fixes, part 1*: being fixed); the same code runs on macOS and Linux, so G2 shows no panel either until the fix lands.
+The dev rig answered G1w on master 4f8386b (2026-12-13, 4215 ×2 + 4213, v33; `~/.claude-scratch/pdfpane/v33/answers.md`;
+*Answered*): PASS 3/3, the restart 3/3; in the rig's German UI the WinError text is "PermissionError: [WinError 5]
+Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*).
 
 - [ ] **(macOS) G1, box b** (V5, D0). Setup: Poppler only (`brew install poppler`), no mutool, a fresh session.
       **Works:** (a) the first PDF: box b as soon as its page shows, naming the searched folders; the bar `a.pdf: view
@@ -1164,21 +1169,19 @@ fixes, part 1*: being fixed); the same code runs on macOS and Linux, so G2 shows
       reads `'C:\\no&<pe\\mutool.exe'` with `&<` literal (no `&amp;`) and doubled backslashes (the texts use
       `%r`). Both detail lines are clipped at the panel's right edge: line 1 ends at "…wsl_mutool_paths'
       Ubuntu-24.04 entry", line 2 at "…(PdfPane: Cho". **Tell me** whether clipped is all right.
-- [ ] [dev rig] **G1w (Windows): D0's UNSTARTABLE**, on a **copy** of mutool.exe in the rig, never his installed one.
-      Setup: copy his winget `mutool.exe` into a rig folder (e.g. `PdfPane-DevRig\runs\<job>\deny\mutool.exe`);
-      `icacls <copy> /deny "%USERNAME%":(RX)`; start the rig's own Sublime with that folder **first** on its PATH;
-      open a Windows PDF in a fresh session. **Works** (the rig's default distribution has mutool, so a2): the box
-      leads "a.pdf is on Windows. PdfPane could not start the Windows mutool (PermissionError: [WinError 5] Access
-      is denied), so PdfPane opened the PDF with <D>'s mutool (…), WSL's default distribution." and ends
-      "Fix what keeps the Windows mutool from starting, then restart Sublime. To choose another mutool: PdfPane:
-      Choose the tools…."; the bar "a.pdf: <D>'s mutool (the Windows mutool could not be started; slower saves of
-      large PDFs)"; restart the rig's Sublime: no box (noted). The exact WinError text, in the rig's UI language, is
-      recorded as the fixture's reference.
-      Cleanup: `icacls <copy> /remove:d "%USERNAME%"`, then delete the copy.
-      *Note, 2026-12-13:* not run in the dev rig's v32 round on 7874807. The rig cannot set a launched Sublime's
-      PATH today: its launch starts Sublime with no environment of its own, so Sublime inherits the rig's. A rig
-      change that launches with an explicit environment (branch `env-launch`) is being built; then this box runs.
-      Nothing was copied and no ACE was set.
+- [ ] **G1w's box, by your eye** (the dev rig's run on 4f8386b, its measured half *Answered*: UNSTARTABLE from a
+      denied copy of mutool.exe first on the rig Sublime's PATH, in the rig's German UI). The crop
+      `~/.claude-scratch/pdfpane/v33/shots/g1w-box-4215a.png` (pixel-identical in all 3 runs, both builds: `-4215b`,
+      `-4213`); every picture of the box in `~/.claude-scratch/pdfpane/v33/<g1w run>/boxframes/` (runs
+      `20261213-174811-`, `-175049-g1w-4215`, `-175331-g1w-4213`); the clips, the box coming, holding ~3.5 s and
+      closed by escape: `~/.claude-scratch/pdfpane/v33/20261213-174811-g1w-4215/clip-174849.336-174854.201.mp4`,
+      `~/.claude-scratch/pdfpane/v33/20261213-175049-g1w-4215/clip-175129.315-175134.196.mp4` and
+      `~/.claude-scratch/pdfpane/v33/20261213-175331-g1w-4213/clip-175409.764-175414.524.mp4`; the bar
+      `~/.claude-scratch/pdfpane/v33/shots/g1w-bar.png` (after the box) and
+      `~/.claude-scratch/pdfpane/v33/shots/g1wr-bar.png` (after the restart). **Looks like:** a "Sublime Text" box in the screen's middle, three paragraphs, one OK; the text wraps
+      inside the box and nothing is cut, `[WinError 5] Zugriff verweigert` on line 2; the bar line ends "a.pdf:
+      Ubuntu-24.04's mutool (the Windows mutool could not be started; slower saves of large PDFs)"; after the restart
+      the same bar line and no box. **Tell me** whether the box reads whole and well.
 
 ## 33. Removing PdfPane — new, 2026-12-12
 
@@ -1574,6 +1577,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] Two prints in a row, the rig's half (§9): print A (pp. 1-3), 20 s, print B (pp. 4-6), print C (pp. 7-9), the recorder in the browser's place (7874807, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: A's folder still had its 3 pages 20 s after it was done (no timer) and after print B; after print C, A's folder was gone entirely (print.html, state.js, the pages, the marker), B's kept (the newest done one). Each print prepared 3 pages in 1.4 s. The box's "reload A's page: *These pages were cleared*" cannot come after that sweep (v32-F2, PLAN *Print*); the reload is your box (§9). Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §9 (runs `20261213-153650-`, `-154946-p7-4215`, `-160318-p7-4213`). |
 | [dev rig] W1 (§32, Windows): the walk by the OS's own rules, in the rig's own Sublime, behind the box watch; a 1024 B PE32+ program importing only KERNEL32 (its import table read before the first run) that prints its own `GetModuleFileNameW` (7874807, 2026-12-13, 4215 ×2 + 4213)? | **As `spawn_sees` says in 5 arms; the directory arm differs, 3/3.** Recorded: `sys.executable` = `GetModuleFileNameW(None)` = the Sublime folder's `plugin_host-3.14.exe`, `os.getcwd()` the same folder, `NoDefaultCurrentDirectoryInExePath` (X) absent, `NeedCurrentDirectoryForExePathW` True, `_create_process_folders` = [the Sublime folder, the Sublime folder (cwd), C:\WINDOWS\system32, C:\WINDOWS\System, C:\WINDOWS, then the PATH] (31 folders). Arms: the cwd copy with X absent, rc 0 and the cwd copy; X set by `SetEnvironmentVariableW(X, "")`, `spawn_sees` None and `run_raw` FileNotFoundError [WinError 2]; X deleted, the cwd copy; the image-folder arm not run (it is the cwd's folder); a control with the copy on the PATH only, the PATH copy. **The directory arm:** a FOLDER `zzpdfpane5.exe` in the cwd (the walk's second folder) and the copy later on the PATH: `spawn_sees` names the PATH copy, `run_raw` cannot start it, PermissionError [WinError 5] (v32-W1E, PLAN *Cross-platform fixes, part 2*, open). Every copy and folder deleted, X and the cwd restored. Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §32 W1 (runs `20261213-150054-`, `-150528-w1-4215`, `-150843-w1-4213`). |
 | [dev rig] W2 (§32, Windows): the exit codes of a mutool.exe that cannot load or crashes, behind the box watch; arm 1 today's error mode, arm 2 `SetErrorMode(FAIL \| NOGP)` in the plugin host (restored), arm 3 `SetThreadErrorMode` on the spawning thread (7874807, 2026-12-13, 4215 ×2 + 4213)? | **A prompt exit code and no box in every arm, 3/3.** Sublime's plugin host already runs with error mode 0x8001 (SEM_FAILCRITICALERRORS \| SEM_NOOPENFILEERRORBOX), and children inherit it; PdfPane's core/ sets none. A plugin_host copy alone, with the cwd at its own folder: rc 3221225781 = 0xC0000135 in 0.01 s, no box, in all three arms (with the host's cwd as it is, it found its DLLs there and ran). Crashes: 0xC0000005 and 0xC0000409, ~1 s in arms 1 and 3, 0.13-0.19 s in arm 2, no box; stderr empty. A thread's error mode is not inherited (the child read 0x8001 in arm 3), so no per-spawn route exists. A ping copy killed by `taskkill /F` after 3 s: `run_raw` rc 1, not timed out. So F.10 takes its second branch (PLAN *Cross-platform fixes, part 2*). Record: `~/.claude-scratch/pdfpane/v32/answers.md`, §32 W2 (runs `20261213-150146-`, `-150619-w2-4215`, `-150935-w2-4213`). |
+| [dev rig] G1w (§32, Windows): D0's UNSTARTABLE, on a denied copy of mutool.exe first on the rig Sublime's PATH; a Windows PDF in a fresh session, then a restart of the rig's Sublime (4f8386b, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3, and the restart 3/3.** Per pair the winget mutool.exe (1.28.5) was copied to `PdfPane-DevRig\runs\v33-g1w-scratch\bin\mutool.exe` and denied (`icacls <copy> /deny "%USERNAME%":(RX)`; the copy then refused to start, "Zugriff verweigert"), and the rig put that folder first on the launched Sublime's PATH (its job key `path_first`, the rig's env-launch change, perf-jobs a290691; gated in the launched Sublime: PATH's head, `shutil.which` and `spawn_sees("mutool")` the copy); no PdfPane setting. PdfPane tried the copy, then WSL's default distribution, and its box came ~1.1 s after the first spawn, the same text in all 3 runs, leading "a.pdf is on Windows. PdfPane could not start the Windows mutool (PermissionError: [WinError 5] Zugriff verweigert), so PdfPane opened the PDF with Ubuntu-24.04's mutool (1.23.10), WSL's default distribution." and ending "Fix what keeps the Windows mutool from starting, then restart Sublime. To choose another mutool: PdfPane: Choose the tools…." (the whole text: PLAN). **The fixture's reference WinError text, in the rig's German UI: `PermissionError: [WinError 5] Zugriff verweigert`** (a direct `subprocess.run([copy, "-v"])` in the plugin host gave the same: `PermissionError(13, 'Zugriff verweigert', None, 5, None)`). The bar: "a.pdf: Ubuntu-24.04's mutool (the Windows mutool could not be started; slower saves of large PDFs)", the box's bar line exactly; `notices.json` holds one key, its Windows verdict "unstartable" with that text. PdfPane printed nothing in the console. The restart (the kept Data/ and TEMP, the same `path_first`): the tab back, a 25 s watch, `message_dialog` never called, no box; the notice noted, the same bar line. Cleanup per pair: the deny removed, the copy deleted, the original's sha256 unchanged. Your eye on the box: §32. PLAN, *Cross-platform fixes, part 1*. Record: `~/.claude-scratch/pdfpane/v33/answers.md`, §32 G1w (runs `20261213-174811-`, `-175049-g1w-4215`, `-175331-g1w-4213`; restarts `20261213-174916-`, `-175157-g1wr-4215`, `-175437-g1wr-4213`). |
 
 ## Standing platform facts
 

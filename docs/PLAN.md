@@ -513,10 +513,11 @@ and 128 (K4); print_probe K4. The foreground rows (T38 not the foreground progra
 unreadable) went with the test. Each revert of the spec's tables turned its rows red
 (`~/.claude-scratch/pdfpane/xplat-fix/reverts/`, and §A-§C's in `../build-notes.txt` there).
 
-**What only a real Mac or Linux can show:** VERIFY §32 (G1-G5 per OS; G6 and G1w on the dev rig).
+**What only a real Mac or Linux can show:** VERIFY §32 (G1-G5 per OS; G6 on the dev rig; G1w answered there
+2026-12-13, *On the dev rig (v33)* below).
 
-**On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's G6 and G1w, both still open;
-`~/.claude-scratch/pdfpane/v32/answers.md`).**
+**On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's G6, still open, and G1w, answered in
+v33 below; `~/.claude-scratch/pdfpane/v32/answers.md`).**
 - **v32-F1, the no-renderer panel never shows, on any OS (open: being fixed; class 2 -- the coordinator's call).**
   G6's setup: `"backend": "mupdf"`, `"mutool_path": "C:\\no&<pe\\mutool.exe"`, the default distribution's
   `wsl_mutool_paths` entry `/nope/mutool`, a fresh session. Discovery finds no renderer, and the status line
@@ -539,13 +540,81 @@ unreadable) went with the test. Each revert of the spec's tables turned its rows
     his eye (VERIFY §32, *G6's panel, by your eye*).
   - Part 2's longest phrase (exit 127, N2's `#!` hint) cannot come on Windows: `_probe_failure`'s 126/127 branch and
     N2's hint are off Windows only (the rig agent's reading of the code).
-- **G1w was not run.** The rig cannot set a launched Sublime's PATH today: its launch starts Sublime by
-  `CreateProcessW` with no environment of its own, so Sublime inherits the rig's. A rig change that launches with an
-  explicit environment (branch `env-launch`) is being built; then G1w runs as the dev rig's box.
+- **G1w was not run in v32.** The rig could not set a launched Sublime's PATH: its launch started Sublime by
+  `CreateProcessW` with no environment of its own, so Sublime inherited the rig's. The rig change that launches with an
+  explicit environment (`env-launch`) is built (the rig's perf-jobs, a290691), and G1w ran in v33 (below).
 - **The rig's method (the rig agent's calls, not the box's text):** `wsl_mutool_paths` set in the rig's memory (it
   is not on the rig's job allow-list), after PdfPane's own cross-step call named the default distribution
   (Ubuntu-24.04), the session gated twice (no discovery started, `_offered_disable` False); the control run with no
   probe hook; the candidate-fix replay above.
+
+**On the dev rig (v33, 2026-12-13, master 4f8386b, 4215 ×2 + 4213; VERIFY §32's G1w, *Answered*;
+`~/.claude-scratch/pdfpane/v33/answers.md`).** 7874807..4f8386b changes only the docs, so the code under test is
+v32's. The rig: perf-jobs a290691, with `env-launch` (each run its own TEMP and TMP; the job key `path_first` puts a
+folder first on the launched Sublime's PATH). Every run at 96 dpi, behind the rig's box watch, recorded; all 6 runs
+done on the first try, 0 tracebacks.
+- **G1w, D0's UNSTARTABLE on Windows: PASS, 3/3 (4215 ×2, 4213); the restart 3/3.**
+  - **Setup, per pair:** the winget `mutool.exe` (1.28.5; only read, its sha256 the same before and after every pair)
+    copied to `PdfPane-DevRig\runs\v33-g1w-scratch\bin\mutool.exe`; the copy started (rc 0), then
+    `icacls <copy> /deny "%USERNAME%":(RX)`, then started again: "Zugriff verweigert" (NativeErrorCode 5); the pair
+    gated on both. The job's `"path_first": "runs/v33-g1w-scratch/bin"`; no PdfPane setting (backend auto, no
+    `mutool_path`).
+  - **Gates in the launched Sublime, every run:** the rig's environment check (TEMP/TMP the run's own, PATH's head the
+    bin folder); PATH's head, `shutil.which` and PdfPane's `spawn_sees("mutool")` = the copy, a file; a fresh session
+    (no discovery started). Then `a.pdf` (= `tests/fixtures/verify.pdf`) opened by the API.
+  - **What PdfPane did:** `mutool -v` (the bare name: the copy) -> `wsl.exe -e /bin/sh -c 'echo $WSL_DISTRO_NAME;
+    command -v mutool'` -> `wsl.exe -d Ubuntu-24.04 -e /usr/bin/mutool -v` -> rendering through it; the box ~1.1 s
+    after the first spawn.
+  - **The box**, Sublime's `message_dialog` (title "Sublime Text", one OK), the same text in all 3 runs (sha256
+    `f5c31f13be58…`), read three ways (a logging-only wrapper on `sublime.message_dialog`, the probe's window watch, the
+    rig's own read of the box):
+
+    > a.pdf is on Windows. PdfPane could not start the Windows mutool (PermissionError: [WinError 5] Zugriff
+    > verweigert), so PdfPane opened the PDF with Ubuntu-24.04's mutool (1.23.10), WSL's default distribution.
+    >
+    > Each save copies the PDF into WSL and back, and Sublime waits for it: about 1 s for a 50 MB PDF and 4 s for
+    > 200 MB (measured 2026-12-08). Short PDFs read quickly, but reading slows as the page count grows: very long ones
+    > (many thousands of pages) wait several seconds for each new page and word copy, longer for the first page, and a
+    > search can take many minutes while PdfPane reads the whole PDF's text.
+    >
+    > Fix what keeps the Windows mutool from starting, then restart Sublime. To choose another mutool: PdfPane: Choose
+    > the tools….
+
+    It leads and ends as G1w's box asked, with <D> = Ubuntu-24.04 and (…) = 1.23.10.
+  - **The fixture's reference WinError text, in the rig's German UI: `PermissionError: [WinError 5] Zugriff
+    verweigert`.** A direct `subprocess.run([copy, "-v"])` in the plugin host after PdfPane's part gave the same:
+    `PermissionError(13, 'Zugriff verweigert', None, 5, None)`, winerror 5, errno 13 (the original winget
+    `mutool.exe` in the same step: rc 0, "mutool version 1.28.5").
+  - **The bar** (status key `pdfpane`, all 3 runs): `Page 1 / 70  100%  § Front matter (page labels i and ii)  a.pdf:
+    Ubuntu-24.04's mutool (the Windows mutool could not be started; slower saves of large PDFs)`, the box's bar line
+    exactly. The tab's notice: kind a2, noted, said. `notices.json` holds one key: `["windows", "a2",
+    "Ubuntu-24.04:/usr/bin/mutool", "mutool 1.23.10", ["Windows", "unstartable", "", "PermissionError: [WinError 5]
+    Zugriff verweigert"], ["Ubuntu-24.04", "found", "", ""]]`.
+  - **The console:** PdfPane printed nothing, in every run and every restart.
+  - **The restart, no box:** the kept Data/ and TEMP, the same `path_first` (gated again); the session brought the tab
+    back, focused by the API; in a 25 s watch `message_dialog` was never called (the wrapper is in place before the
+    tab's restore), no new top-level window of the rig, and the rig saw no box. The notice: kind a2, noted, said,
+    nothing pending, its verdict list again Windows "unstartable" with the same text; the same bar line (its crops
+    pixel-identical to the first run's).
+  - **Cleanup, per pair:** `icacls <copy> /remove:d "%USERNAME%"` (the ACL back to its inherited entries), the copy
+    started again (rc 0) and deleted, the bin and scratch folders removed, the original's sha256 unchanged. 3/3.
+  - **His eye:** the box's look (VERIFY §32, *G1w's box, by your eye*). The crop is pixel-identical in all 3 runs and
+    on both builds; the rig agent saw the text wrap inside the box with nothing cut.
+- **The note's key holds the launch text (declared, not measured; X-WINERR-LANG above).** The key carries the launch
+  text in Windows' UI language ("Zugriff verweigert"), as ToolNotice's docstring says; a change of Windows' display
+  language would show the box once more.
+- After the restart's end closed every view, the window title read `untitled • - Sublime Text` (the hot-exit
+  session's empty untitled view); no "Save Changes?" box came. An observation, not a finding.
+- **The rig's method (the rig agent's calls, not the box's text).** The fixture named `a.pdf` (a copy of
+  `tests/fixtures/verify.pdf`), so the box's "a.pdf" reads literally. A fresh copy, deny and cleanup per counted pair
+  (3 times), not once for the batch, with start controls of the copy before and after the deny, gated. The box's text
+  read by a logging-only wrapper on `sublime.message_dialog` (and `ok_cancel_dialog`), installed at the probe's import,
+  which still calls Sublime's own; the box answered by the rig's `dismiss` with escape (its one OK) after 3 s on
+  screen. After the box closed, Windows left no foreground window (the TaskDialog trap, once per g1w run; the box is a
+  #32770 on both builds): v32's refront thread brought the main window back by `Window.bring_to_front()` in 159-167
+  ms each time. The direct `subprocess.run` of the copy (and of the original as a control) after PdfPane's part. The
+  restart with the rig's `--keep-data` / `--reuse-data --record-from-launch`, the tab focused by the API, a 25 s
+  window for a box. A pilot pair before the counted three (not counted; the same readings).
 
 ## The restart spot: each view's exact reading point kept while he reads (`pdf_pane_anchor` on rest)  *(built 2026-12-11, branch `restart-spot`)*
 
@@ -9640,9 +9709,9 @@ them (print_subject's docstring) is not built.
   browser's own file-not-found page (inferred from the code; not measured, the rig has no browser). VERIFY §9's
   reload box asks what he sees. Making the old text come would take a change of the box's wording or a sweep that
   keeps `print.html`.
-- **Two Sublimes, one %TEMP%: not run.** It needs two rig Sublimes at once, each with its own temp folder. The rig
-  launches one at a time, and a launch inherits the rig's environment, so it cannot give one its own TEMP. It waits
-  for the rig change `env-launch` (an explicit environment at launch, being built).
+- **Two Sublimes, one %TEMP%: not run.** It needs two rig Sublimes at once. The rig launched one at a time, and a
+  launch inherited the rig's environment, so it could not give one its own TEMP. `env-launch` is built now (the rig's
+  perf-jobs, a290691), but the rig still runs one Sublime per run: the box went to him in v33 (below).
 - **The rig's method (the rig agent's calls, not the boxes' text).** Before any print, each job set
   `tempfile.tempdir` in the rig's plugin host to a rig scratch folder (`PdfPane-DevRig\runs\v32-scratch\<run>\temp`)
   and gated on `printing.print_folder()` naming it, so his %TEMP% was never a print folder; the rig copied each job
@@ -9653,7 +9722,30 @@ them (print_subject's docstring) is not built.
   `tempfile.gettempdir()` at every load, and in the rig's Sublime that was his %TEMP%. So every rig run's PdfPane
   (this round's and every earlier one) listed his %TEMP% at start-up, and would delete a dead instance's
   `pdfpane-print-*` folders and lock files there; a job can redirect only what comes after its first step. No
-  "left … in place" line appeared in any console. The rig change `env-launch` gives the rig's Sublime its own TEMP.
+  "left … in place" line appeared in any console. The rig change `env-launch` (perf-jobs a290691) gives the rig's
+  Sublime its own TEMP; v33's runs checked it at each launch.
+
+**On the dev rig (v33, 2026-12-13, master 4f8386b; VERIFY §9's *Two Sublimes, one %TEMP%*, now his box;
+`~/.claude-scratch/pdfpane/v33/answers.md`).** Not run, nothing built. `env-launch` gives each run its own TEMP, but
+the box needs two Sublimes at once sharing one TEMP, and the rig (perf-jobs a290691: devrig.py, win.ps1, the README;
+the rig agent's reading) is built around one:
+1. One launch per run: `run` launches once, no step starts a second Sublime; a second run is refused by the rig's
+   lock, and a run refuses to start while a Sublime of its build runs.
+2. One TEMP per run, never shared: each run makes its own `runs/<run>-scratch/temp` (only a `--reuse-data` run takes
+   the kept one, after the first Sublime is gone), and every new run or `restore` deletes the marked TEMP folders.
+3. One Data/ per portable copy: two Sublimes need the rig's two installs, so each run would pair 4213 with 4215 (the
+   "4215 ×2 + 4213" rule would need a word on mixed pairs); whether one portable copy runs twice at once is not
+   measured.
+4. Everything is keyed to one Sublime: the sender's foreground guard (the one pid), the `py` requests, the print
+   recorder's log, the memory guard, the launch records and `restore`, the exit and the reap.
+5. No step kills the rig's Sublime mid-run; the runner's cleanup expects to exit it.
+
+A rig change would need at least: a second launch (the other build, its own Data/ with the recorder) handed the
+first's TEMP; a request channel and recorder log per Sublime; the guards and `restore` over both pids; a step that
+ends one by pid and creation time and lets the run go on; the TEMP deleted only when both are gone. That is rig
+development, so the box went to him, to run in his own setup (the coordinator's call, his to overrule):
+`print_instances_probe` already covers the lock logic headlessly (two real processes on one temp folder, one killed
+with SIGKILL; under WSL, so with `fcntl.flock`), and what only the box shows is `msvcrt.locking` on Windows.
 
 ## The save net, stage 1  *(built 2026-10-17, branch `save-net-1`; the kept tab 2026-10-18, branch `save-net-371`)*
 
