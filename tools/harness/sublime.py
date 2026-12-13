@@ -499,39 +499,44 @@ def checked_quick_panel(items, on_select, flags=0, selected_index=-1,
     """Every fake show_quick_panel calls this first: Window.show_quick_panel
     as the real one builds what it sends to sublime_api (sublime.py
     1856-1884 in 4213 and 4215, copied), then the host's refusal of a text
-    field that is not a str: TypeError 'String required' (v32-F1: measured
-    on both builds for an annotation of None; the trigger, details, kind
-    name and placeholder are taken to go through the same conversion).
+    field that is not a str: TypeError 'String required'. Measured only
+    for an annotation of None (v32-F1, both builds); the same refusal of a
+    non-str trigger, details, kind name or placeholder is inferred from
+    sublime.py (the coordinator's call).
     It raises what they raise, so a row Sublime refuses fails here too --
     fakes that took anything hid v32-F1, a no-renderer panel that never
     showed. Returns `items`, for the fake to record."""
     item_tuples = []
-    for item in items:
-        if isinstance(item, str):
-            item_tuples.append(item)
-        elif isinstance(item, (list, tuple)):
-            item_tuples.append((item[0], "\x1f".join(item[1:])))
-        elif isinstance(item, QuickPanelItem):
-            details = "\x1f".join(item.details) if isinstance(
-                item.details, (list, tuple)) else item.details
-            if item.annotation != "" or item.kind != (KIND_ID_AMBIGUOUS, "",
-                                                      ""):
-                kind_letter = 0
-                if isinstance(item.kind[1], str) and len(item.kind[1]) == 1:
-                    kind_letter = ord(item.kind[1])
-                item_tuples.append((item.trigger, details, item.annotation,
-                                    (item.kind[0], kind_letter,
-                                     item.kind[2])))
-            elif details is not None and details != "":
-                item_tuples.append((item.trigger, details, True))
+    if len(items) > 0:
+        for item in items:
+            if isinstance(item, str):
+                item_tuples.append(item)
+            elif isinstance(item, (list, tuple)):
+                item_tuples.append((item[0], "\x1f".join(item[1:])))
+            elif isinstance(item, QuickPanelItem):
+                details = "\x1f".join(item.details) if isinstance(
+                    item.details, (list, tuple)) else item.details
+                if item.annotation != "" \
+                        or item.kind != (KIND_ID_AMBIGUOUS, "", ""):
+                    kind_letter = 0
+                    if isinstance(item.kind[1], str) \
+                            and len(item.kind[1]) == 1:
+                        kind_letter = ord(item.kind[1])
+                    item_tuples.append((item.trigger, details,
+                                        item.annotation,
+                                        (item.kind[0], kind_letter,
+                                         item.kind[2])))
+                elif details is not None and details != "":
+                    item_tuples.append((item.trigger, details, True))
+                else:
+                    item_tuples.append(item.trigger)
             else:
-                item_tuples.append(item.trigger)
-        else:
-            raise TypeError("items must contain only str, list, tuple or "
-                            "QuickPanelItem objects")
+                raise TypeError("items must contain only str, list, tuple or "
+                                "QuickPanelItem objects")
     texts = [placeholder or ""]
     for sent in item_tuples:
-        if isinstance(sent, str):
+        if not isinstance(sent, tuple):
+            texts.append(sent)          # a str item, or a bare trigger
             continue
         texts += sent[:2]
         if len(sent) == 4:
@@ -539,6 +544,8 @@ def checked_quick_panel(items, on_select, flags=0, selected_index=-1,
     if not all(isinstance(text, str) for text in texts):
         raise TypeError("String required")
     return items
+
+
 class ListInputItem:
     def __init__(self, text, value, details="", annotation="", kind=KIND_AMBIGUOUS):
         self.text, self.value, self.details = text, value, details

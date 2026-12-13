@@ -4076,6 +4076,96 @@ class TestGatesRaiseByHand(unittest.TestCase):
             self.assertEqual(found, [], "%s asserts at %s" % (name, found))
 
 
+def _panel_fakes_unchecked(name, text):
+    """(fakes found, the unchecked ones as "name:line") for one harness
+    file: every function or lambda put in place of show_quick_panel -- a
+    def named (_)show_quick_panel, an assignment to an attribute or (in a
+    class body) a name show_quick_panel, a setattr(..., "show_quick_panel",
+    ...) -- that does not call checked_quick_panel. A name that holds the
+    panel already in place (`real = X.show_quick_panel`, a getattr) is a
+    restore, not a fake."""
+    tree = ast.parse(text, name)
+    defs = {n.name: n for n in ast.walk(tree)
+            if isinstance(n, ast.FunctionDef)}
+
+    def is_panel_read(value):
+        return (isinstance(value, ast.Attribute)
+                and value.attr == "show_quick_panel") or (
+            isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+            and value.func.id == "getattr" and len(value.args) >= 2
+            and isinstance(value.args[1], ast.Constant)
+            and value.args[1].value == "show_quick_panel")
+
+    kept = set()
+    for n in ast.walk(tree):
+        if not isinstance(n, ast.Assign):
+            continue
+        pairs = [(t, n.value) for t in n.targets]
+        if isinstance(n.value, ast.Tuple):
+            pairs = [pair for t in n.targets if isinstance(t, ast.Tuple)
+                     for pair in zip(t.elts, n.value.elts)]
+        for target, value in pairs:
+            if isinstance(target, ast.Name) and is_panel_read(value):
+                kept.add(target.id)
+
+    def is_panel_target(target):
+        return (isinstance(target, ast.Attribute)
+                and target.attr == "show_quick_panel") or (
+            isinstance(target, ast.Name) and target.id == "show_quick_panel")
+
+    fakes = []
+    for n in ast.walk(tree):
+        value = None
+        if isinstance(n, ast.FunctionDef) \
+                and n.name.lstrip("_") == "show_quick_panel":
+            fakes.append((n.lineno, n))
+            continue
+        if isinstance(n, ast.Assign) and any(is_panel_target(t)
+                                             for t in n.targets):
+            value = n.value
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) \
+                and n.func.id == "setattr" and len(n.args) == 3 \
+                and isinstance(n.args[1], ast.Constant) \
+                and n.args[1].value == "show_quick_panel":
+            value = n.args[2]
+        else:
+            continue
+        if isinstance(value, ast.Name) and value.id in kept \
+                or is_panel_read(value):
+            continue
+        if isinstance(value, ast.Name):
+            value = defs.get(value.id)
+        fakes.append((n.lineno, value))
+    fakes.sort(key=lambda fake: fake[0])
+    unchecked = ["%s:%d" % (name, line) for line, fake in fakes
+                 if fake is None or not any(
+                     isinstance(c, ast.Call)
+                     and isinstance(c.func, ast.Attribute)
+                     and c.func.attr == "checked_quick_panel"
+                     for c in ast.walk(fake))]
+    return fakes, unchecked
+
+
+def _checked_quick_panel():
+    """tools/harness/sublime.py's checked_quick_panel and QuickPanelItem,
+    run from their own source without importing the harness module (its
+    import installs a meta-path finder and the clipboard guard)."""
+    path = os.path.join(ROOT, "tools", "harness", "sublime.py")
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), path)
+    wanted = {"KIND_ID_AMBIGUOUS", "KIND_AMBIGUOUS", "QuickPanelItem",
+              "checked_quick_panel"}
+    body = [n for n in tree.body
+            if isinstance(n, (ast.FunctionDef, ast.ClassDef))
+            and n.name in wanted or isinstance(n, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id in wanted
+                for t in n.targets)]
+    space = {}
+    exec(compile(ast.Module(body=body, type_ignores=[]), path, "exec"),
+         space)
+    return space["checked_quick_panel"], space["QuickPanelItem"]
+
+
 class TestHarnessPanelsRefuseAsSublime(unittest.TestCase):
     """v32-F1: fakes of show_quick_panel that took any row hid a
     no-renderer panel Sublime refused ('String required') on every OS.
@@ -4085,57 +4175,82 @@ class TestHarnessPanelsRefuseAsSublime(unittest.TestCase):
 
     def test_every_fake_panel_checks_its_rows(self):
         folder = os.path.join(ROOT, "tools", "harness")
-        fakes, files = [], set()
+        unchecked, files = [], set()
         for name in sorted(os.listdir(folder)):
             if not name.endswith(".py") or name == "sublime.py":
                 continue
             with open(os.path.join(folder, name), encoding="utf-8") as fh:
-                tree = ast.parse(fh.read(), name)
-            defs = {n.name: n for n in ast.walk(tree)
-                    if isinstance(n, ast.FunctionDef)}
-            # Names that keep the panel in place before a fake (restores).
-            kept = set()
-            for n in ast.walk(tree):
-                if not isinstance(n, ast.Assign):
-                    continue
-                pairs = [(t, n.value) for t in n.targets]
-                if isinstance(n.value, ast.Tuple):
-                    pairs = [pair for t in n.targets
-                             if isinstance(t, ast.Tuple)
-                             for pair in zip(t.elts, n.value.elts)]
-                for target, value in pairs:
-                    if isinstance(target, ast.Name) and isinstance(
-                            value, ast.Attribute) \
-                            and value.attr == "show_quick_panel":
-                        kept.add(target.id)
-            for n in ast.walk(tree):
-                if isinstance(n, ast.FunctionDef) \
-                        and n.name.lstrip("_") == "show_quick_panel":
-                    fakes.append((name, n.lineno, n))
-                elif isinstance(n, ast.Assign) and any(
-                        isinstance(t, ast.Attribute)
-                        and t.attr == "show_quick_panel" for t in n.targets):
-                    value = n.value
-                    if isinstance(value, ast.Name) and value.id in kept:
-                        continue
-                    if isinstance(value, ast.Name):
-                        value = defs.get(value.id)
-                    fakes.append((name, n.lineno, value))
-        unchecked = []
-        for name, line, fake in fakes:
-            files.add(name)
-            if fake is None or not any(
-                    isinstance(c, ast.Call)
-                    and isinstance(c.func, ast.Attribute)
-                    and c.func.attr == "checked_quick_panel"
-                    for c in ast.walk(fake)):
-                unchecked.append("%s:%d" % (name, line))
+                fakes, bad = _panel_fakes_unchecked(name, fh.read())
+            unchecked += bad
+            if fakes:
+                files.add(name)
         self.assertEqual(unchecked, [])
         # The scan sees the fakes it guards (a scan that finds none passes).
         self.assertTrue({"native_probe.py", "tool_trouble_probe.py",
                          "findpdf_probe.py", "outline_probe.py",
                          "jumps_probe.py", "reopen_tool_probe.py"} <= files,
                         sorted(files))
+
+    def test_the_scan_sees_each_kind_of_fake(self):
+        """Planted: each way of putting a fake in place, unchecked, is
+        found; checked, or a restore, is not."""
+        planted = textwrap.dedent('''
+            class W:
+                show_quick_panel = lambda self, items, *a: None
+            class V:
+                def show_quick_panel(self, items, *a): pass
+            def _show_quick_panel(self, items, *a): pass
+            def quiet(window, items, *a): pass
+            setattr(W, "show_quick_panel", lambda self, items, *a: None)
+            setattr(W, "show_quick_panel", quiet)
+            P.show_quick_panel = lambda window, items, *a: None
+            P.show_quick_panel = quiet
+            ''')
+        _fakes, unchecked = _panel_fakes_unchecked("planted.py", planted)
+        self.assertEqual(unchecked, ["planted.py:%d" % line
+                                     for line in (3, 5, 6, 8, 9, 10, 11)])
+        fine = textwrap.dedent('''
+            real = P.show_quick_panel
+            held = getattr(W, "show_quick_panel")
+            class W:
+                show_quick_panel = lambda self, items, *a: \\
+                    sublime.checked_quick_panel(items, *a)
+            def show_quick_panel(self, items, *a):
+                sublime.checked_quick_panel(items, *a)
+            setattr(W, "show_quick_panel", held)
+            setattr(W, "show_quick_panel", getattr(V, "show_quick_panel"))
+            P.show_quick_panel = real
+            ''')
+        fakes, unchecked = _panel_fakes_unchecked("fine.py", fine)
+        self.assertEqual((len(fakes), unchecked), (2, []))
+
+    def test_the_check_refuses_as_the_host(self):
+        """checked_quick_panel itself: a row the host refuses raises, a row
+        it takes comes back (measured on the rig only for annotation None;
+        the rest inferred from sublime.py)."""
+        check, Item = _checked_quick_panel()
+        for label, items in (
+                ("annotation None", [Item("t", ["d"], None)]),
+                ("details None with an annotation",
+                 [Item("t", None, "p. 1")]),
+                ("a non-str detail", [Item("t", "d", "a", (0, "", None))])):
+            with self.assertRaises(TypeError, msg=label) as caught:
+                check(items, None)
+            self.assertEqual(str(caught.exception), "String required", label)
+        for label, items in (("a generator", (row for row in ["a"])),
+                             ("a map", map(str, ["a"])),
+                             ("an empty generator", (r for r in []))):
+            with self.assertRaises(TypeError, msg=label):
+                check(items, None)
+        with self.assertRaises(TypeError):
+            check([{"a": 1}], None)
+        with self.assertRaises(TypeError):
+            check(["a"], None, 0, -1, None, 5)
+        rows = ["plain", ["trigger", "detail", "more"], ("t", "d"),
+                Item("bare"), Item("t", ["d1", "d2"]), Item("t", "d", "p. 3"),
+                Item("t", [], "", (6, "\u25b8", "Section"))]
+        self.assertIs(check(rows, None, 0, 0, None, "where"), rows)
+        self.assertEqual(check([], None), [])
 
 
 class TestTheRefusalIsAtThePackageRoot(unittest.TestCase):
