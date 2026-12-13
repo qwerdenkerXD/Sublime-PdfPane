@@ -106,6 +106,59 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Reload loses a clone-paired tab's place  *(route 1, the stale tick, built 2026-12-13, branch `stale-tick`)*
+
+Found by the removal's after-build rig job (2026-12-13, `~/.claude-scratch/pdfpane/remove-cleanup/after/`, runs
+`*-rm-deup-*`, `*-rm-uplace-*` and their `-master-` twins): Enable after Disable put pgfmanual's tab at 400 -> 7 (build
+2/2, master 2/2), Upgrade Package at 7 -> 1 (build 2/2, master 1/2: master's run `-012514-` kept 7), Upgrade place
+put big20k's tab at 3000 -> 55 in one of two runs, build and master alike (its clone kept 15000, a hidden tab 250).
+Master f436492 shows it too, so the removal did not cause it. The rig measurement that followed
+(`~/.claude-scratch/pdfpane/clone-place/rig/`) showed a lone tab and a clone in the same group are hit too: the
+title's 'clone-paired' is the case first seen, not a condition.
+
+The finding (rig run `~/.claude-scratch/pdfpane/remove-cleanup/after/20261213-020912-rm-uplace-4215`, status.txt
+`02:11:28.376 view 19 set pdfpane | Page 55 / 20000`, 31 ms after `BOOT-plugin_unloaded-END`): after a package
+reload (Package Control Enable/Upgrade/Disable, a plugin reload) a tab came back at the wrong page, and a tab that
+was off showed a page line. The investigation's headless rows are `~/.claude-scratch/pdfpane/clone-place/probe/`
+(`reload_place_probe.py`); it found three routes to the wrong page key:
+1. **The stale tick** (`STALE_TICK=1|2`; fixed here). The old generation's `_tick` runs on the async thread over
+   `list(VIEWERS.values())` captured before the shutdown, so it can poll a Viewer after `plugin_unloaded` --
+   between the detach's erase (`boot._to_plain_text`) and the close, or after the close (`close()` keeps the
+   layout; `poll()` asks no `_closed`). By then Sublime has laid the tab out by its rows (a view without its page
+   phantoms: pgfmanual y 434,134 -> 7,204), and `Place.update_status` -> `remember_place` read that y as a page
+   (55 for 3000, 7 for 400): it wrote `pdf_pane_page`, the document's last page (`remember_page`) and "Page 55 /
+   20000" on a tab that was off -- and a second tick at the same y was a rest, so `save_resume_point` wrote the
+   anchor too while the Viewer was not closed yet. At the next load `parse_resume_point` saw the anchor and the
+   page key disagree, the page key won, and the tab landed on the wrong page.
+2. **Phantoms erased before `carry_out`** (`ERASE_FIRST`): Package Control's syntax reset drops the buffer's
+   phantoms before `plugin_unloaded` (phcount 2026-12-12), so `carry_out`'s pair is itself read at the row y.
+   **Open, not addressed here.**
+3. **The tab moved to its row-based y with its phantoms kept, before `carry_out`** (`JUMP_FIRST`). **Open, not
+   addressed here.** Both stay red on this build, as on master.
+
+**The fix (route 1 only).** `carry_out` sets `Viewer._handed_off` on each Viewer before it writes the pairs;
+`Viewer.writes_places()` is false once the Viewer is closed or handed off, and `Place.update_status` (the page
+line), `Place.remember_place` (`pdf_pane_page`, `remember_page`) and `Place.save_resume_point` (the anchor, whose
+own C4 `_closed` check it replaces) write nothing then. The flag comes before the pairs and the pairs before the
+erase, so only a write that passed the test before the flag can still land. Unchanged: `carry_out`'s pair,
+`handoff_pair`, `rows_laid`, the tab exemption, `RENDERER_STAMP`, `_loaded`. Not covered: an unload that writes no
+hand-over (a removal; a hand-over still waiting, L-10) sets no flag, so only the close stops its tick.
+
+**Rows** (`restspot_probe.py`, RS-13 stale tick, 12 checks): a settled tab at page 20 of 40, alone and with a clone
+at page 30; `carry_out`, the erase, two beats of the old Viewer between the erase and the close ("before close")
+or after it ("after close"), then the next Viewer's `_loaded` on the same views. Each checks the pairs handed
+stand, no place write (`pdf_pane_page`, `pdf_pane_anchor`, `remember_page`) and no "Page N" line after the
+hand-over, and the reload lands each view on its page. Master 516bfe5: 12 red (page 1 written, "Page 1 / 40" on
+the bar, landed on page 1). Reverts: R1 the flag dropped (`writes_places` asks `_closed` alone): the 6 "before
+close" checks red; R2 the whole test dropped: all 12 red, and RS-3 closed (C4); R3 `save_resume_point` back to
+`_closed` alone: the 4 "pairs stand" / "no place write" checks of "before close" red (the anchor written; the
+page key still lands the page). Reverts run with `__pycache__` purged and `PYTHONDONTWRITEBYTECODE=1`.
+
+**Targeted runs** (66b9e76): suite OK (2366); test_wiring + test_clones_pin OK (434); restspot, window, landing,
+status, sleep, idle, disk, tab, boot, listing and savenet probes each exit 0, one at a time; tmp left 0. The
+investigator's `reload_place_probe.py`: `STALE_TICK=1` and `=2` 0 failing (master: 2 each); `ERASE_FIRST` and
+`JUMP_FIRST` 2 failing, as on master. The full gate runs before landing.
+
 ## Removing PdfPane: clean tabs closed, unsaved marks kept in a note, the generated files deleted  *(landed 516bfe5, 2026-12-13; follow-up branch `remove-followup`)*
 
 The design is rev 4.2, `~/.claude-scratch/pdfpane/remove-cleanup/design.md` (attacked twice, spec-checked,
@@ -215,15 +268,6 @@ crash; RC-9 3/3 (its `places.json` written by calling `save_places` through the 
 the natural write of a Viewer's close or an unload); RC-9b on 4215; Hand delete on 4215 (the unload 106.4 ms after the delete, route "nowhere", one
 status line, page 37 back after the restart); Disable every run, `places.json` equal. Enable, Upgrade and Upgrade
 place failed only on the older finding below (master shows it too), never on the removal.
-
-## Reload loses a clone-paired tab's place  *(OPEN, found 2026-12-13 by the removal's after-build rig job; being investigated separately)*
-
-A keyed tab whose buffer has a Split View clone in another group comes back at the wrong page after a reload of
-PdfPane: Enable after Disable put pgfmanual's tab at 400 -> 7 (build 2/2, master 2/2), Upgrade Package at 7 -> 1
-(build 2/2, master 1/2: master's run `-012514-` kept 7), and Upgrade place put big20k's tab at 3000 -> 55 in one of
-two runs, build and master alike (there its clone kept 15000 and a hidden tab 250). Master f436492 shows it too, so
-the removal did not cause it. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs
-`*-rm-deup-*`, `*-rm-uplace-*`, their `-master-` twins). Nothing is changed for it here.
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 
@@ -1868,7 +1912,7 @@ copy_image_probe (1), synctex_probe (1), write_probe (4) print are master's too,
 findui_probe prints master's 1046 and one more: its fixture view has no `file_name`, which the activation hook's
 try/except prints (a fixture's shape). matches_probe's F5 read SyncTeX status' "chosen:" line to its end: the line
 stays master's, the rule that decided is a line of its own ("decided by:"). savenet_probe's NOT RUN arms are the
-Windows mutool 1.28.5's, as on master. No full gate: that is his.
+Windows mutool 1.28.5's, as on master. The full gate runs before landing.
 
 **Fix round** (the review, `~/.claude-scratch/pdfpane/findpdf/review.md`, FIX FIRST; only these change):
 - **F-1 (class 1):** a main file's own-name PDFs come only from its own folder and its output folders
