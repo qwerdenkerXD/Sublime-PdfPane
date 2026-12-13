@@ -416,8 +416,8 @@ message is always fixed); no timers, never over 2 s, no modes.
   and GetWindowsDirectoryW, then the PATH; through a private kernel32 (`_walk_kernel32`, behind the platform:
   test_wiring's ctypes pin admits it); each read falls back (sys.executable's folder, the cwd, %SystemRoot%), the
   first fallback said once ("PdfPane: <call> failed (<error>); the Windows tool search falls back to <what>.").
-  `spawn_sees` walks `_exec_path(name)`. VERIFY W1 confirmed it on the dev rig (2026-12-13), but for a folder named
-  like the tool earlier on the walk (v32-W1E, *On the dev rig* below).
+  `spawn_sees` walks `_exec_path(name)`. VERIFY W1 confirmed it on the dev rig (2026-12-13); a folder named like the
+  tool earlier on the walk is declared X-WALK-DIR (v32-W1E, *On the dev rig* below).
 - **Step (b), §L.2b.** Linux's candidate folders gain `/home/linuxbrew/.linuxbrew/bin` and `~/.local/bin` (expanded
   at call time, spelled "~/.local/bin" by `_folder_said`); macOS's synctex search gains `/Library/TeX/texbin`
   (`_TEXBIN`). Linux asks no login shell (§L.2a). The settings comment's Linux half and README's Linux sentence say
@@ -462,6 +462,9 @@ reads absent; the texts name only the places searched). Step (e)'s, the coordina
   exception) reads as "not this tool".
 - **X-WSL-STATUS:** a wsl.exe that ends with a Windows status on D's `-v` reads as D absent, as before: a wsl.exe
   crash between its two calls.
+- **X-WALK-DIR** (v32-W1E): on Windows a folder named `mutool.exe` ahead of the tool on the walk stops CreateProcess
+  (Access denied); PdfPane says it could not start the Windows mutool with that launch text, which does not name the
+  folder as the cause.
 
 **VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3, [dev rig] W1 and [dev rig] W2 (it gates F.10, which
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
@@ -478,8 +481,8 @@ wait for their steps. README says a user-prefix mutool is found only when none c
   in five arms: the cwd copy with the variable absent, and again after `SetEnvironmentVariableW(X, None)`; none after
   `SetEnvironmentVariableW(X, "")` (`run_raw`: FileNotFoundError [WinError 2]); the copy on the PATH only (a
   control). The image-folder arm is moot here: it is the cwd's folder.
-- **v32-W1E, a folder named like the tool earlier on the walk (open: for part 2's fix round; its class is not
-  decided yet).** A FOLDER `zzpdfpane5.exe` in the cwd and the program later on the PATH: CreateProcess stops at
+- **v32-W1E, a folder named like the tool earlier on the walk (class 3, declared X-WALK-DIR: today's two outcomes
+  are true; the coordinator's call).** A FOLDER `zzpdfpane5.exe` in the cwd and the program later on the PATH: CreateProcess stops at
   the folder, PermissionError [WinError 5] (in the rig's German UI "Zugriff verweigert"), while `spawn_sees`
   (`os.path.isfile`) skips the folder and names the later file. So D0.1 reads a tool there, and UNSTARTABLE's
   "PdfPane could not start the Windows mutool (PermissionError: [WinError 5] …)" is true of what CreateProcess did,

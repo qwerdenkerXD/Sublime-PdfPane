@@ -3072,12 +3072,13 @@ TOOL_REASONS = ("tool", "tool gone")
 
 
 def native_where(exe):
-    """Where a native tool's argv[0] would START from now, or None: an
-    absolute path's file; a bare name searched as the spawn searches it --
-    on Windows CreateProcess's order, renderer's spawn_sees (its one
-    writer: `.exe` added to a name without an extension), elsewhere the
-    PATH (shutil.which, which skips a file that cannot run). Pure Python,
-    never a spawn: a stat per folder."""
+    """The file a native tool's argv[0] names now, or None: an absolute
+    path's file; a bare name searched as the spawn searches it -- on
+    Windows CreateProcess's order, renderer's spawn_sees (its one writer:
+    `.exe` added to a name without an extension; a folder of that name
+    earlier on the walk would stop the spawn there: X-WALK-DIR), elsewhere
+    the PATH (shutil.which, which skips a file that cannot run). Pure
+    Python, never a spawn: a stat per folder."""
     try:
         if os.path.dirname(exe):
             return exe if os.path.isfile(exe) else None

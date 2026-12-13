@@ -2059,13 +2059,18 @@ def _exec_path(name):
 
 
 def spawn_sees(exe):
-    """The file a spawn of `exe` reaches, whatever its mode, or None: the
-    one writer of that walk (xplat-fix part 1, D0.1). An absolute path:
-    itself when it is a file. A bare name off Windows: the first file of
-    that name on os.get_exec_path(); on Windows CreateProcess's order
-    (_create_process_folders), `.exe` added to a name without an
-    extension. Both through _exec_path. Pure Python, a stat per folder,
-    never a spawn.
+    """The first file named like `exe` on the spawn's walk, whatever its
+    mode, or None: the one writer of that walk (xplat-fix part 1, D0.1).
+    An absolute path: itself when it is a file. A bare name off Windows:
+    the first file of that name on os.get_exec_path(); on Windows
+    CreateProcess's order (_create_process_folders), `.exe` added to a
+    name without an extension. Both through _exec_path. On Windows a
+    FOLDER of that name earlier on the walk stops CreateProcess (WinError
+    5, Access is denied); this walk goes on to the next file and does not
+    mirror that (X-WALK-DIR, v32-W1E): the launch error is then still a
+    Windows mutool's that could not start, and with no later file the
+    tool is absent. Both are true; stopping at the folder would make one
+    of them lie. Pure Python, a stat per folder, never a spawn.
 
     A bare-name launch error does not say a tool is there: a PATH folder
     that cannot be entered gives the very text of a mode-644 tool. Read
@@ -2414,6 +2419,9 @@ def find_tool(name, override_path=None, probe_login_shell=True, report=None,
     # the file: then the tool is there and could not start -- a script
     # whose #! names a missing program, an ELF whose loader is absent
     # (the review of 172929e, F1) -- and its text is the launch error.
+    # On Windows a folder of that name earlier on the walk is what
+    # CreateProcess met (X-WALK-DIR); the launch text then says so, and
+    # names no file.
     bare, seen = [], {}
     version = _version_of(name, [name], report=bare, seen=seen)
     how = seen.get("how") or ""

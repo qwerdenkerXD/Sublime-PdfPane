@@ -9202,8 +9202,9 @@ class TestUnstartable(unittest.TestCase):
     <tool> (<the launch text>)", "Fix what keeps <tool> from starting,
     then restart Sublime.", box b noted once per launch text. A bare-name
     launch error with no file seen is no failure: absent. Rows U-win,
-    U-linux (a, a2, b), U-trouble, U-mixed, U-cross (a, b) and XP-PN's
-    unstartable arm."""
+    U-linux (a, a2, b), U-trouble, U-mixed, U-cross (a, b), XP-PN's
+    unstartable arm and U-walk-dir (v32-W1E: a folder named like the tool
+    earlier on the walk, X-WALK-DIR)."""
 
     @contextlib.contextmanager
     def faked(self, platform_name, answers, process_folders=None):
@@ -9289,6 +9290,41 @@ class TestUnstartable(unittest.TestCase):
             found = renderer.resolve({"distro": None, "own": {}, "maps": {}})
             own = renderer._verdict(found.verdicts[0])
             self.assertEqual(own[:3], ("Windows", "mutool", "absent"))
+            self.assertEqual(renderer.verdict_phrase(own, "Windows"),
+                             "no mutool on the PATH Sublime started with")
+
+    def test_u_walk_dir_a_folder_named_like_the_tool(self):
+        """U-walk-dir (v32-W1E, X-WALK-DIR): on Windows a FOLDER mutool.exe
+        earlier on the walk stops CreateProcess (WinError 5), and
+        spawn_sees skips it. With a file mutool.exe later on the walk the
+        launch error is a Windows mutool's that could not start
+        (UNSTARTABLE); with none the tool is absent. Both true. Reverts:
+        spawn_sees stopping at the folder with None (the first arm
+        absent); stopping there and returning the folder (the second arm
+        unstartable)."""
+        dir_a = self.folder()
+        os.mkdir(os.path.join(dir_a, "mutool.exe"))
+        file_b = self.folder({"mutool.exe": (b"MZ", 0o644)})
+        answers = [(["mutool", "-v"], _WIN_LAUNCH),
+                   (_sh("mutool"), _names(_UBU, "/usr/bin/mutool")),
+                   (_dd(_UBU, "/usr/bin/mutool", "-v"), _OK)]
+        with self.subTest("[A, B]"), \
+                self.faked("win32", answers, [dir_a, file_b]):
+            self.assertEqual(renderer.spawn_sees("mutool"),
+                             os.path.join(file_b, "mutool.exe"))
+            found = renderer.resolve({"distro": None, "own": {}, "maps": {}})
+            own = renderer._verdict(found.verdicts[0])
+            self.assertEqual(own, ("Windows", "mutool", "unstartable",
+                                   _WIN_DENIED, "", _WIN_DENIED, "start"))
+            self.assertEqual(renderer.verdict_phrase(own, "Windows"),
+                             "PdfPane could not start the Windows mutool "
+                             "(%s)" % _WIN_DENIED)
+        with self.subTest("[A]"), self.faked("win32", answers, [dir_a]):
+            self.assertIsNone(renderer.spawn_sees("mutool"))
+            found = renderer.resolve({"distro": None, "own": {}, "maps": {}})
+            own = renderer._verdict(found.verdicts[0])
+            self.assertEqual(own, ("Windows", "mutool", "absent", "", "", "",
+                                   ""))
             self.assertEqual(renderer.verdict_phrase(own, "Windows"),
                              "no mutool on the PATH Sublime started with")
 
