@@ -22,6 +22,15 @@ package imported as `core`, a file loaded under a name of its own -- is
 guarded when its file IS renderer.py, by (device, inode), where this
 guard finds it: beside the repo's tools/harness (the suite), or in a
 probe's folder through its PdfPane link (the harness).
+
+The same wrapper refuses a login shell (xplat-fix part 2, section 0S 4):
+no test ever runs his real login shell, which would read his own profile.
+Any start whose argv[1:3] is ["-l", "-c"] -- the shape of
+renderer._run_login_shell's run -- raises ShellGuardRefused, which is not
+an OSError (so a caller's `except OSError` can never take it for a launch
+error), unless argv[0]'s file name carries FAKE_SHELL_MARK: a test's own
+fake shell. Every refusal is kept in SHELL_REFUSED too, so a row can tell
+that none was swallowed on its way.
 """
 import importlib.machinery
 import os
@@ -35,6 +44,31 @@ FAKE_MARK = b"PdfPane test fake: never the real tool"
 
 class ToolRefused(RuntimeError):
     """A test was about to run a real clipboard tool."""
+
+
+#: What a test's fake login shell carries in its file name.
+FAKE_SHELL_MARK = "pdfpane-fake-shell"
+#: Every login-shell argv refused, in order (a row asserts it stayed empty).
+SHELL_REFUSED = []
+
+
+class ShellGuardRefused(RuntimeError):
+    """A test was about to run a real login shell. Not an OSError: no
+    `except OSError` in core/ can take it for a launch error."""
+
+
+def check_shell(argv):
+    """Raise ShellGuardRefused if `argv` is a login shell's run (argv[1:3]
+    ["-l", "-c"]) whose argv[0] is not a test's fake shell."""
+    if len(argv) < 3 or list(argv[1:3]) != ["-l", "-c"]:
+        return
+    if FAKE_SHELL_MARK in os.path.basename(str(argv[0])):
+        return
+    SHELL_REFUSED.append(list(argv))
+    raise ShellGuardRefused(
+        "PdfPane tests: refusing to run a login shell (%r): no test runs "
+        "his real login shell; a fake one carries %r in its file name"
+        % (list(argv[:3]), FAKE_SHELL_MARK))
 
 
 def resolve(name, environ=None):
@@ -51,7 +85,10 @@ def resolve(name, environ=None):
 
 
 def check(argv, environ=None):
-    """Raise ToolRefused if `argv` would run a real clipboard tool."""
+    """Raise ShellGuardRefused if `argv` is a real login shell's run
+    (check_shell), and ToolRefused if it would run a real clipboard
+    tool."""
+    check_shell(argv)
     for arg in argv:
         if not isinstance(arg, str) or os.path.basename(arg) not in TOOLS:
             continue

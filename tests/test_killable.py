@@ -30,10 +30,17 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))), "core")
 sys.path.insert(0, CORE)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+# Before renderer is imported, and whether or not tests/run.py runs this
+# module: no row here may run a real login shell (LS-guard).
+import clipboard_guard_arm  # noqa: E402
+clipboard_guard_arm.arm()
 
 import renderer as R  # noqa: E402
 import windows_fakes  # noqa: E402
@@ -1065,39 +1072,41 @@ class TestTheLoad(unittest.TestCase):
 
 
 class TestTheLoginShell(_Processes):
-    """H9: _run_login_shell's session: a holder that left it does not hold
-    discovery past its 5 s and the grace; one in the group dies with it;
-    and the group is never signalled once its leader is reaped (its id may
-    be another group's by then)."""
+    """H9: a session's run (`_Started(session=True)`, the mode
+    _run_login_shell and the Linux clipboard route start in): a holder
+    that left the session does not hold its collect past the timeout and
+    the grace; one in the group dies with it; and the group is never
+    signalled once its leader is reaped (its id may be another group's by
+    then). Retargeted from _run_login_shell to _Started itself (xplat-fix
+    part 2, section 0S 5): the guard refuses a login shell's argv in the
+    suite, and the session's group handling is what these rows pin."""
 
     def shell(self, mode):
+        """The holder shim's path (it ignores its argv)."""
         path = os.path.join(self.dir, "fake shell")
         with open(path, "w") as f:
             f.write("#!%s\nimport sys\nsys.argv[1:] = [%r, %r, '30']\n%s"
                     % (sys.executable, self.dir, mode, HOLDING))
         os.chmod(path, 0o755)
-        environ = os.environ.get("SHELL")
-        os.environ["SHELL"] = path
-        if environ is None:
-            self.addCleanup(os.environ.pop, "SHELL", None)
-        else:
-            self.addCleanup(os.environ.__setitem__, "SHELL", environ)
+        return path
 
     def test_an_escaped_holder(self):
-        self.shell("setsid")
+        path = self.shell("setsid")
         done, value, took = bounded(lambda: self.said(
-            lambda: R._run_login_shell("command -v mutool", timeout=1.0)),
+            lambda: R._Started([path], session=True).collect(1.0)),
             1.0 + GRACE + SLACK + 5)
-        self.assertTrue(done, "the login shell's run never returned")
-        self.assertEqual(value[0], "")
+        self.assertTrue(done, "the session's collect never returned")
+        (rc, _out, _err, how, stuck), _printed = value
+        self.assertEqual((rc, how, stuck), (-1, "timeout", True))
         self.assertLess(took, 1.0 + GRACE + SLACK)
         self.assertTrue(alive(self.pid("holder.pid")))
 
     def test_a_holder_in_the_group_dies_with_it(self):
-        self.shell("group")
+        path = self.shell("group")
         start = time.monotonic()
-        self.assertEqual(R._run_login_shell("command -v mutool",
-                                            timeout=1.0), "")
+        rc, _out, _err, how, _stuck = R._Started(
+            [path], session=True).collect(1.0)
+        self.assertEqual((rc, how), (-1, "timeout"))
         self.assertLess(time.monotonic() - start, 1.0 + GRACE)
         holder = self.pid("holder.pid")
         end = time.monotonic() + 2
@@ -1118,6 +1127,70 @@ class TestTheLoginShell(_Processes):
             R.os.killpg = real
         self.assertEqual(sent, [])
         started.collect(5)
+
+
+class TestTheShellGuard(unittest.TestCase):
+    """LS-guard (xplat-fix part 2, section 0S 4): no row ever runs his real
+    login shell. clipboard_guard's one _Started wrapper refuses any argv
+    whose [1:3] is ["-l", "-c"] unless argv[0]'s file name carries the
+    fake shells' mark, with ShellGuardRefused -- not an OSError, so
+    _run_login_shell's `except OSError` cannot swallow it -- and it does so
+    in a renderer loaded again under a name of its own. Reverts: no guard
+    (red); a guard on this module's attribute only (the reload arm red)."""
+
+    def setUp(self):
+        import clipboard_guard
+        self.guard = clipboard_guard
+        self.refused = list(clipboard_guard.SHELL_REFUSED)
+        self.addCleanup(self.restore)
+        self.folder = tempfile.mkdtemp(prefix="shell guard ")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.canary = os.path.join(self.folder, "it ran")
+
+    def restore(self):
+        self.guard.SHELL_REFUSED[:] = self.refused
+
+    def shell(self, name):
+        """A canary shell named `name`: it leaves a file if it runs."""
+        path = os.path.join(self.folder, name)
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\ntouch "%s"\necho /x/mutool\n' % self.canary)
+        os.chmod(path, 0o755)
+        return path
+
+    def test_a_real_login_shell_is_refused(self):
+        with mock.patch.dict(os.environ, {"SHELL": "/bin/sh"}):
+            with self.assertRaises(self.guard.ShellGuardRefused):
+                R._run_login_shell("command -v mutool", timeout=1.0)
+        self.assertFalse(issubclass(self.guard.ShellGuardRefused, OSError))
+        self.assertEqual(self.guard.SHELL_REFUSED[-1][:3],
+                         ["/bin/sh", "-l", "-c"])
+
+    def test_an_unmarked_shell_is_refused_and_never_runs(self):
+        path = self.shell("a shell")
+        with self.assertRaises(self.guard.ShellGuardRefused):
+            R._Started([path, "-l", "-c", "command -v mutool"])
+        self.assertFalse(os.path.exists(self.canary))
+
+    def test_a_marked_fake_shell_runs(self):
+        path = self.shell(self.guard.FAKE_SHELL_MARK + " answers")
+        rc, out, _err, how, _stuck = R._Started(
+            [path, "-l", "-c", "command -v mutool"]).collect(10)
+        self.assertEqual((rc, how, out), (0, None, b"/x/mutool\n"))
+        self.assertTrue(os.path.exists(self.canary))
+
+    def test_a_renderer_loaded_again_is_guarded(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "a renderer for the shell guard", os.path.join(CORE,
+                                                           "renderer.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        path = self.shell("a shell")
+        with mock.patch.dict(os.environ, {"SHELL": path}):
+            with self.assertRaises(self.guard.ShellGuardRefused):
+                module._run_login_shell("command -v mutool", timeout=1.0)
+        self.assertFalse(os.path.exists(self.canary))
 
 
 class TestTheInPlaceSave(_Processes):
