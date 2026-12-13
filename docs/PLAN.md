@@ -1980,8 +1980,42 @@ name cannot name a file. OP4b now names its captions by ntpath as well; forward_
 `runall-par.sh` and from the plain harness, findpdf_probe through `runall-par.sh`, and RV3b (OP4b's E2(a) arm) is
 still red.
 
-**Open.** His eye and the rig: docs/VERIFY.md section 27 (RQ-F1 to RQ-F5, RQ-F7, RQ-F9). RQ-F6 and RQ-F8 go with the
-Windows-TeX question (N2). The landing gate is his.
+**Measured on the dev rig (2026-12-13, master 35dc120, 4215 ×2 + 4213, 33 runs;** `~/.claude-scratch/pdfpane/v27/answers.md`;
+VERIFY *Answered*). All eleven [dev rig] boxes of VERIFY §27 pass. New beside the box answers:
+- **F-A, the same-spot menu reuses an old look (open: to be fixed -- the list offers a gone build first, close to a lying message; the coordinator's call under his severity rule)** `_MenuSlot`'s key is (view id,
+  change count, event x, y, text_point), so a second right click at the same pixel with no edit in between matches
+  the old slot: `_menu_slot` only refreshes the state (`fresh`) and never calls `_menu_look`, the opening is no press
+  and starts no look, and its click is answered by the old token's look. Seen in all three rename runs (steps N2 and
+  N3): after main.tex was renamed thesis.tex and rebuilt with no activation, two right clicks at N1's spot read "a
+  PDF…" (F6's stat) but started no look, and the second one's list was the look's from before the rename --
+  ../build/main.pdf first and preselected, no "gone", no ../build/thesis.pdf (shot
+  `~/.claude-scratch/pdfpane/v27/shots/rename-4215-094720/panel-54-N3-list.png`) -- so Enter would jump into the gone
+  main file's PDF. The first click on a new spot (N4) looked as designed. The trigger needs no rename: any change of
+  builds while the .tex stays active (a build run from inside Sublime), then a right click without moving the mouse.
+  Master 35dc120 itself; rare, no data loss, but the list offers a gone build first. A likely fix, not designed: a
+  fresh `_menu_look` at each opening, with is_enabled's `fresh=True`.
+- **RQ-F4 at a start: `on_activated` fires for the restored .tex, and falls in the 2 s throttle.** In ms after the
+  probe's import (it loads after PdfPane): the plugin_loaded sweep at +5-7 calls findpdf.activated(ch1.tex) and its
+  look starts; on_init(views=[ch1.tex]) at +15-23; on_activated(ch1.tex) at +17-27 reaches findpdf.activated inside
+  the 2 s throttle, so no second look. Both routes fire on 4215 and 4213; the sweep is redundant there and harmless.
+  Coming back from a terminal is still his (VERIFY §27).
+- **RQ-F5: the look's work runs on the worker, with these costs.** Every `_list`, `run_look` and `_read_facts` ran
+  on a `Thread-N (_work)` worker (0 on the UI thread in 9 WSL runs). Over `\\wsl.localhost`: a listing of chapters/
+  (20 entries) 1.8-3.7 ms, proj/ (200) 2.0-4.7 ms, build/ (7) 1.1-3.6 ms; the 840-page sidecar's read (7.39 MB gz,
+  the shared pass) cold 220-324 ms, a warm look 14-25 ms (cached per version); idle, 5× on a worker: 20 entries
+  0.76-1.5 ms, 200 entries 1.1-1.55 ms, the uncached `_read_facts` 187-215 ms. The design inferred 2-10 ms per
+  listing and 2-5× of 75 ms for the read: measured at most 4.7 ms per listing, and 190-325 ms for the read (2.5-4.3×).
+- **RQ-F9: a syntax-specific settings file wins over the project's settings** for `pdf_pane_pdf`: the project's
+  `build/main.pdf` against User/LaTeX.sublime-settings' `../out/draft.pdf` gave "../out/draft.pdf", anchored at the
+  .tex's folder (`anchor_of` None, the value not the project's), and the jump went into out/draft.pdf; with the
+  syntax file removed, "build/main.pdf" anchored at the project file's folder. The anchor rule (the project file's
+  folder only when the value IS the project's) holds under this order.
+- **A long list placeholder is cut at the panel's width** (4215 and 4213): the reason placeholder "../build/main.pdf
+  was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as "… -- Show ch1.tex:101 ir", the
+  question lost. Whether the question comes first is his eye's (VERIFY §27).
+
+**Open.** F-A (above). His: VERIFY §27's three eye boxes (the menu rows, the lists with the cut placeholder, the wait
+line), RQ-F3 and RQ-F4's terminal half. RQ-F6 and RQ-F8 go with the Windows-TeX question (N2).
 
 ## Forward search scrolls sideways to the band (his answer to RQ6b)  *(built 2026-12-08, branch `fs-sideways`)*
 

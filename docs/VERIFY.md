@@ -30,14 +30,14 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**123 boxes are open. The 40 marked [dev rig] are the dev rig's, not yours.** The
+**115 boxes are open. The 29 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 83 boxes** — 32 for your eye (or feel),
+*Answered* like any tick. **Yours: 86 boxes** — 35 for your eye (or feel),
 11 for your hands or your own setup, 9 decisions, 13 on another platform
 (marked *(macOS)* or *(Linux)*) and 18 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
@@ -856,54 +856,48 @@ beside it (pdflatex -synctex=1).
 
 ## 27. Finding the PDF of a .tex — new, 2026-12-08
 
-PLAN, *Finding the PDF of a .tex* (design `~/.claude-scratch/pdfpane/findpdf/design.md`, rev 3.1). The project: a
-folder with `.git`, `main.tex` (`\documentclass{report}`, `\include{chapters/ch1}`), `chapters/ch1.tex`, built with
-`latexmk -pdf -synctex=1 -outdir=build main.tex` -- so there is no PDF beside `ch1.tex` and nothing names one.
+PLAN, *Finding the PDF of a .tex* (design `~/.claude-scratch/pdfpane/findpdf/design.md`, rev 3.1). The dev rig
+answered all eleven of its boxes on master 35dc120 (2026-12-13, 4215 ×2 + 4213, 33 runs, each done on the first try;
+`~/.claude-scratch/pdfpane/v27/answers.md`; *Answered*) on a project of its own: a folder with `.git`, `main.tex`
+(`\documentclass{report}`, `\include{chapters/ch1}`) and `chapters/ch1.tex`, built with `latexmk -pdf -synctex=1
+-outdir=build main.tex` -- so there is no PDF beside `ch1.tex` and nothing names one -- plus a second build
+`out/draft.pdf`, a `figure.pdf` with no SyncTeX and another document's `build/notes.pdf`; the wait ran on a copy
+inside WSL with an 840-page build. It found one fault, F-A: a second right click on the same spot with no edit in
+between starts no look, and its list can be the old one (PLAN, *Finding the PDF of a .tex*, open: to be fixed).
+Left for you: your eye on its shots, below (all under `~/.claude-scratch/pdfpane/v27/shots/`, one folder per run;
+the second 4215 run and the 4213 run have the same files under their own stamps), and the two boxes the rig cannot
+run.
 
-- [ ] [dev rig] **RQ-F7, the one build that lists it**: open `chapters/ch1.tex`, right-click a line. **Looks like:** "Show
-      this line in ../build/main.pdf" at the top of the menu, enabled; its click opens the PDF at that line, as
-      section 26's row does. Before PdfPane has looked (the first right-click after a start, at once) it may read
-      "Show this line in a PDF…"; that click gives the same jump, through the list with `../build/main.pdf` first.
-- [ ] [dev rig] **RQ-F7, CHOOSE and the list**: build a second PDF that includes the chapter too (`latexmk -pdf -synctex=1
-      -outdir=out -jobname=draft main.tex`), right-click in `ch1.tex`. **Looks like:** "Show this line in a PDF…";
-      its click: a list "Show ch1.tex:N in which PDF?" with `../build/main.pdf` and `../out/draft.pdf` first (each
-      with its whole path under it), the other PDFs nearby below them with why ("no SyncTeX data", "its SyncTeX
-      data does not name this file's path"), "Browse for the PDF of ch1.tex…" last, the first build preselected.
-      Pick one: the PDF jumps there; the next right-click names it.
-- [ ] [dev rig] **RQ-F7, your rename example**: rename `main.tex` to `thesis.tex`, rebuild, right-click in `ch1.tex`.
-      **Looks like:** the row names `../build/thesis.pdf` (the old `main.pdf` is "built from main.tex, which is
-      gone" in the list), or, with a pick remembered before, "Show this line in a PDF…" whose list says "../build/
-      main.pdf was built from main.tex, which is gone -- Show ch1.tex:N in which PDF?".
-- [ ] [dev rig] **RQ-F7, the greyed rows**: delete `build/`, right-click in `main.tex`. **Looks like:** greyed "Show this line
-      in main.pdf -- not built yet". Then `"pdf_pane_pdf": "nope.pdf"` in the project's settings: greyed "Show this
-      line in ../nope.pdf -- pdf_pane_pdf points there, and it does not exist" (from `ch1.tex`), and the key says
-      "PdfPane: pdf_pane_pdf points to ../nope.pdf, which does not exist". A `% !TEX root = ../mian.tex` line:
-      greyed "Show this line in the PDF -- %!TEX root names ../mian.tex, which does not exist".
-- [ ] [dev rig] **The palette entry**: "PdfPane: Choose the PDF for this file…" in `ch1.tex`. **Looks like:** the same list,
-      "Choose the PDF for ch1.tex", with "Forget the PDF chosen for ch1.tex (…)" when one was picked; a pick says
-      "PdfPane: ch1.tex's PDF is … now" and does not jump. With `pdf_pane_pdf` in the project: one line, "pdf_pane_pdf
-      in <project>.sublime-project decides the PDF of ch1.tex -- change it there".
-- [ ] [dev rig] **The wait**: on a project inside WSL opened through `\\wsl.localhost`, right after Sublime starts, press
-      forward search in a chapter. **Looks like:** the .tex's bar says "PdfPane: looking for the PDF of ch1.tex…"
-      for a moment, then the jump; never more than 5 s, then "gave up waiting for the PDF of ch1.tex -- still …".
-- [ ] [dev rig] **RQ-F1 (4215 + 4213)**: the list's rows -- the details line (whole path, "chosen before"), the
-      annotation at the right, the placeholder, the "…" in "Show this line in a PDF…" and "Browse…". The default
-      built: QuickPanelItem(trigger, details, annotation).
-- [ ] [dev rig] **RQ-F2, the list's arm**: after Enter in the list, is the .tex the active view at `set_timeout(0)`,
-      so the PDF joins beside it? Default built: `_join_wanted` decides at the jump. (After the file dialog: RQ-F3's
-      box.)
+- [ ] **The menu rows, by your eye**: the clip's picture at each menu read, `menu-*.png` in
+      `one-4215-094453/` ("Show this line in ../build/main.pdf"), `list-4215-094604/` and `early-4215-095610/`
+      ("Show this line in a PDF…"), `grey-4215-095020/` (G1-G3, the three greyed rows) and `rename-4215-094720/`,
+      `renamepick-4215-094855/` (the rows after the rename). **Working:** our row is the first row of Sublime's
+      menu, above "Show Unsaved Changes…", white when enabled, in the dim grey of Sublime's own disabled rows
+      otherwise, the "…" one glyph. **Tell me** whether each row reads well where it stands.
+- [ ] **The lists, by your eye, and the cut placeholder**: the rig's shots cropped to the panel, `panel-*.png` in
+      `list-4215-094604/` (`panel-28-L1-list.png`, the list of a PDF…), `renamepick-4215-094855/`
+      (`panel-54-P2.png`, `panel-71-P3-list.png`: the reason placeholder, "chosen before -- …") and
+      `palette-4215-095139/` (`panel-36-C1-list.png`, `panel-65-C2-list.png` with the Forget row,
+      `panel-87-C3-forget-list.png`, the one-row Forget list under the project's line). **Working:** each row shows
+      the relative name, under it the whole path in small grey (and "chosen before …" as a second line), the reason
+      in italics at the right; Browse is last. **The placeholder is cut at the panel's width** (4215 and 4213
+      alike): "../build/main.pdf was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as
+      "… -- Show ch1.tex:101 ir", so the question itself is lost, and "pdf_pane_pdf in proj.sublime-project decides
+      the PDF of ch1.tex -- change it there" as "… -- change it t". **Tell me** whether the question should come
+      first, or the wording stays.
+- [ ] **The wait line, by your eye**: the status bar from the key −20 ms to +400 ms in
+      `bar-20261213-095444-wait-4215/` and `bar-20261213-102335-wait-4213/` (a press during the look), and
+      `bar-20261213-095821-restart2-4215/` (a press after a restart). **Working:** "PdfPane: looking for the PDF of
+      ch1.tex…, Line 1, Column 1" for about 160 ms (the first picture may catch it half painted; after a restart
+      it stood 14-24 ms, one picture), then "PdfPane: looking for a PDF renderer for Ubuntu-24.04's PDFs…".
+      **Tell me** whether the line is readable or only a flicker that should not be there.
 - [ ] **RQ-F3** (the rig cannot: a file dialog): `open_dialog`'s "All files" choice and its return type (str or
       list), and RQ-F2 after the dialog: is the .tex the active view at `set_timeout(0)`? Default built: both
       handled; a non-.pdf is refused with "PdfPane: x is not a PDF -- choose a .pdf" and the dialog opens again.
-- [ ] [dev rig] **RQ-F4, the restart's arm**: does `on_activated` fire for a restored .tex at a start? Default built:
-      the plugin_loaded sweep looks at each window's .tex in front.
+      (RQ-F2 after a pick in the list: yes, on the rig; *Answered*.)
 - [ ] **RQ-F4, coming back from a terminal** (the rig cannot: another program in front): does `on_activated` fire
       for the .tex when you come back to Sublime from a terminal? Default built: the opening's main-file stat (F6)
-      catches a rename made in a terminal.
-- [ ] [dev rig] **RQ-F5**: the look's listings of 20 and 200 entries and an 840-page sidecar's read, over
-      `\\wsl.localhost` from the plugin host (none of it on the UI thread).
-- [ ] [dev rig] **RQ-F9**: which wins for `pdf_pane_pdf`, a project's settings or a syntax-specific settings file? The
-      anchor rule holds under either order (the project file's folder only when the value IS the project's).
+      catches a rename made in a terminal. (At a start it does fire, on the rig; *Answered*.)
 - RQ-F6 (a Windows synctex's Input spelling and matching) and RQ-F8 (a look's read during a Windows TeX's sidecar
   replace) go with the Windows-TeX question, N2 (section 26).
 
@@ -1464,6 +1458,17 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] Disable and Enable (§33; 516bfe5, 2026-12-13, 4215 ×2, master f436492 ×2)? | **Disable: yes**, every run: nothing closed, no scheme file deleted, route none, `places.json` equal to each tab's place before. **Enable** gave every tab back, but pgfmanual's keyed tab, whose buffer has a clone in another group, came back at the wrong page (400 -> 7: build 2/2, master 2/2): that is the older finding, PLAN *Reload loses a clone-paired tab's place* (OPEN), not the removal's. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs `20261213-012139-`, `-013200-rm-deup-4215`; master `-012514-`, `-020236-rm-deup-master-4215`). |
 | [dev rig] Upgrade (§33): 1.0.1 through Upgrade Package, the query `UpgradePackage` calibrated (Package Control ran `UpgradePackageCommand`, not Upgrade All) (516bfe5, 2026-12-13, 4215 ×2, master ×2)? | **Detach and give-back only, nothing closed**, every run; pgfmanual's clone-paired tab came back at the wrong page (7 -> 1: build 2/2, master 1/2 -- master's run `-012514-` kept 7): PLAN *Reload loses a clone-paired tab's place* (OPEN). Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs as Disable and Enable's). |
 | [dev rig] Upgrade place (§33): big20k at 3000 with its clone parked at 15000 in group 1, pgfmanual hidden at 250, then Upgrade Package (516bfe5, 2026-12-13, 4215 ×2, master ×2)? | **Nothing closed, the managed gate held, the clone kept 15000 and the hidden tab drew its pages at 250 when shown**; big20k's keyed tab kept 3000 in one run of each and came back at 55 in the other (build and master alike): PLAN *Reload loses a clone-paired tab's place* (OPEN). Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs `20261213-013537-`, `-020912-rm-uplace-4215`; master `-013841-`, `-020610-rm-uplace-master-4215`). |
+| [dev rig] RQ-F7, the one build that lists it (§27): `chapters/ch1.tex` with one build, `build/main.pdf`, a right click on a line; and before PdfPane has looked (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: "Show this line in ../build/main.pdf" the menu's first row, enabled; its click: "PdfPane: ch1.tex:201 is on page 7" (synctex: 7), main.pdf joined beside the .tex (selected [ch1.tex, main.pdf]), the keyboard stayed in ch1.tex. On C: the activation's look ends 19-40 ms after the opening, before any click. **Before PdfPane has looked** (ch1.tex opened into the right group with main.tex focused, the first right click 9 ms after its look started): "Show this line in a PDF…"; its click opened "Show ch1.tex:19 in which PDF?" with ../build/main.pdf first and preselected; Enter: "ch1.tex:19 is on page 1" (expected 1), joined beside the .tex; the pick equals rule P's own answer, so nothing is stored, as designed. Shots for your eye, §27. Record: `~/.claude-scratch/pdfpane/v27/answers.md` (runs `20261213-094453-`, `-095920-`, `-101343-one-*`; `-095610-`, `-101034-`, `-102503-early-*`). |
+| [dev rig] RQ-F7, CHOOSE and the list (§27): a second build that includes the chapter (`latexmk -pdf -synctex=1 -outdir=out -jobname=draft main.tex`), a right click in `ch1.tex` (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: "Show this line in a PDF…"; its click: "Show ch1.tex:201 in which PDF?", the rows ../out/draft.pdf, ../build/main.pdf (each with its whole path as details), ../figure.pdf "no SyncTeX data", ../build/notes.pdf "its SyncTeX data does not name this file's path", "Browse for the PDF of ch1.tex…" last, index 0 preselected. **The box's order was wrong, not the list**: it had `../build/main.pdf` first, but both builds are equally near (distance 1.5) and sorted by name, so draft.pdf is first and is the build preselected. Picking draft: "ch1.tex:201 is on page 7" in draft.pdf, joined beside the .tex, the record stored; the next right click: "Show this line in ../out/draft.pdf". Record: `~/.claude-scratch/pdfpane/v27/answers.md` (runs `20261213-094604-`, `-100031-`, `-101453-list-*`). |
+| [dev rig] RQ-F7, his rename example (§27): `main.tex` renamed `thesis.tex` and rebuilt, a right click in `ch1.tex`, with no pick and with a pick remembered (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3, with a finding (F-A) and a note.** The rename and the rebuild's thesis.pdf were put in through the API, with no activation. **No pick:** a right click on a new spot read "Show this line in a PDF…" (F6's stat), then "Show this line in ../build/thesis.pdf"; its click: "ch1.tex:101 is on page 4" in thesis.pdf (expected 4); the palette's list: ../build/thesis.pdf first and preselected, ../build/main.pdf "built from main.tex, which is gone". **A pick remembered** (build/main.pdf picked, then the rename): "Show this line in a PDF…", its list under "../build/main.pdf was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?": thesis.pdf first and preselected, main.pdf with "chosen before -- ../build/main.pdf was built from main.tex, which is gone", draft.pdf "built from main.tex, which is gone", then figure, notes, Browse. **Note, as designed (like D-F1):** the first right click after the rename still named ../build/main.pdf, because no look had checked the record since the pick (the pick's look started before the record existed); its click gave F5's correction, "PdfPane: the menu showed ../build/main.pdf, but ../build/main.pdf was built from main.tex, which is gone -- choose its PDF", and the same list. A rename made in a terminal does not meet it: coming back runs a look. **F-A (master 35dc120 itself, rare):** a second right click at the same pixel with no edit in between starts no look and its click is answered by the old look; after the rename, two clicks at the first spot gave the list from before it (main.pdf first and preselected, no "gone", no thesis.pdf), so Enter would jump into the gone main file's PDF. PLAN, *Finding the PDF of a .tex*, F-A (open: fix or declare). Record: `~/.claude-scratch/pdfpane/v27/answers.md` (runs `20261213-094720-`, `-100146-`, `-101609-rename-*`; `-094855-`, `-100320-`, `-101743-renamepick-*`). |
+| [dev rig] RQ-F7, the greyed rows (§27): `build/` deleted, `"pdf_pane_pdf": "nope.pdf"` in the project, a `% !TEX root = ../mian.tex` line (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**, all greyed (is_enabled False): build/ and out/ deleted, in main.tex "Show this line in main.pdf -- not built yet"; the root line in ch1.tex "Show this line in the PDF -- %!TEX root names ../mian.tex, which does not exist"; `"pdf_pane_pdf": "nope.pdf"` in the opened proj.sublime-project (written by set_project_data), in ch1.tex "Show this line in ../nope.pdf -- pdf_pane_pdf points there, and it does not exist", and the key (the rig's User binding of pdf_pane_forward_search) "PdfPane: pdf_pane_pdf points to ../nope.pdf, which does not exist". Record: `~/.claude-scratch/pdfpane/v27/answers.md` (runs `20261213-095020-`, `-100445-`, `-101910-grey-*`). |
+| [dev rig] The palette entry (§27): "PdfPane: Choose the PDF for this file…" in `ch1.tex`, a pick, Forget, and with `pdf_pane_pdf` in the project (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**, run from the real palette (typed): "Choose the PDF for ch1.tex", the CHOOSE list's rows, no Forget row; picking draft: "PdfPane: ch1.tex's PDF is ../out/draft.pdf now" and no jump (no PDF tab, no forward_search), the record stored; the palette again: draft "chosen before", the last row "Forget the PDF chosen for ch1.tex (../out/draft.pdf)". With `pdf_pane_pdf: build/main.pdf` in the project and the record still there: a one-row list, that Forget row, under "pdf_pane_pdf in proj.sublime-project decides the PDF of ch1.tex -- change it there"; Forget: "PdfPane: ch1.tex has no chosen PDF now -- the next search looks for it again"; with no record: the one line "PdfPane: pdf_pane_pdf in proj.sublime-project decides the PDF of ch1.tex -- change it there". Record: `~/.claude-scratch/pdfpane/v27/answers.md` (runs `20261213-095139-`, `-100604-`, `-102029-palette-*`). |
+| [dev rig] The wait (§27): a project inside WSL opened through `\\wsl.localhost` (an 840-page build, its sidecar 7.39 MB), forward search pressed in a chapter during the look and right after Sublime starts (35dc120, 2026-12-13, 4215 ×2 + 4213, and a restart each)? | **Yes, 3/3 + 3/3, never past 0.2 s.** The key 150 ms after opening ch1.tex came during the activation's look (313-351 ms) and waited on it: "PdfPane: looking for the PDF of ch1.tex…" on the .tex's bar from key +24-28 ms to the answer, 190 / 191 / 168 ms; the jump's line ("ch1.tex:1 is on page 1") at key +2.13 / 2.24 / 2.33 s, mostly the 840-page PDF's open and synctex through wsl.exe. At a restart (`--reuse-data`, ch1.tex restored) the rig's first key comes about 32 s after the start (the sender's update-notice wait), after the start's look; the press still waits for a fresh look (F1): the line 24 / 14 / 20 ms, the jump at +2.15 / 2.03 / 2.15 s. **Not reachable on the rig:** the 5 s "gave up waiting for the PDF of ch1.tex -- still …" (nothing there makes a look hang: no offline share), and a press within the first ~30 s after a start. Shots for your eye, §27. Record: `~/.claude-scratch/pdfpane/v27/answers.md` (runs `20261213-095444-`, `-100908-`, `-102335-wait-*`; `-095723-`+`-095821-`, `-101147-`+`-101245-`, `-102617-`+`-102716-restart1/2-*`). |
+| [dev rig] RQ-F1 (§27; 4215 + 4213): the list's rows -- the details line, the annotation, the placeholder, the "…" (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, on both builds**: every row a QuickPanelItem; the trigger the relative name, the details the whole Windows path plus "chosen before" or "chosen before -- <reason>" as a second details line, the annotation at the right in italics; the "…" in "Show this line in a PDF…" (the menu) and in "Browse for the PDF of ch1.tex…" one ellipsis glyph. **A long placeholder is cut at the panel's width**, the same on 4215 and 4213: "… -- Show ch1.tex:101 ir" (the question lost), "… -- change it t"; your eye, §27. Record: `~/.claude-scratch/pdfpane/v27/answers.md` (shots `v27/shots/`). |
+| [dev rig] RQ-F2, the list's arm (§27): after Enter in the list, is the .tex the active view at `set_timeout(0)`, so the PDF joins beside it (35dc120, 2026-12-13, 4215 ×2 + 4213, four jobs)? | **Yes, 3/3 in each**: at the panel's answer and at `_picked` (the `set_timeout(0)` after Enter) ch1.tex is the window's active view (selected [ch1.tex] only); `_join_wanted` answered True and the PDF opened as a new tab beside the .tex (selected [ch1.tex, draft.pdf], [ch1.tex, main.pdf]); with the .tex in the right group the PDF joined it there. The default built holds. After the file dialog: RQ-F3, yours. Record: `~/.claude-scratch/pdfpane/v27/answers.md` (the list, renamepick and early runs). |
+| [dev rig] RQ-F4, the restart's arm (§27): does `on_activated` fire for a restored .tex at a start (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**, and the sweep too: after the probe's import (it loads after PdfPane) the plugin_loaded sweep at +5-7 ms calls findpdf.activated(ch1.tex) and its look starts; on_init(views=[ch1.tex]) at +15-23 ms; on_activated(ch1.tex) at +17-27 ms reaches findpdf.activated inside the 2 s throttle, so no second look. The start's look 232-290 ms over `\\wsl.localhost`. The sweep is redundant on these builds and harmless. PLAN, *Finding the PDF of a .tex*. Record: `~/.claude-scratch/pdfpane/v27/answers.md` (the restart runs). |
+| [dev rig] RQ-F5 (§27): the look's listings of 20 and 200 entries and an 840-page sidecar's read over `\\wsl.localhost`, none on the UI thread (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **None on the UI thread**: every `_list`, `run_look` and `_read_facts` ran on a `Thread-N (_work)` worker (0 on the UI thread in all 9 WSL runs). Looks: chapters/ (20 entries) 1.8-3.7 ms, proj/ (200) 2.0-4.7 ms, build/ (7) 1.1-3.6 ms; the sidecar's read (7.39 MB gz) cold 220-324 ms, a warm look 14-25 ms (cached per version). Idle, 5× on a worker: 20 entries 0.76-1.5 ms, 200 entries 1.1-1.55 ms, the uncached `_read_facts` 187-215 ms. The design's inference was 2-10 ms per listing and 2-5× of 75 ms for the read. PLAN, *Finding the PDF of a .tex*. Record: `~/.claude-scratch/pdfpane/v27/answers.md` (the wait and restart runs). |
+| [dev rig] RQ-F9 (§27): which wins for `pdf_pane_pdf`, a project's settings or a syntax-specific settings file (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **The syntax-specific file, 3/3**: with `build/main.pdf` in the project and `../out/draft.pdf` in User/LaTeX.sublime-settings, ch1.tex's `view.settings()` gave "../out/draft.pdf" and `anchor_of` None (the .tex's folder: the value is not the project's); the row read "Show this line in ../out/draft.pdf" and the key jumped into out/draft.pdf. With the syntax file removed: "build/main.pdf", anchored at the project file's folder, the row "../build/main.pdf", the jump into build/main.pdf. The anchor rule holds under this order. PLAN, *Finding the PDF of a .tex*. Record: `~/.claude-scratch/pdfpane/v27/answers.md` (runs `20261213-095321-`, `-100747-`, `-102213-f9-*`). |
 
 ## Standing platform facts
 
