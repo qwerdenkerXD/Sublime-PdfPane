@@ -1628,7 +1628,7 @@ mark (384 MiB, 10,010 pages, 200 MiB with the slow write), the API's Save As wit
   "Unable to save" boxes of 2026-12-08 did not come.
 - B4: the caption follows at once; PdfPane's path follows +422-707 ms after the Enter, with the one "renamed ...
   follows it" line and no "is no longer on disk".
-- **v10-F1, the refused copy's line contradicts itself (open: to be fixed; class 1, a lying message -- the
+- **v10-F1, the refused copy's line contradicts itself (fixed, fix4 83ba822; class 1, a lying message -- fixed by the
   coordinator's call under his severity rule).** The "unread" Save As of VERIFY §20's R1 (the PDF replaced and held
   by another program) sets this status message beside the save line, 6/6:
   `PdfPane: could not write the copy thesis-copy.pdf (thesis.pdf changed on disk since this tab read it) -- nothing
@@ -1639,11 +1639,40 @@ mark (384 MiB, 10,010 pages, 200 MiB with the slow write), the API's Save As wit
   Source: `core/pdfpane.py` `_save_as_copy`, the `message = ("PdfPane: could not write the copy %s%s -- nothing was
   written there, and %s is unchanged"` line. A frame with it on the bar, under Sublime's box:
   `~/.claude-scratch/pdfpane/v10/pilots/20261213-123109-r1unread-4215`.
-- **v10-F3, a full traceback on the console for an expected refusal (open: to be fixed with v10-F1, the same code;
-  the coordinator's call).** `_save_as_copy` calls `traceback.print_exc()` for every failure but a tool's.
+  **Fixed (fix4, 83ba822; spec `~/.claude-scratch/pdfpane/fix4/spec.md` rev 2).** **Rule U, the refused copy's tail:** the
+  line says "<pdf> is unchanged" only when the save net's cause for the failure is not one of the PDF-moved causes
+  ("changed", "no eof", "unread", "missing"); for those it says "<pdf> was not written", PdfPane's own act, true
+  whatever another program did (the precedent of `_finish_save_as` and the whole-copy line). A tab with no claim
+  whose PDF is gone gets "missing", never "is unchanged". `_failed_cause` now runs before the message is built.
+  v10's line is now `PdfPane: could not write the copy thesis-copy.pdf (thesis.pdf changed on disk since this tab
+  read it) -- nothing was written there, and thesis.pdf was not written`; every other cause's line is unchanged.
+  - The tail by cause, against always "was not written": the coordinator's call.
+  - Declared class 3 (the coordinator's calls): U-2, a PDF deleted before a Save As without marks reads "(<pdf>
+    changed on disk since this tab read it)", `_check_claim`'s existing text, not false but not "gone"; and the
+    "tool reach" refusal (a WSL-only line) says "and <pdf> is unchanged" with no claim check, false only if another
+    program replaces the PDF at that moment -- listed, not fixed.
+- **v10-F3, a full traceback on the console for an expected refusal (fixed with v10-F1, fix4 83ba822; fixed by the
+  coordinator's call).** `_save_as_copy` calls `traceback.print_exc()` for every failure but a tool's.
   So the "unread" Save As prints a whole `ChangedOnDisk: thesis.pdf changed on disk since this tab read it`
   traceback, 12 `err|` lines per Save As, 6/6.
   It sits beside the eof rig's earlier F3 (a chained traceback on a repaired Save As).
+  **Fixed (fix4, 83ba822).** **Rule T, which Save As copy failures print a traceback:** a failure of `write_copy` in
+  `_save_as_copy` is an expected refusal when the exception names the save net's cause -- a `ChangedOnDisk`, or a
+  `save_cause` ("tool", "tool gone", "repaired", "noroom", "noroom wsl"). It prints no traceback; its console keeps
+  `could not write the copy <t>: <text>`, the bar's message and the cause's own line. Every other exception keeps
+  `traceback.print_exc()`. The test reads the exception, never the cause a later stat derives, so a fault that meets
+  a changed file keeps its traceback. `write_copy`'s comment on `from None` was rewritten in the same commit.
+  - The coordinator's calls: an `OSError` keeps its traceback; a `TimedOut` keeps it (a tool that did not finish is
+    a fault worth the stack); `isinstance` for `ChangedOnDisk`, as `_failed_cause` does; no `test_wiring` text pin,
+    only the probe row.
+  - Declared class 3 (the coordinator's call): after a plugin reload an old-class `ChangedOnDisk` prints a traceback
+    (console only).
+  - savenet_probe row 99951, for both findings: nine arms (changed with and without a mark, unread, no eof, fault,
+    repaired, noclaim gone, fault+changed, oserror gone). Reverts: the tail always "is unchanged" -> the six moved
+    arms red; Rule U without "missing" -> noclaim gone red; master's trace condition -> changed ×2, unread, no eof
+    and repaired red; never trace -> fault, noclaim gone, fault+changed and oserror gone red; trace by the derived
+    cause -> fault+changed and oserror gone red. The rig's rerun (optional; included by the coordinator's call):
+    VERIFY §20.
 - **v10-F2, Sublime's box on a refused dialog-free Save As (no fix).** Each refused "unread" Save As raised one
   Sublime box, 6/6, on both builds: `Unable to save …\h1\thesis.pdf` / `Error: Das System kann den angegebenen Pfad
   nicht finden.`
@@ -2195,7 +2224,7 @@ still red.
 
 **Measured on the dev rig (2026-12-13, master 35dc120, 4215 ×2 + 4213, 33 runs;** `~/.claude-scratch/pdfpane/v27/answers.md`;
 VERIFY *Answered*). All eleven [dev rig] boxes of VERIFY §27 pass. New beside the box answers:
-- **F-A, the same-spot menu reuses an old look (open: to be fixed -- the list offers a gone build first, close to a lying message; the coordinator's call under his severity rule)** `_MenuSlot`'s key is (view id,
+- **F-A, the same-spot menu reuses an old look (fixed, fix4 074875e -- the list offered a gone build first, close to a lying message; fixed by the coordinator's call under his severity rule)** `_MenuSlot`'s key is (view id,
   change count, event x, y, text_point), so a second right click at the same pixel with no edit in between matches
   the old slot: `_menu_slot` only refreshes the state (`fresh`) and never calls `_menu_look`, the opening is no press
   and starts no look, and its click is answered by the old token's look. Seen in all three rename runs (steps N2 and
@@ -2205,8 +2234,20 @@ VERIFY *Answered*). All eleven [dev rig] boxes of VERIFY §27 pass. New beside t
   `~/.claude-scratch/pdfpane/v27/shots/rename-4215-094720/panel-54-N3-list.png`) -- so Enter would jump into the gone
   main file's PDF. The first click on a new spot (N4) looked as designed. The trigger needs no rename: any change of
   builds while the .tex stays active (a build run from inside Sublime), then a right click without moving the mouse.
-  Master 35dc120 itself; rare, no data loss, but the list offers a gone build first. A likely fix, not designed: a
-  fresh `_menu_look` at each opening, with is_enabled's `fresh=True`.
+  Master 35dc120 itself.
+  **Fixed (fix4, 074875e; spec `~/.claude-scratch/pdfpane/fix4/spec.md` rev 2).** `description`'s `in_menu` branch sets
+  `slot.token = _menu_look(state)`. Sublime asks description at every opening and never at the click (RQ1), so this
+  rule holds: **F1 for the menu.** Every opening of the .tex's menu row is a press: at its description, a look starts,
+  or the one running counts. The click is answered by that opening's look, and starts none of its own. Whether the
+  opening is the first at that pixel does not matter.
+  - Class: common, not rare (a build run from inside Sublime, then a right click with the mouse at rest) -- the
+    coordinator's call, overriding v27's "rare", which counted the same-pixel coincidence.
+  - The press at description, not in `_menu_slot`'s `fresh` branch (the suggestion above): the coordinator's call.
+    That branch also runs at the click, so every click would start a look of its own and wait for it.
+  - A second look within one opening, when is_enabled's finishes before description is asked, is accepted
+    (milliseconds; one look per .tex): the coordinator's call.
+  - findpdf_probe FF9 (rename, second build, the click inherits). Reverts: the new line deleted -> rename and second
+    build red; the press moved into the `fresh` branch -> "the click inherits" red. The rig's rerun: VERIFY §27.
 - **RQ-F4 at a start: `on_activated` fires for the restored .tex, and falls in the 2 s throttle.** In ms after the
   probe's import (it loads after PdfPane): the plugin_loaded sweep at +5-7 calls findpdf.activated(ch1.tex) and its
   look starts; on_init(views=[ch1.tex]) at +15-23; on_activated(ch1.tex) at +17-27 reaches findpdf.activated inside
@@ -2227,7 +2268,7 @@ VERIFY *Answered*). All eleven [dev rig] boxes of VERIFY §27 pass. New beside t
   was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as "… -- Show ch1.tex:101 ir", the
   question lost. Whether the question comes first is his eye's (VERIFY §27).
 
-**Open.** F-A (above). His: VERIFY §27's three eye boxes (the menu rows, the lists with the cut placeholder, the wait
+**Open.** F-A's rig rerun (VERIFY §27; fixed in 074875e). His: VERIFY §27's three eye boxes (the menu rows, the lists with the cut placeholder, the wait
 line), RQ-F3 and RQ-F4's terminal half. RQ-F6 and RQ-F8 go with the Windows-TeX question (N2).
 
 ## Forward search scrolls sideways to the band (his answer to RQ6b)  *(built 2026-12-08, branch `fs-sideways`)*
@@ -13795,18 +13836,35 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     measured half on Windows mutool 1.28.5: pgfmanual's index 51.3 / 43.3 / 44.4 s (design 6.1's WSL figure:
     17 s), Find All "anchor" 934 matches on 205 pages in 22.6-27.5 s, "the" capped at 10,000 in 32.5-37.6 s,
     `synctex edit` through `wsl.exe` on a 2.95 MB sidecar median 385-392 ms.
-  - **v13-F1, a refusal said where it is not seen (open: to be fixed; class 2, the coordinator's call under his severity
-    rule).** In an inert or stale panel a double-click on a row's text says why it cannot go to the PDF through
+  - **v13-F1, a refusal said where it is not seen (fixed, fix4 004b305; class 2, fixed by the coordinator's call under his
+    severity rule).** In an inert or stale panel a double-click on a row's text says why it cannot go to the PDF through
     `List._line`, which posts on the PDF tab's own `pdfpane_find` key; Sublime's bar shows only the window's active
     view's keys. In VERIFY's own sequence (§13's source-link box, now answered) the link's double-click has just
     opened trees.tex beside the PDF, so trees.tex is the active view and the line is never on screen: the bar stays
     "Line 25, Column 1", unchanged for 2.9 s in 3/3 (`~/.claude-scratch/pdfpane/v13/tools/c6bar.py` on runs 111754,
     113433, 115410); it shows 50 ms after the PDF is activated (the C7 control), so it stood unseen on the PDF's key.
     Only when the press also moves the caret does the preview's refusal, posted on the window, say it. Not a lying
-    line, but a silent refusal in a common two-step. Master 35dc120 itself. A possible fix, not designed: post
-    `_line`'s text through the window (`post`), as the preview's refusal does, when the PDF is not the window's active
-    view.
-  - **Open:** v13-F1 (above). R8's native half, a native synctex.exe (none on the machine; with the Windows-TeX
+    line, but a silent refusal in a common two-step. Master 35dc120 itself.
+    **Fixed (fix4, 004b305; spec `~/.claude-scratch/pdfpane/fix4/spec.md` rev 2).** **Rule W, the panel list's own line**
+    (`List._line`): the line is written on the PDF's `pdfpane_find` key as before. When it answers the reader's own
+    press (`press=True`: follow's inert or stale refusal, "keep in a tab" with no PDF, a source link whose .tex is
+    gone), it is also posted as the list's own status message in the list's window (`post(window, text, REFUSED,
+    token)`) if that window's bar does not show the Viewer's keys: its active view is none of `live_places()`' views.
+    - "Unseen" is decided once, when the line is said; a later activation of the PDF neither posts nor takes it down.
+    - The re-list's "nothing to list" is no press: it stays on the key alone. Without a Viewer,
+      `sublime.status_message` as before. `TabList._line` is unchanged.
+    - The live-places test is `viewer.shows_keys_of`, shared with `findui._post_if_key_unseen` (its behaviour
+      unchanged); the clone inventory's two rows moved with it.
+    - The coordinator's calls: 072's rule (his) extended to `List._line`; the key plus a copy where unseen, not the
+      window only; the copy only for a press, through a `press` parameter; the no-Viewer branch kept; the kind
+      `REFUSED`.
+    - Declared class 3 (the coordinator's calls): the PDF brought to the front while the copy stands shows both for
+      ~5 s; W-1, an arrow then Enter in an inert panel with the PDF in front shows the line twice (preview's
+      `_refused` in the window, the follow on the key), as master already does.
+    - matches_probe P4d (beside, pdf in front, clone in front, relist with the .tex in front). Reverts: no copy ->
+      beside red; the copy always -> pdf in front and clone in front red; `press` ignored -> relist red. The rig's
+      rerun: VERIFY §13.
+  - **Open:** v13-F1's rig rerun (VERIFY §13; fixed in 004b305). R8's native half, a native synctex.exe (none on the machine; with the Windows-TeX
     question, N2); rule 0.7's RW arms, his now (RW1 on FAT, exFAT, SMB and OneDrive, RW4 an elevated Sublime: the
     rig cannot reach them -- `\\localhost\C$` answers WinError 53; the NTFS control holds); and his eye
     (`docs/VERIFY.md` §13).

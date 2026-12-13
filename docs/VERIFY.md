@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**101 boxes are open. The 5 marked [dev rig] are the dev rig's, not yours.** The
+**104 boxes are open. The 8 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -529,7 +529,8 @@ The dev rig answered five of its seven boxes here, and R8's measured half, on ma
 the covered PDF's header, the page label's underline, a source link in a changed panel, the stale-sidecar note's dim
 links, RT14 in the panel, and R8's index, Find All and `wsl.exe` synctex times. It found one fault, v13-F1 (the rig's
 v13 round): in an inert or stale panel a double-click on a row's text says why it cannot go on the PDF tab's own
-status key, unseen while the `.tex` is in front (PLAN, *Find All as a list of every match*, open: to be fixed). Its
+status key, unseen while the `.tex` is in front (PLAN, *Find All as a list of every match*: fixed in 004b305, its rerun
+the [dev rig] box below). Its
 crops for your eye are named in the boxes below, all under `~/.claude-scratch/pdfpane/v13/shots/`, one folder per run
 of the first 4215 round; the other two runs have their own shots, uncropped, in `v13/<stamp>-<job>-<build>/`. Left for
 the rig: R8's native synctex.exe half (none on the machine). Rule 0.7's arms are yours now: the rig cannot reach them
@@ -601,6 +602,19 @@ the rig: R8's native synctex.exe half (none on the machine). Rule 0.7's arms are
       steady steps where the older one hitches (the end of 233020 is R-PS2's
       arms, which freeze the UI on purpose for ~40 s). **Tell me** whether it
       still hitches.
+- [ ] [dev rig] **A refused follow is said where it is seen (v13-F1's fix)**: §13's source-link sequence (v13's
+      `inert` job, `~/.claude-scratch/pdfpane/v13/jobs/`) on the fixed build, 4215 ×2 + 4213.
+      **The instrument:** the rig probe wraps `PdfPane.core.matches.post` and
+      `PdfPane.core.host.window_status_message` (matches' `sublime` is `core.host`); each call is logged as one
+      `POST` line with its window id, text and kind. It is the control's instrument, installed after PdfPane loads.
+      **Steps:** Find All "anchor", search "zebra", rebuild while the list is hidden, show it from the panel
+      switcher; double-click `trees.tex:25`'s link (trees.tex opens beside the PDF and is the active view); then
+      double-click that row's text. **Working:** the bar shows `PdfPane: the PDF changed since this list read it --
+      search "anchor" and Find All again` within ~100 ms of the second double-click, and it stands Sublime's few
+      seconds (v13's `tools/c6bar.py`: the bar box changes); the probe logs one `POST` of that text, kind
+      `refused`. **The control:** with the PDF's tab clicked first (the PDF the active view), the same
+      double-click shows the line on the PDF's key, and the spy logs no `POST` for it. Crops of the bar for your
+      eye.
 - [ ] [dev rig] **R8's native half, on Windows:** one `synctex edit` through a
       native synctex.exe on a 3 MB sidecar, against the 385-392 ms median
       through `wsl.exe` (its measured half, with native mutool's reads of
@@ -734,7 +748,8 @@ each line shows on the bar, alone and combined.
 The dev rig answered R1's last box, the "no eof" and "unread" save lines and both combinations, on master 00923ed
 (2026-12-13, 4215 ×2 + 4213; `~/.claude-scratch/pdfpane/v10/answers.md`; *Answered*). Its "unread" Save As found
 two faults in how the refused copy is reported: v10-F1, the bar's line contradicts itself, and v10-F3, a traceback
-on the console (PLAN, *Save As of a repaired PDF*, open: to be fixed). What is left here is your eye.
+on the console (PLAN, *Save As of a repaired PDF*: both fixed in 83ba822, the optional rerun the [dev rig] box
+below). What is left here is your eye.
 
 - [ ] **R1's lengths, by your eye** (the rig's answer, *Answered*): at a 10-character name every held line and
       both combinations show whole, but a long name cuts the worst combination -- with
@@ -746,6 +761,11 @@ on the console (PLAN, *Save As of a repaired PDF*, open: to be fixed). What is l
       `~/.claude-scratch/pdfpane/v10/shots/20261213-125927-r1noeof-4215/bar-*.png` and
       `20261213-130228-r1unread-4215/bar-*.png`. The worst ends at x 1649 of 1920, about 40 characters to spare.
       **Tell me** whether any line should be shorter -- your call.
+- [ ] [dev rig] **A refused Save As says it truly (v10-F1/F3's fix)** (optional): v10's `r1unread` job
+      (`~/.claude-scratch/pdfpane/v10/jobs/`) on the fixed build, 4215 + 4213. **Working:** the bar under the box
+      reads `PdfPane: could not write the copy thesis-copy.pdf (thesis.pdf changed on disk since this tab read it)
+      -- nothing was written there, and thesis.pdf was not written`; the console has the two `could not write the
+      copy` lines and 0 `Traceback` lines (`console.txt`, err|). A frame of the bar for your eye.
 
 ## 21. The page appearance — new, 2026-11-29
 
@@ -866,7 +886,8 @@ answered all eleven of its boxes on master 35dc120 (2026-12-13, 4215 ×2 + 4213,
 -outdir=build main.tex` -- so there is no PDF beside `ch1.tex` and nothing names one -- plus a second build
 `out/draft.pdf`, a `figure.pdf` with no SyncTeX and another document's `build/notes.pdf`; the wait ran on a copy
 inside WSL with an 840-page build. It found one fault, F-A: a second right click on the same spot with no edit in
-between starts no look, and its list can be the old one (PLAN, *Finding the PDF of a .tex*, open: to be fixed).
+between starts no look, and its list can be the old one (PLAN, *Finding the PDF of a .tex*: fixed in 074875e, its
+rerun the [dev rig] box below).
 Left for you: your eye on its shots, below (all under `~/.claude-scratch/pdfpane/v27/shots/`, one folder per run;
 the second 4215 run and the 4213 run have the same files under their own stamps), and the two boxes the rig cannot
 run.
@@ -894,6 +915,13 @@ run.
       ch1.tex…, Line 1, Column 1" for about 160 ms (the first picture may catch it half painted; after a restart
       it stood 14-24 ms, one picture), then "PdfPane: looking for a PDF renderer for Ubuntu-24.04's PDFs…".
       **Tell me** whether the line is readable or only a flicker that should not be there.
+- [ ] [dev rig] **The same spot after a build (F-A's fix)**: v27's rename job
+      (`~/.claude-scratch/pdfpane/v27/jobs/rename.json`) on the fixed build, 4215 ×2 + 4213. Steps N2 and N3: right
+      click twice at N1's pixel after main.tex became thesis.tex and thesis.pdf was put in, with no activation.
+      **Working:** the probe logs one LOOK-START at N2's opening and one at N3's; N3's list shows
+      `../build/thesis.pdf` first and preselected, and `../build/main.pdf` with "built from main.tex, which is
+      gone"; Enter jumps into thesis.pdf. Also: a right click at a new spot and a click on its row start one look,
+      at the opening, and none at the click (LOOK-START count). Crops of N3's list for your eye.
 - [ ] **RQ-F3** (the rig cannot: a file dialog): `open_dialog`'s "All files" choice and its return type (str or
       list), and RQ-F2 after the dialog: is the .tex the active view at `set_timeout(0)`? Default built: both
       handled; a non-.pdf is refused with "PdfPane: x is not a PDF -- choose a .pdf" and the dialog opens again.
@@ -1523,7 +1551,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] RQ-F9 (§27): which wins for `pdf_pane_pdf`, a project's settings or a syntax-specific settings file (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **The syntax-specific file, 3/3**: with `build/main.pdf` in the project and `../out/draft.pdf` in User/LaTeX.sublime-settings, ch1.tex's `view.settings()` gave "../out/draft.pdf" and `anchor_of` None (the .tex's folder: the value is not the project's); the row read "Show this line in ../out/draft.pdf" and the key jumped into out/draft.pdf. With the syntax file removed: "build/main.pdf", anchored at the project file's folder, the row "../build/main.pdf", the jump into build/main.pdf. The anchor rule holds under this order. PLAN, *Finding the PDF of a .tex*. Record: `~/.claude-scratch/pdfpane/v27/answers.md` (runs `20261213-095321-`, `-100747-`, `-102213-f9-*`). |
 | [dev rig] A covered PDF, the panel form, its header (§13): Find All "anchor" by real keys, the .tex opened over the PDF in its group, the keyboard in the list, a real Down; then a real click on the PDF's tab (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: the header reads "— 52 matches on 22 pages -- main.pdf is not in front -- Enter brings it" +7 / +10 / +8 ms after the key (in the clip of the first 4215 run +40 ms), the foot carries it too, and the bar shows the list's own "PdfPane: main.pdf is not in front -- Enter brings it". The click on the PDF's tab takes the note from header and foot at once (+6 / +8 / +6 ms; in the clip +60 ms), the header back to "— 52 matches on 22 pages", the message cleared. Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 1 (runs `20261213-105237-`, `-112925-`, `-114907-cover-*`; crops `v13/shots/20261213-105237-cover-4215/`). |
 | [dev rig] The page label's underline (§13; find-all v3.18 RU, his decision 2026-11-16: always underlined): live, in a hidden panel rebuilt, after `keep in a tab`, in a frozen tab (on `p. N` only), in a Split View clone, after a restart, in a saved tab; Enter on a row that cannot go; Mariana and Breakers (35dc120, 2026-12-13, 4215 ×2 + 4213, a restart pair each)? | **Yes, 3/3, on both schemes**: every row's `p. N` carries one label region, `markup.underline.link`, flags 800 (NO_FILL\|NO_OUTLINE\|SOLID_UNDERLINE), its text exactly `p. N` in every state: the live panel 52/52; a hidden panel rebuilt keeps 52/52, shown again it is re-listed, 52/52; the kept tab 52/52; that tab frozen by a rebuild ("(old)" on all 52 rows) 52/52, ` (old)` not underlined; a live results tab and its Split View clone 12/12 each; after a hot-exit restart the tab live at the exit comes back frozen 10/10, the changed-frozen one 52/52; a tab frozen by its PDF's close 12/12; a tab saved as a file 0 labels, 0 links. Enter on the frozen tab's row says "PdfPane: this list is frozen -- Find All lists the current version" (changed) / "… -- Find All lists it again" (restored), on the tab's own key, on the bar 34 ms later (the frame checked on 4213). The underline in the link colour, #6699cc on both schemes. Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 2 (runs `20261213-111940-`+`-112217-`, `-113043-`+`-113307-`, `-115022-`+`-115245-labels1/2-*`; crops `v13/shots/20261213-111940-labels1-4215/`, `-112217-labels2-4215/`). |
-| [dev rig] A source link in a panel whose PDF changed (§13; his decision 2026-11-17: the source links behave as the page labels): Find All "anchor", "zebra" searched, the PDF rebuilt while the list is hidden, the list shown from the panel switcher; a double-click on a link, then on a row's text (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes on every measured part, with finding v13-F1.** The list is inert, its header "— source links: from the build of 13 Dec 10:51 -- the PDF changed", its foot "source links: from the build of 13 Dec 10:51 -- the PDF changed -- these rows are the version read before; search "anchor" and Find All again to list the current one" (10:51 the build before the rebuild); the links keep their underline (4 link regions, the scope unchanged, no region call at the change). A real double-click on `trees.tex:25` runs `pdf_pane_matches_open` once and opens trees.tex once, at line 25, nothing selected; its first press posts "PdfPane: the PDF changed since this list read it -- search "anchor" and Find All again" on the window (seen). **v13-F1:** a double-click on the row's text puts that refusal on the PDF tab's own status key, and with trees.tex the active view the bar stays "Line 25, Column 1" -- the bar unchanged for 2.9 s in 3/3 (`tools/c6bar.py`); it shows 50 ms after the PDF is activated (the control). PLAN, *Find All as a list of every match*, v13-F1, open: to be fixed. Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 3 and F1 (runs `20261213-111754-`, `-113433-`, `-115410-inert-*`; crops `v13/shots/20261213-111754-inert-4215/`). |
+| [dev rig] A source link in a panel whose PDF changed (§13; his decision 2026-11-17: the source links behave as the page labels): Find All "anchor", "zebra" searched, the PDF rebuilt while the list is hidden, the list shown from the panel switcher; a double-click on a link, then on a row's text (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes on every measured part, with finding v13-F1.** The list is inert, its header "— source links: from the build of 13 Dec 10:51 -- the PDF changed", its foot "source links: from the build of 13 Dec 10:51 -- the PDF changed -- these rows are the version read before; search "anchor" and Find All again to list the current one" (10:51 the build before the rebuild); the links keep their underline (4 link regions, the scope unchanged, no region call at the change). A real double-click on `trees.tex:25` runs `pdf_pane_matches_open` once and opens trees.tex once, at line 25, nothing selected; its first press posts "PdfPane: the PDF changed since this list read it -- search "anchor" and Find All again" on the window (seen). **v13-F1:** a double-click on the row's text puts that refusal on the PDF tab's own status key, and with trees.tex the active view the bar stays "Line 25, Column 1" -- the bar unchanged for 2.9 s in 3/3 (`tools/c6bar.py`); it shows 50 ms after the PDF is activated (the control). PLAN, *Find All as a list of every match*, v13-F1, fixed in 004b305 (the rerun box in §13). Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 3 and F1 (runs `20261213-111754-`, `-113433-`, `-115410-inert-*`; crops `v13/shots/20261213-111754-inert-4215/`). |
 | [dev rig] Is the stale-sidecar note there (§13): a 23-page PDF copied over main.pdf (the 22-page build's sidecar kept), Find All "anchor" in the panel; and a results tab live, then that copy (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: the header reads "— 52 matches on 22 pages  (SyncTeX data is from another build: 22 pages, this PDF has 23 -- links may be off)", and every link region is added in `comment` (dim), never `markup.underline.link`. The tab, live with 41-48 links, freezes at the copy and keeps `markup.underline.link` (no region re-added in `comment`). Whether the note is noticed is your eye (§13). Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 4 (runs `20261213-110117-`, `-113615-`, `-115551-stale-*`; crops `v13/shots/20261213-110117-stale-4215/`, the D3 and D2 crops). |
 | [dev rig] R8 on Windows, its measured half (§13): native mutool's text index and Find All of `anchor` and `the` on pgfmanual (1,321 pp, on C:), and `synctex edit` through `wsl.exe` on a 2.95 MB sidecar (35dc120, 2026-12-13, 4215 ×2 + 4213, Windows mutool 1.28.5)? | **Measured, 3/3.** The text index, open to complete: 51.3 / 43.3 / 44.4 s (the pilot 53.5 s), against the 17 s WSL figure of design 6.1. Find All "anchor" after the index: the first row +2.9 / 3.2 / 2.7 s, done at 27.5 / 23.6 / 22.6 s, 934 matches on 205 pages (the design's WSL count). Find All "the": the first row +3.0 / 2.1 / 3.1 s, capped at 37.6 / 32.5 / 33.4 s, "stopped after page 297 of 1,321 at 10,035 matches (the limit is 10,000)". `synctex edit` through `wsl.exe -d Ubuntu-24.04 -e synctex` on big.pdf's 2.95 MB sidecar (339 pp, on C:; 20 rows a run, 0 failures): min 377 / 369 / 369 ms, median 392 / 385 / 385 ms, max 471 / 522 / 497 ms. A native synctex.exe: none on the machine, not run (§13). Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 5 (runs `20261213-112350-`, `-113920-`, `-115854-r8-*`). |
 | [dev rig] RT14's underline through a live scheme switch, in the panel (§13): Find All with links up, Mariana → Breakers → Monokai → Celeste → Mariana, 3.5 s each (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: each switch changed the rows' box exactly once, 38-53 ms after the call, and nothing after (the pictures pixel-identical across the three runs). Link and label underline #6699cc (Mariana), #6699cc (Breakers), #67d8ef (Monokai), #000000 (Celeste: no link colour); `no source` #a6acb9 on #303841, #999999 on #fcfdfd, #74705d on #282923 (Monokai: very low contrast), #888888 italic on #ffffff; back on Mariana every colour as at the start. `not looked up` cannot appear in the panel (only a frozen tab writes it, matches.py:2925). Your own schemes are your eye (§13). Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 6 (runs `20261213-110307-`, `-113751-`, `-115726-rt14p-*`; crops `v13/shots/20261213-110307-rt14p-4215/`). |
