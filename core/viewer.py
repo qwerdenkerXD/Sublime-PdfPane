@@ -5004,11 +5004,12 @@ class Place:
     def save_resume_point(self, anchor, position, count):
         """This view's resume point from a reading `anchor` at `position`,
         on its own view -- only when it changed. Nothing once the Viewer
-        is closed (C4), nor when a move of ours came since the reading was
-        taken (`count`, the `destinations` read before it: the move wrote
-        the newer page key itself, and this older point must not join it).
-        The poll's thread: at a rest, and the slow beat."""
-        if self.viewer._closed or self.destinations != count:
+        is closed (C4) or handed off (writes_places), nor when a move of
+        ours came since the reading was taken (`count`, the `destinations`
+        read before it: the move wrote the newer page key itself, and this
+        older point must not join it). The poll's thread: at a rest, and
+        the slow beat."""
+        if not self.viewer.writes_places() or self.destinations != count:
             return
         point = self.resume_point_of(anchor, position[0])
         self._resume_saved_from = (anchor, position)
@@ -5233,7 +5234,10 @@ class Place:
         own page, the buffer's zoom, on this view (F-STATUS). Written only
         when it says something new -- but not while a rebuild's read counts
         (round 2, P-3): the count owns the `pdfpane` key until the reload
-        ends, and the place is still kept."""
+        ends, and the place is still kept. Neither once the Viewer is
+        closed or handed off (writes_places)."""
+        if not self.viewer.writes_places():
+            return
         self.remember_place()
         if self.viewer.count_owns_line():
             return
@@ -5252,8 +5256,11 @@ class Place:
     def remember_place(self):
         """This view's page, so reopening lands where it was left: its own
         pdf_pane_page. The tab's also goes outside the session, as the
-        document's last place (remember_page)."""
+        document's last place (remember_page). Nothing once the Viewer is
+        closed or handed off (writes_places)."""
         viewer = self.viewer
+        if not viewer.writes_places():
+            return
         valid = viewer.tab_valid() if self.tab else self.view.is_valid()
         if not viewer.layout or not valid:
             return
@@ -5602,6 +5609,10 @@ class Viewer:
         # enter indexed the whole document, with real subprocesses, for a
         # tab that no longer exists. close_probe.py reproduces it.
         self._closed = False
+        # A plugin reload's hand-over wrote each view's pair (carry_out):
+        # from then on this generation writes no place and no page line
+        # (writes_places).
+        self._handed_off = False
         # The tools this Viewer reads with (R-READ-END): every one started
         # by its reading threads -- the geometry read, the render worker
         # and the text worker -- is killed by close() with no wait, and
@@ -16939,6 +16950,21 @@ class Viewer:
             return memo[1]
         return None
 
+    def writes_places(self):
+        """May this Viewer still write its views' place -- pdf_pane_page,
+        pdf_pane_anchor, the document's last page -- and their page line?
+        Not once closed (C4), nor once a plugin reload's hand-over wrote
+        each view's pair (carry_out): the dying generation's tick, captured
+        before its shutdown, runs on after the detach's erase moved the tab
+        to its row-based y (Sublime lays a view without its pages out by
+        its lines), and its reading there is no page of the document -- it
+        wrote 'Page 55 / 20000' on a tab that was off, and its page key
+        beat the anchor at the next load (the stale tick, rig run
+        20261213-020912). The flag comes before the pairs, the pairs before
+        the erase: only a write that passed this test before the flag can
+        still land, its reading taken right after the test."""
+        return not (self._closed or self._handed_off)
+
     def tab_valid(self):
         """The tab's is_valid(), read once per poll (R): a poll that goes on
         read it True at its start."""
@@ -22817,6 +22843,9 @@ def carry_out(vouched=False):
             carry.pop("history_mem", None)
         out[view_id] = carry
     for view_id, viewer in list(VIEWERS.items()):
+        # Handed off, before its pairs are written: this generation's tick
+        # writes no place or page line any more (writes_places).
+        viewer._handed_off = True
         if sleeping(viewer):
             # #6 (4.4): an asleep Viewer read nothing -- the carry it holds
             # goes on unchanged, its password only when vouched.

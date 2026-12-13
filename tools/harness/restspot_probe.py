@@ -923,6 +923,118 @@ def _():
     V.VIEWERS.clear()
 
 
+def _page_of(v, view):
+    """The page at the top of `view`, read off its own y in `v`'s Layout."""
+    place = v.place(view)
+    return v.layout.anchor_from(
+        place.to_layout(view.viewport_position()[1]))[0] + 1
+
+
+def _stale_tick_reload(order, clone):
+    """A plugin reload whose dying generation's tick runs on (the stale
+    tick, rig run 20261213-020912: 'Page 55 / 20000' on a tab 31 ms after
+    plugin_unloaded's end): carry_out's hand-over, the detach's erase
+    (boot._to_plain_text -- Sublime lays the views out by their rows),
+    the Viewer's close, and two beats of the old _tick, which captured
+    the Viewer before the shutdown: between the erase and the close
+    (`order` "erase") or after the close ("close"). Then the next
+    generation loads on the SAME views (a plugin reload keeps them).
+    Returns (pages before, pairs handed, pairs after the old beats, the
+    place writes and page lines of the old generation after the hand-over,
+    pages landed)."""
+    for old in list(V.VIEWERS.values()):
+        try:
+            old.close()
+        except Exception:
+            pass
+    V.VIEWERS.clear()
+    v, view, other = settled(page=20, clone_page=30 if clone else None)
+    views = [view] + ([other] if other else [])
+    before = [_page_of(v, x) for x in views]
+    lines = []
+    for x in views:
+        def logged(key, text, x=x, real=x.set_status):
+            lines.append((x.id(), key, text))
+            real(key, text)
+        x.set_status = logged
+    remembered = []
+    real_remember = V.remember_page
+    V.remember_page = lambda path, page: (remembered.append(page),
+                                          real_remember(path, page))
+    try:
+        V.carry_out()
+        handed = [(x._s.get(KEY), x._s.get("pdf_pane_page")) for x in views]
+        mark, said = len(SETS), len(lines)
+        view.erase_phantoms(v.ps.key)
+        for x in views:
+            x.viewport_position()
+
+        def old_beats():
+            live = {x.id() for x in views}
+            for _ in range(2):
+                CLOCK[0] += 0.12
+                v.beat(live, frozenset([v._shared_key]),
+                       frozenset([v._shared_key]))
+            sublime.drain()
+        if order == "erase":
+            old_beats()
+        v.close()
+        if order == "close":
+            old_beats()
+        sublime.drain()
+        stale = [(x._s.get(KEY), x._s.get("pdf_pane_page")) for x in views]
+        writes = [s for s in SETS[mark:]
+                  if s[1] in (KEY, "pdf_pane_page")] + [
+                      ("remember_page", page) for page in remembered]
+        page_lines = [s for s in lines[said:]
+                      if s[1] == "pdfpane" and s[2].startswith("Page ")]
+    finally:
+        V.remember_page = real_remember
+        for x in views:
+            del x.set_status
+    V.VIEWERS.clear()
+    sublime._pending[:] = []
+    del sublime._delayed[:]
+    nv = V.Viewer(view, PDF, FakeBackend(N))
+    V.VIEWERS[view.id()] = nv
+    nv._tick_disk = lambda: None
+    nv._loaded(nv.generation, [Box() for _ in range(N)], "", None, False,
+               None, None)
+    sublime.drain()
+    tick(nv, 4)
+    landed = [_page_of(nv, x) for x in views]
+    nv.close()
+    V.VIEWERS.clear()
+    return before, handed, stale, writes + page_lines, landed
+
+
+def _stale_tick_rows(order):
+    for clone in (False, True):
+        name = "RS-13 stale tick %s %s" % (
+            "before close" if order == "erase" else "after close",
+            "with clone" if clone else "alone")
+        before, handed, stale, written, landed = _stale_tick_reload(order,
+                                                                    clone)
+        check("%s: the pairs handed stand" % name,
+              stale == handed and all(pair[1] == page for pair, page
+                                      in zip(handed, before)),
+              "handed %r, after the old beats %r" % (handed, stale))
+        check("%s: no place write, no page line" % name, not written,
+              repr(written))
+        check("%s: the reload lands each view on its page" % name,
+              landed == before, "%r -> %r" % (before, landed))
+
+
+@row("RS-13 stale tick before close")
+def _():
+    _stale_tick_rows("erase")
+
+
+@row("RS-13 stale tick after close")
+def _():
+    _stale_tick_rows("close")
+
+
 print()
 print("restspot_probe: %d failing" % len(FAIL))
 for label in FAIL:
