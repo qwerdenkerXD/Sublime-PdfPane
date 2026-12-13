@@ -10,6 +10,7 @@ among them.
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -559,6 +560,72 @@ class TestWhoseFolderItIs(unittest.TestCase):
         self.assertFalse(os.path.exists(P.instance_lock_path(self.root,
                                                              dead)))
         self.assertTrue(os.path.exists(P.instance_lock_path(self.root, me)))
+
+    def copy_holder(self, held):
+        """A child holding a copy of `held`'s open file, as a tool's child
+        does between its fork and its exec -- the window made long. Killed
+        at the test's end."""
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            pass_fds=[held.fileno()])
+
+        def kill():
+            child.kill()
+            child.wait()
+        self.addCleanup(kill)
+        return child
+
+    @unittest.skipIf(os.name == "nt", "no fork: Windows handles are not "
+                     "inherited")
+    def test_the_owner_s_let_go_leaves_no_file_with_a_fork_in_flight(self):
+        """rm-print-disable's flake (2026-12-13): a tool started in any
+        thread while the instance lets go holds a copy of its lock until
+        the child execs; a let-go then take again was refused, and the
+        file stayed. The owner unlinks while it holds. Revert: POSIX lets
+        go first, as Windows does -> the file stays."""
+        instance, f = P.hold_instance(self.root)
+        child = self.copy_holder(f)
+        self.assertTrue(P.let_go_own_lock(f))
+        self.assertTrue(f.closed)
+        self.assertIsNone(child.poll())         # the copy is still held
+        self.assertEqual(os.listdir(self.root), [])
+        self.assertFalse(P._instance_alive(self.root, instance))
+
+    def test_the_owner_s_let_go_posix_unlinks_held_windows_lets_go_first(self):
+        """POSIX: unlinked while held, remove_dead_lock never runs. Windows
+        (faked: `nt`): closed first, then remove_dead_lock with the file
+        still in place -- an open file cannot be deleted there."""
+        real = P.remove_dead_lock
+        for nt in (False, True):
+            instance, f = P.hold_instance(self.root)
+            path = P.instance_lock_path(self.root, instance)
+            seen = []
+
+            def spy(path, nt=None):
+                seen.append((path, nt, f.closed, os.path.exists(path)))
+                return real(path)               # this platform's own
+            P.remove_dead_lock = spy
+            try:
+                self.assertTrue(P.let_go_own_lock(f, nt=nt), nt)
+            finally:
+                P.remove_dead_lock = real
+            self.assertTrue(f.closed, nt)
+            self.assertEqual(seen, [(path, True, True, True)] if nt else [])
+            self.assertEqual(os.listdir(self.root), [], nt)
+
+    def test_the_owner_s_let_go_never_unlinks_a_file_it_does_not_hold(self):
+        """A file at the lock's path that is not the held one -- someone
+        else's, held -- stays; the owner's lock is closed all the same.
+        Revert: no _is_at check -> their file unlinked."""
+        instance, f = P.hold_instance(self.root)
+        path = P.instance_lock_path(self.root, instance)
+        os.unlink(path)
+        theirs = P.hold_lock(path)
+        self.held.append(theirs)
+        self.assertFalse(P.let_go_own_lock(f))
+        self.assertTrue(f.closed)
+        self.assertTrue(P._is_at(path, theirs))
+        self.assertTrue(P.lock_held(path))
 
     def test_a_marker_naming_no_instance_is_a_dead_one_s(self):
         me = self.instance()

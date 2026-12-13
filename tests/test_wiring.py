@@ -2566,6 +2566,18 @@ class TestTheExitHook(unittest.TestCase):
             "        log_traceback('end_at_exit')",
             "quietly(_let_go_of_instance)"]))
 
+    def test_the_instance_lock_goes_by_the_owner_s_own_let_go(self):
+        """At an exit and an unload alike: the held lock goes into
+        printout.let_go_own_lock, never closed and then taken again by
+        remove_dead_lock (rm-print-disable's flake, 2026-12-13)."""
+        self.assertEqual(self.code(self.PRINTING, "_let_go_of_instance"),
+                         "\n".join([
+                             "with _instance_guard:",
+                             "    lock = _instance[1]",
+                             "    _instance[:] = [None, None]",
+                             "if lock is not None:",
+                             "    printout.let_go_own_lock(lock)"]))
+
     def test_end_at_exit_kills_without_a_wait_and_writes_the_claim(self):
         self.assertEqual(self.code(self.PRINTING, "Job.end_at_exit"),
                          "\n".join(["self.cancel()",

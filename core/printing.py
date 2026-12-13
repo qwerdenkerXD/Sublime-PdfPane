@@ -1236,13 +1236,13 @@ def instance_id(take=True):
 
 
 def _let_go_of_instance():
+    """The instance lock goes, and its file: by the file it holds, never a
+    let-go and a second take (printout.let_go_own_lock)."""
     with _instance_guard:
-        instance, lock = _instance
+        lock = _instance[1]
         _instance[:] = [None, None]
     if lock is not None:
-        lock.close()
-        printout.remove_dead_lock(printout.instance_lock_path(
-            print_folder(), instance))
+        printout.let_go_own_lock(lock)
 
 
 def sweep_now(keep_latest=True, take=True):

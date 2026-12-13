@@ -348,14 +348,52 @@ def hold_instance(folder, nt=None):
             f = hold_lock(path, nt=nt)
         except OSError:
             continue
-        try:
-            here, held = os.stat(path), os.fstat(f.fileno())
-            if (here.st_dev, here.st_ino) == (held.st_dev, held.st_ino):
-                return instance, f
-        except OSError:
-            pass
+        if _is_at(path, f):
+            return instance, f
         f.close()
     raise OSError("no instance lock could be taken in %s" % folder)
+
+
+def _is_at(path, held):
+    """Is the file at `path` the one the open file `held` is?"""
+    try:
+        here, mine = os.stat(path), os.fstat(held.fileno())
+    except OSError:
+        return False
+    return (here.st_dev, here.st_ino) == (mine.st_dev, mine.st_ino)
+
+
+def let_go_own_lock(held, nt=None):
+    """The holder's let-go of its own lock (`held`, open and locked by
+    hold_lock): the lock goes, and the file with it. True if the file went.
+
+    On POSIX the holder unlinks the file while it still holds it, then
+    closes it. It never lets go first and takes the lock again, as
+    remove_dead_lock would: a fork in flight in any thread of this process
+    (a tool being started) holds a copy of `held` until its child execs,
+    and a flock belongs to what the copies share -- so that second take is
+    refused and the file stays (boot_probe rm-print-disable's flake, traced
+    2026-12-13; renderer._drop_scratch's lock, 2026-11-23). A prober that
+    opened the path just before the unlink has the unlinked file: held
+    while we hold it, free after -- a dead one's, which it is -- and its
+    own unlink then finds nothing. Only the file at the path that is
+    still `held`'s is unlinked; anything else there is judged as a dead
+    one's, as before.
+
+    Windows deletes no file that is open, and no child inherits our
+    handles: there the lock is let go first and the file removed as a dead
+    one's, as before. `nt` overrides the platform, for the tests."""
+    path = held.name
+    windows = os.name == "nt" if nt is None else nt
+    try:
+        if not windows and _is_at(path, held):
+            os.unlink(path)
+            return True
+    except OSError:
+        pass
+    finally:
+        held.close()
+    return remove_dead_lock(path, nt=nt)
 
 
 def remove_dead_lock(path, nt=None):

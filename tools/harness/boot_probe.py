@@ -224,6 +224,7 @@ ROWS = [
     ("rm-panels", "pass"),
     ("rm-print", "pass"),
     ("rm-print-disable", "pass"),
+    ("rm-print-fork", "pass"),
     ("rm-late", "pass"),
     ("rm-handoff", "pass"),
     ("rm-nocore", "pass"),
@@ -6140,12 +6141,19 @@ elif ROUTE == "rm-panels":
     check("rm-panels: the .tex stays, its key erased", in_a_window(TEX)
           and not TEX.get_status("pdfpane_findpdf"), TEX._st)
 
-elif ROUTE in ("rm-print", "rm-print-disable"):
+elif ROUTE in ("rm-print", "rm-print-disable", "rm-print-fork"):
     # RM-PRINT (2.4, detect-9): two finished prints of this instance, in
     # the real order (printing's own unload, then the pass): a removal
     # leaves no print folder and no pdfpane-instance-*.lock; a disable
     # keeps the newest finished one (control). Revert: take=True -> the
     # lock left.
+    #   rm-print-fork (2026-12-13, rm-print-disable's flake): the disable
+    #   with a tool being started across the unload -- a child holding a
+    #   copy of the instance lock's open file, as one does between its fork
+    #   and its exec, the window made long. Its flock is the owner's, so a
+    #   let-go and a second take was refused and the lock file stayed.
+    #   Revert: printout.let_go_own_lock lets go first on POSIX too (as on
+    #   Windows) -> the lock left.
     core = live()
     PRINTS = os.path.join(HERE, "prints")
     os.makedirs(PRINTS)
@@ -6162,11 +6170,27 @@ elif ROUTE in ("rm-print", "rm-print-disable"):
               po.INSTANCE_PREFIX)]) == 1, sorted(os.listdir(PRINTS)))
     if ROUTE == "rm-print":
         remove_event()
-    off()
-    left = sorted(os.listdir(PRINTS))
+    child = None
+    if ROUTE == "rm-print-fork":
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            pass_fds=[core.printing._instance[1].fileno()])
+    try:
+        off()
+        left = sorted(os.listdir(PRINTS))
+        in_flight = child is not None and child.poll() is None
+    finally:
+        if child is not None:
+            child.kill()
+            child.wait()
     if ROUTE == "rm-print":
         check("rm-print: no print folder and no instance lock left",
               left == [], left)
+    elif ROUTE == "rm-print-fork":
+        check("rm-print-fork: the copy still held across the unload",
+              in_flight)
+        check("rm-print-fork: the newest finished print stays, no lock",
+              left == [po.JOB_PREFIX + "job2"], left)
     else:
         check("rm-print-disable: the newest finished print stays, no lock",
               left == [po.JOB_PREFIX + "job2"], left)
