@@ -5745,6 +5745,10 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
             check("rm-reinstall-hidden: given back named, asleep with the "
                   "note", TAB1.file_name() == P1 and not loaded_tab(TAB1),
                   (TAB1.file_name(), loaded_tab(TAB1)))
+            check("rm-reinstall-hidden: asleep, PdfPane's own word_wrap back "
+                  "already (no attach has dressed it)",
+                  TAB1.settings().get("word_wrap") is False,
+                  TAB1.settings().get("word_wrap"))
             save_all()
             check("rm-reinstall-hidden: a Save All before it is seen leaves "
                   "v.pdf as it was", sha(P1) == before, sha(P1))

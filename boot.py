@@ -594,8 +594,9 @@ def _give_back_group(views):
 
 def _unwrap_removed(view):
     """A kept tab given back: PdfPane's own word_wrap again (the note had
-    it on). y_everywhere writes VIEW_SETTINGS once per view, and this one
-    has had them."""
+    it on). prepare_view dresses the keyed view again at its attach, but a
+    tab asleep until seen has none yet, and its clones never get one
+    (y_everywhere dresses a view once)."""
     if view.settings().get(REMOVED_MARK):
         view.settings().set(*WORD_WRAP)
 
