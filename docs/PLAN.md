@@ -136,7 +136,8 @@ fallback is unchanged. Fixed in `_item` for every caller, not at the two call si
 - `offer_disable_auto_open` (pdfpane.py 84, 96): `_item(..., None)` twice -- the bug, fixed in `_item`; its
   no-verdicts row 0 is a plain `[str, str]`.
 - `list_rows` (findpdf's list: 6985, 7010, 7013, 7016) and the palette's Forget row (7203): `_item` with `""` or a
-  str annotation, details lists of paths and notes; the placeholders (7065, 7215) are strs.
+  str annotation, details lists of paths and notes; the placeholders (built at 7047 / 7051 and by `_source_line`,
+  passed at 7065 and 7215) are strs.
 - `choose_rows` (Choose the tools…, 1271): plain strs.
 - `_outline_item` (the outline panel, 8810; rows 8662, 8668): annotation `annotation or "p. %d" % page`, kind
   `_OUTLINE_KIND` (an int, "▸", "Section"): always strs already.
@@ -358,7 +359,12 @@ place failed only on the older finding below (master shows it too), never on the
 **His eye on RC-7's clip** (VERIFY §33, *Answered*): `f-07.png` of the Remove arm's clip
 (`after/20261213-014818-rm-remove-4215/rc7/`), one 17 ms frame showing the kept tab's old caption with the note
 already in and shifted. His answer (2026-12-13): **"not noticed the frame"**. So that one-frame old caption is
-**declared, class 3** (a rare UX-only blink, his severity rule): nothing changes.
+**declared, class 3** (a rare UX-only blink, his severity rule): nothing changes. His answer covers `f-07.png` only;
+the rest of the box stays open for his eye (VERIFY §33, narrowed; the coordinator's call): the clip's other looks (the
+clean tabs and the clone gone within ~0.25 s, `marks.pdf (PdfPane removed)` in front, the note legible, one bar line,
+no box, his scheme's colours) and the kept tab's **wrapped** note. The wrap is the coordinator's call, built in
+f6cee8a (02:20) after that clip's run (started 01:48); every remove-cleanup rig run is older (the last started 02:09),
+so no rig shot shows the wrapped note yet: it needs one before his eye can judge it.
 
 ## Cross-platform fixes, part 2, steps (a), (b) and (e): what failed at the native place, the Windows walk, the Linux user folders  *(built 2026-12-13, branches `xplat-part2` and `xplat-e`)*
 
@@ -2519,7 +2525,10 @@ VERIFY *Answered*). All eleven [dev rig] boxes of VERIFY §27 pass. New beside t
   FP3 (V1, V2 and both V3 mains: `res.tier == "record"` with its reason, the plain question, the reason in the
   record's row) and FF rename (V3 by the rename, the old prefixed pin updated), each red with the prefix put back.
   The palette's project line ("pdf_pane_pdf in proj.sublime-project decides the PDF of ch1.tex -- change it there",
-  cut as "… -- change it t") is not this placeholder and stays as it is (VERIFY §27).
+  cut as "… -- change it t") is not this placeholder: it is `_source_line`, the placeholder of the palette's one-row
+  Forget list, a message and not a reason in front of a question, and his decision is about the context menu's list.
+  So it stays as it is, and VERIFY §27's lists box stays open, narrowed to that line: the coordinator's call, his to
+  overrule.
 
 **On the dev rig (v34, 2026-12-13, master 78a2938, 4215 ×2 + 4213; VERIFY §27's F-A rerun, *Answered*;
 `~/.claude-scratch/pdfpane/v34/answers.md`).** The round reran fix4's three rig boxes: this one, v13-F1's (*Find All
@@ -2590,8 +2599,9 @@ all three:
   jobs' `put` paths name `v34/clone`: re-clone it to re-run). The final Win32 listing showed 0 new processes; no
   wsl.exe touched; his display scaling untouched.
 
-**Open.** His: VERIFY §27's four eye boxes (the menu rows, the lists with the palette's cut project line -- the menu
-list's cut reason answered 2026-12-13, above --, the wait line, F-A's fix), RQ-F3 and RQ-F4's terminal half. RQ-F6 and RQ-F8 go with the Windows-TeX question (N2).
+**Open.** His: VERIFY §27's four eye boxes (the menu rows, the lists with the palette's cut project line -- the
+menu list's cut reason answered 2026-12-13, above --, the wait line, F-A's fix), RQ-F3 and RQ-F4's terminal half.
+RQ-F6 and RQ-F8 go with the Windows-TeX question (N2).
 
 ## Forward search scrolls sideways to the band (his answer to RQ6b)  *(built 2026-12-08, branch `fs-sideways`)*
 
