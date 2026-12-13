@@ -106,7 +106,7 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## Removing PdfPane: clean tabs closed, unsaved marks kept in a note, the generated files deleted  *(built 2026-12-12, branch `remove-cleanup`)*
+## Removing PdfPane: clean tabs closed, unsaved marks kept in a note, the generated files deleted  *(landed 516bfe5, 2026-12-13; follow-up branch `remove-followup`)*
 
 The design is rev 4.2, `~/.claude-scratch/pdfpane/remove-cleanup/design.md` (attacked twice, spec-checked,
 calibrated twice with the real Package Control 4.2.8: `cal/answers.md`, `cal2/answers.md`; its §10 settles every
@@ -208,9 +208,11 @@ is an open thread outside this design.
 
 **The after-build rig job** (516bfe5, real Package Control 4.2.8 from a `file:///` repository, the named load;
 `~/.claude-scratch/pdfpane/remove-cleanup/after/`; VERIFY *Answered*): Remove 4/4 (4215 ×2, 4213 ×2; run
-`-014144-` stopped on the job's own gate, which counted the kept tab's key), `_detach_all`
+`-014144-` stopped on the job's own gate "no view carries `pdf_pane_path`", which the kept tab does by design; the
+rig then narrowed it to every view but the kept tab), `_detach_all`
 plus the pass 60.09-78.18 ms against 2 s, Package Control's syntax reset +2.86 to +29.83 ms on the MainThread, no
-crash; RC-9 3/3; RC-9b on 4215; Hand delete on 4215 (the unload 106.4 ms after the delete, route "nowhere", one
+crash; RC-9 3/3 (its `places.json` written by calling `save_places` through the API, so it covers the reading, not
+the natural write of a Viewer's close or an unload); RC-9b on 4215; Hand delete on 4215 (the unload 106.4 ms after the delete, route "nowhere", one
 status line, page 37 back after the restart); Disable every run, `places.json` equal. Enable, Upgrade and Upgrade
 place failed only on the older finding below (master the same), never on the removal.
 
