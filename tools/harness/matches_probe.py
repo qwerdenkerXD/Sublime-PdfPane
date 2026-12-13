@@ -5585,9 +5585,11 @@ def _():
     posted in the list's window where that key is unseen -- another view in
     front beside the PDF -- but not with the PDF or a live clone in front,
     whose key shows it. The re-list's "nothing to list" is no press: the
-    key alone, even with the .tex in front. Reverts: no copy -> "beside"
-    told nothing; the copy always -> "pdf in front" and "clone in front"
-    told twice; `press` ignored -> "relist" told."""
+    key alone, even with the .tex in front. A gone source link's line
+    (open_source, a press) is posted the same way. Reverts: no copy ->
+    "beside" told nothing; the copy always -> "pdf in front" and "clone in
+    front" told twice; `press` ignored -> "relist" told; `press` dropped at
+    open_source -> "gone source" told nothing."""
     for arm in ("beside", "pdf in front", "clone in front"):
         s = Scene()
         try:
@@ -5642,6 +5644,29 @@ def _():
         check("P4d relist, .tex in front: nothing to list stays on the key "
               "alone", said == [] and key == want and lst.inert,
               repr((said, key, lst.inert)))
+    finally:
+        s.close()
+    # A source link whose .tex is gone, double-clicked with another view
+    # in front beside the PDF (open_source, a press): the window is told.
+    gone = os.path.join(TMP, "Git Repos", "p4d gone.tex")
+    s = Scene(needles={p: 1 for p in range(10)}, n_pages=10, sidecar=True)
+    try:
+        lst, panel = s.lst(), s.panel()
+        plant(lst, 1, ("source", gone, 9, 1, False))
+        other = PdfTab()
+        s.window.add(other, group=1)
+        s.focus(other)
+        s.focus(panel)
+        want = "PdfPane: p4d gone.tex is no longer at %s" % gone
+        mark = len(s.window.messages)
+        answer = double_click(panel, link_point(panel, lst, 1))
+        said = told(s, mark)
+        key = s.view._st.get("pdfpane_find")
+        check("P4d gone source, another view in front: posted in the "
+              "list's window once, and on the PDF's key",
+              answer == ("pdf_pane_matches_open", {"index": 1})
+              and said == [want] and key == want
+              and s.window.opened == [], repr((answer, said, key)))
     finally:
         s.close()
 

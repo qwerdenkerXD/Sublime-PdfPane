@@ -1671,8 +1671,9 @@ mark (384 MiB, 10,010 pages, 200 MiB with the slow write), the API's Save As wit
     repaired, noclaim gone, fault+changed, oserror gone). Reverts: the tail always "is unchanged" -> the six moved
     arms red; Rule U without "missing" -> noclaim gone red; master's trace condition -> changed ×2, unread, no eof
     and repaired red; never trace -> fault, noclaim gone, fault+changed and oserror gone red; trace by the derived
-    cause -> fault+changed and oserror gone red. The rig's rerun (optional; included by the coordinator's call):
-    VERIFY §20.
+    cause -> fault+changed and oserror gone red. Row 99229 (S9b, the out-of-room refusal) checks that no traceback is
+    printed; "noroom" left out of the exemption turns it red (the review's finding 1). The rig's rerun (optional;
+    included by the coordinator's call): VERIFY §20.
 - **v10-F2, Sublime's box on a refused dialog-free Save As (no fix).** Each refused "unread" Save As raised one
   Sublime box, 6/6, on both builds: `Unable to save …\h1\thesis.pdf` / `Error: Das System kann den angegebenen Pfad
   nicht finden.`
@@ -13861,9 +13862,13 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     - Declared class 3 (the coordinator's calls): the PDF brought to the front while the copy stands shows both for
       ~5 s; W-1, an arrow then Enter in an inert panel with the PDF in front shows the line twice (preview's
       `_refused` in the window, the follow on the key), as master already does.
-    - matches_probe P4d (beside, pdf in front, clone in front, relist with the .tex in front). Reverts: no copy ->
-      beside red; the copy always -> pdf in front and clone in front red; `press` ignored -> relist red. The rig's
+    - matches_probe P4d (beside, pdf in front, clone in front, relist with the .tex in front, a gone source link
+      double-clicked with another view in front). Reverts: no copy -> beside red; the copy always -> pdf in front and
+      clone in front red; `press` ignored -> relist red; `press` dropped at `open_source` -> gone source red. The rig's
       rerun: VERIFY §13.
+    - Not pinned: `press=True` at `keep_in_tab`'s "the PDF of this list is not open". When the PDF closes the list is
+      retired first (`view_closed`), and a PDF view no window lists has no Viewer here, so that line takes the
+      no-Viewer branch and the flag changes nothing that a real state reaches (the review's finding 2).
   - **Open:** v13-F1's rig rerun (VERIFY §13; fixed in 004b305). R8's native half, a native synctex.exe (none on the machine; with the Windows-TeX
     question, N2); rule 0.7's RW arms, his now (RW1 on FAT, exFAT, SMB and OneDrive, RW4 an elevated Sublime: the
     rig cannot reach them -- `\\localhost\C$` answers WinError 53; the NTFS control holds); and his eye

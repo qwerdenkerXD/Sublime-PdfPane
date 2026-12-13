@@ -18601,7 +18601,9 @@ def post_unless_shown(key, line):
     says it: a copy doubled it for 4-5 s, and outlived it, as "checking the
     password..." did beside the "needs a password" that came back. A clone
     carries no key of a tab without a Viewer, and a .tex in front none of
-    the PDF's: there it is posted. True if it was."""
+    the PDF's: there it is posted. True if it was. Where the line is a
+    Viewer's (findui._post_if_key_unseen, matches.List._line), the same
+    rule tests the Viewer's live places instead: shows_keys_of, below."""
     front = front_view(sublime.active_window())
     if front is None or front.get_status(key) != line:
         sublime.status_message(line)

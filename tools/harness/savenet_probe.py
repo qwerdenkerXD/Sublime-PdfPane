@@ -32266,6 +32266,11 @@ def _():
           line(view) == savenet.status_line("noroom", 1, "s9b as.pdf")
           and not os.path.exists(target) and unwritten(view) == 1
           and not _saveas_left(), repr((line(view), said[-300:])))
+    # Rule T (v10-F3): NoRoomTemp names its save_cause ("noroom"), so the
+    # refusal prints no traceback. Revert: "noroom" left out of Rule T's
+    # exemption -> a Traceback.
+    check("row 99229 (S9b): no Traceback for the out-of-room refusal "
+          "(Rule T)", "Traceback" not in said, repr(said[-600:]))
 
 
 @row(99210, [("healthy",), ("lazy",), ("no marks",)])
