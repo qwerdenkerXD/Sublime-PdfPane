@@ -849,6 +849,27 @@ def fp2():
 guarded("FP2", fp2)
 
 
+def stale_list(view):
+    """The key on a .tex whose record went stale: (the Resolution the list
+    was opened on, the list's placeholder, its rows' details lines)."""
+    seen = []
+    real_choose = P.choose
+
+    def spy(view_, facts_, res_, *args, **kwargs):
+        seen.append(res_)
+        return real_choose(view_, facts_, res_, *args, **kwargs)
+    P.choose = spy
+    try:
+        key(view)
+    finally:
+        P.choose = real_choose
+    panel = WIN.panels[-1] if WIN.panels else None
+    return (seen[-1] if seen else None, panel and panel.placeholder,
+            [line for item in (panel.items if panel else ())
+             for line in (item.details if isinstance(item, Item)
+                          else item[1:])])
+
+
 def fp3():
     folder, ch1 = thesis("fp3 rec")
     build = os.path.join(folder, "build", "main.pdf")
@@ -874,13 +895,15 @@ def fp3():
     os.rename(chosen, chosen + ".moved")
     settle(view)
     got = opening(view)
-    key(view)
-    panel = WIN.panels[-1] if WIN.panels else None
-    check("FP3 V1 proven gone: 'a PDF…', the list says why",
-          got == (True, "Show this line in a PDF\u2026", True)
-          and panel is not None and panel.placeholder.startswith(
-              "../other/x.pdf is gone -- "), repr((got, panel and
-                                                  panel.placeholder)))
+    res, placeholder, details = stale_list(view)
+    check("FP3 V1 proven gone: 'a PDF…', the plain question, the "
+          "record's row says why (his decision 2026-12-13: no reason in "
+          "front)", got == (True, "Show this line in a PDF\u2026", True)
+          and res is not None and res.tier == "record"
+          and res.reason == "../other/x.pdf is gone"
+          and placeholder == "Show ch1.tex:12 in which PDF?"
+          and "chosen before -- ../other/x.pdf is gone" in details,
+          repr((got, res, placeholder, details)))
     os.rename(chosen + ".moved", chosen)
     # V1 unreachable: used.
     unreachable = path("fp3 nowhere", "deep", "x.pdf")
@@ -898,6 +921,12 @@ def fp3():
     check("FP3 V2 no longer listed: 'a PDF…'",
           got == (True, "Show this line in a PDF\u2026", True)
           and not F.last_look(key_).record_check.valid, repr(got))
+    res, placeholder, details = stale_list(view)
+    check("FP3 V2's list: the plain question, the record's row says why",
+          res is not None and res.tier == "record"
+          and placeholder == "Show ch1.tex:12 in which PDF?"
+          and "chosen before -- ../other/x.pdf no longer lists ch1.tex"
+          in details, repr((res, placeholder, details)))
     # A record that never listed is kept.
     F.remember(key_, chosen, False, True)
     settle(view)
@@ -948,6 +977,12 @@ def fp3():
               got == (True, "Show this line in a PDF\u2026", True)
               and "which is gone" in (F.last_look(key_).record_check.reason
                                       or ""), repr(got))
+        res, placeholder, details = stale_list(view)
+        check("FP3 V3's list, %s: the plain question, the record's row "
+              "says why" % label, res is not None and res.tier == "record"
+              and placeholder == "Show ch1.tex:12 in which PDF?"
+              and "chosen before -- ../other/x.pdf was built from old.tex, "
+              "which is gone" in details, repr((res, placeholder, details)))
     # Invalid: never the sibling nor D-USE in its place.
     sidecar(sib, [dot(folder, "chapters/ch1.tex")])
     settle(view)
@@ -1239,12 +1274,15 @@ def ff():
     got = opening(view, {"text_point": 405, "x": 2.0, "y": 2.0})
     click(view, {"text_point": 405, "x": 2.0, "y": 2.0})
     panel = WIN.panels[-1] if WIN.panels else None
+    details = [line for item in (panel.items if panel else ())
+               for line in item.details]
     check("FF rename with no activation: 'a PDF…' (F6's main stat), the "
-          "click gives V3's reason", got[1] == "Show this line in a PDF"
-          "\u2026" and panel is not None and panel.placeholder ==
-          "../build/main.pdf was built from main.tex, which is gone -- "
-          "Show ch1.tex:5 in which PDF?",
-          repr((got, panel and panel.placeholder)))
+          "click's list gives V3's reason in the record's row, the plain "
+          "question (his decision 2026-12-13)", got[1] == "Show this line "
+          "in a PDF\u2026" and panel is not None and panel.placeholder ==
+          "Show ch1.tex:5 in which PDF?" and "chosen before -- "
+          "../build/main.pdf was built from main.tex, which is gone"
+          in details, repr((got, panel and panel.placeholder, details)))
 
 
 guarded("FF1-FF6", ff)

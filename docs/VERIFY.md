@@ -30,14 +30,14 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**103 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
+**102 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 101 boxes** — 43 for your eye (or feel),
+*Answered* like any tick. **Yours: 100 boxes** — 42 for your eye (or feel),
 11 for your hands or your own setup, 9 decisions, 16 on another platform
 (marked *(macOS)* or *(Linux)*) and 22 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
@@ -887,17 +887,16 @@ own, under `v34/shots/`), and the two boxes the rig cannot run.
       `renamepick-4215-094855/` (the rows after the rename). **Working:** our row is the first row of Sublime's
       menu, above "Show Unsaved Changes…", white when enabled, in the dim grey of Sublime's own disabled rows
       otherwise, the "…" one glyph. **Tell me** whether each row reads well where it stands.
-- [ ] **The lists, by your eye, and the cut placeholder**: the rig's shots cropped to the panel, `panel-*.png` in
+- [ ] **The lists, by your eye, and the palette's cut line**: the rig's shots cropped to the panel, `panel-*.png` in
       `list-4215-094604/` (`panel-28-L1-list.png`, the list of a PDF…), `renamepick-4215-094855/`
-      (`panel-54-P2.png`, `panel-71-P3-list.png`: the reason placeholder, "chosen before -- …") and
+      (`panel-54-P2.png`, `panel-71-P3-list.png`: "chosen before -- …"; the reason placeholder in these shots is
+      gone since, your decision, *Answered*) and
       `palette-4215-095139/` (`panel-36-C1-list.png`, `panel-65-C2-list.png` with the Forget row,
       `panel-87-C3-forget-list.png`, the one-row Forget list under the project's line). **Working:** each row shows
       the relative name, under it the whole path in small grey (and "chosen before …" as a second line), the reason
-      in italics at the right; Browse is last. **The placeholder is cut at the panel's width** (4215 and 4213
-      alike): "../build/main.pdf was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as
-      "… -- Show ch1.tex:101 ir", so the question itself is lost, and "pdf_pane_pdf in proj.sublime-project decides
-      the PDF of ch1.tex -- change it there" as "… -- change it t". **Tell me** whether the question should come
-      first, or the wording stays.
+      in italics at the right; Browse is last. **The project's line is cut at the panel's width** (4215 and 4213
+      alike): "pdf_pane_pdf in proj.sublime-project decides the PDF of ch1.tex -- change it there" shows as
+      "… -- change it t". **Tell me** what you saw, and whether that line's wording stays.
 - [ ] **The wait line, by your eye**: the status bar from the key −20 ms to +400 ms in
       `bar-20261213-095444-wait-4215/` and `bar-20261213-102335-wait-4213/` (a press during the look), and
       `bar-20261213-095821-restart2-4215/` (a press after a restart). **Working:** "PdfPane: looking for the PDF of
@@ -1214,13 +1213,6 @@ calibrated palette queries, and every PdfPane tab's phantom count before each Pa
 load: `pgfmanual.pdf` at page 400 with its Split View clone in a second group (the keyed view first in window order),
 `verify.pdf` at page 37, `outline.pdf`, `marks.pdf` with 2 marks not yet saved, one `.tex` view.
 
-- [ ] **Your eye on the Remove arm's clip** (RC-7; the rig answered the rest of this section, *Answered*). Look at
-      `~/.claude-scratch/pdfpane/remove-cleanup/after/20261213-014818-rm-remove-4215/rc7/clip-015046.500-015053.000.mp4`
-      (frames `f-01.png` …, beside it). **Looks like:** the clean PDF tabs and the clone gone within about 0.25 s,
-      before Package Control's line; `marks.pdf (PdfPane removed)` in front, the note legible, one bar line; no box;
-      the views in your scheme's colours. **Judge also `f-07.png`**, one 17 ms frame: the old caption with the note
-      already in and shifted -- a blink you can ignore, or not? Since the clip the note wraps (its path line ran off
-      behind a horizontal scrollbar in a half-width pane: PLAN, *Removing PdfPane*). **Tell me** what you saw.
 - [ ] **(macOS) One removal by your eye** (T3): Package Control: Remove Package with one clean PDF tab and one with an
       unsaved mark. **Looks like:** the clean tab closes, the other stays as *"(PdfPane removed)"* showing its note,
       and `Packages/User/PdfPane/` is gone. It also gates the README's hand-delete paragraph, which ships for Windows
@@ -1604,6 +1596,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] A refused Save As says it truly, v10-F1/F3's fix (§20): v10's `r1unread` job unchanged, two Save As by the API (1 mark, then 2 marks), each with thesis.pdf replaced and held by another program (78a2938, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3.** The status message, the same in all 6 Save As: `PdfPane: could not write the copy thesis-copy.pdf (thesis.pdf changed on disk since this tab read it) -- nothing was written there, and thesis.pdf was not written`, on the bar after the save line, whole, ending at x 1419 (1 mark) and 1431 (2 marks) of 1920, the same on both builds. The console: per Save As exactly two `could not write the copy` lines (`… thesis-copy.pdf: thesis.pdf changed on disk since this tab read it`, and the bar's sentence); 0 `Traceback` and 0 `err\|` lines in every console.txt (the positive control: v10's r1unread consoles on 00923ed, the same capture, have 2 Traceback lines each). Sublime's "Unable to save …\hN\thesis.pdf" box (v10-F2, unchanged) came once per Save As and was answered by Enter; the refront thread brought the rig back in 158-170 ms, twice a run. Your eye: §20, *The refused Save As's line, by your eye*. PLAN, *Save As of a repaired PDF*, v10-F1/F3. Record: `~/.claude-scratch/pdfpane/v34/answers.md`, §20 (runs `20261213-181436-`, `-182534-r1unread-4215`, `-183317-r1unread-4213`). |
 | [dev rig] Find and a sideways scroll at once, the race half (§8d): the Find menu's Find Next committed by Enter and one sideways wheel notch in one burst (the rig's keytilt verb, the notch 0-30 ms after the key), Sublime's find panel open over a zoomed PDF (523a927, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3: no fallback and the panel stayed; two findings, v35-F1 and v35-F2.** verify.pdf at zoom 2.0, page 3, "orchard" (one hit) typed in the panel; the reader's place where the typed search left it, x0 = 788, y0 = 10506, put back by the API before each burst. Per burst: alt+i, Down (the Find menu, Find Next highlighted), then one keytilt burst: Enter (the menu's commit) and one notch at the view's centre, the gap swept right 0-30 ms step 2 (16 bursts) and left 0-28 step 4 (8). 90 bursts, 30 a run: 72 with a notch, 12 the find alone, 3 plant-x, 3 plant-y. **The 84 find bursts:** 0 fallbacks -- no `findui.fall_back` call, no "fallback to the prompt" trace line, no prompt line on the console, `fell_back` False -- and the panel still `find` after each. **The positive control, plant-y** (the view set back to the y Sublime's find had scrolled to, before each of PdfPane's checks): fell back 3/3, "a view restore lost its retry too: wanted (788.0, 10506.33), the view is at (788.0, 8964.0)", seen by the hook, the trace, `fell_back` and the console, the panel closed. **Times after the commit** (bursts without the keytilt watch): Sublime's landing 0.47-1.83 ms, PdfPane's restore set 1.5-4.7, its first check 16.7-34.4, a retry's second check 34.2-54.9. The box's "2 to 19 ms" is the set to the check at their 0 and 16 ms timers; measured, the first check came as late as ~34 ms. **Where the notches landed** (sent from −3.7 to +26.8 ms after the commit; a notch is applied frame-paced): 46 of 72 applied between the set and the first check -- the check read x0 ± 25 and the retry wrote x0 back (v35-F1) -- and 26 after the first check held, kept at x0 ± 25 (813 / 763); none was applied before the set, while x was still Sublime's find x, so that sub-window was not reached. **v35-F2:** plant-x showed that a set to Sublime's find x (3159.74) is clamped to 1631, so `_undone`'s x branch cannot match at this width. Run `20261213-194403-f8-4215` is void, not counted: the rig agent's trace reader sliced from the length at arming and `findui.TRACE` is capped at 120 lines, so its plant gate saw nothing (its 30 bursts gave no fallback either); replaced by `-195802-`. PLAN, *§8 in the editor, and the round it started*, *The race half on the dev rig (v35)*. Record: `~/.claude-scratch/pdfpane/v35/answers.md`, §8 (runs `20261213-194930-`, `-195802-f8-4215`, `-195344-f8-4213`; per-burst tables `v35/logs/sum8-<run>.txt`). |
 | [dev rig] G6 on the fix (§32, Windows): the no-renderer panel's long and escaped lines, with `"backend": "mupdf"`, `"mutool_path": "C:\\no&<pe\\mutool.exe"`, the default distribution's `wsl_mutool_paths` entry `/nope/mutool` and a fresh session (523a927, 2026-12-13, 4215 ×2 + 4213, and a control on 4215 with no probe hook)? | **Yes, 3/3, and the control: the panel shows.** Discovery spawned `C:\no&<pe\mutool.exe -v`, the cross step, then `wsl.exe -d Ubuntu-24.04 -e /nope/mutool -v`: no renderer. PdfPane's `show_quick_panel` got two QuickPanelItems, annotation `""` (the fix), row 0's details escaped once (`C:\\no&amp;&lt;pe\\mutool.exe`); the panel's first picture came 48 / 61 / 47 ms after the call (the control, with no hook to stamp the call, 19:48:51.389), held ~17.2 s until Escape and was gone in the first picture after it. Row 0 "Keep opening PDFs in PdfPane" with two detail lines, **both clipped at the panel's right edge** (line 1 at "…wsl_mutool_paths' Ubuntu-24.04 entry", line 2 at "…(PdfPane: Cho"); `&<` literal, no `&amp;`, the path with doubled backslashes (`%r`); row 1 "Turn off auto-open for PDFs". The console: the no-renderer block as built, and 0 `String required`, 0 `deferred command failed`, 0 Traceback lines in all 4 runs. The panel's crop is pixel-identical in all 8 panel shots and to v32's replay crop. Your eye: §32, *G6's panel, by your eye*. PLAN, *The no-renderer quick panel shows*; *Cross-platform fixes, part 1*, *On the dev rig (v35)*. Record: `~/.claude-scratch/pdfpane/v35/answers.md`, §32 G6 (runs `20261213-194656-`, `-195229-g6-4215`, `-195643-g6-4213`; the control `-194812-g6ctl-4215`). |
+| The list's cut placeholder (§27): "../build/main.pdf was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as "… -- Show ch1.tex:101 ir" on 4215 and 4213 -- should the question come first, or the wording stay? | **"Drop the reason, that's too much text for a context menu entry"** (2026-12-13). Built: the placeholder is always "Show <name>:<line> in which PDF?"; the reason stays in the record's row, "chosen before -- <reason>". PLAN, *A long list placeholder is cut at the panel's width*. The palette's cut project line stays open in §27. |
+| Your eye on the Remove arm's clip (§33, RC-7): `rc7/clip-015046.500-015053.000.mp4` of `after/20261213-014818-rm-remove-4215/`, and `f-07.png`, one 17 ms frame of the old caption with the note already in -- a blink you can ignore, or not? | **"not noticed the frame"** (2026-12-13): the one-frame old caption is declared, class 3. PLAN, *Removing PdfPane*, *His eye on RC-7's clip*. |
 
 ## Standing platform facts
 

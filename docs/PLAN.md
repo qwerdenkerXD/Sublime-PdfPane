@@ -355,6 +355,11 @@ the natural write of a Viewer's close or an unload); RC-9b on 4215; Hand delete 
 status line, page 37 back after the restart); Disable every run, `places.json` equal. Enable, Upgrade and Upgrade
 place failed only on the older finding below (master shows it too), never on the removal.
 
+**His eye on RC-7's clip** (VERIFY §33, *Answered*): `f-07.png` of the Remove arm's clip
+(`after/20261213-014818-rm-remove-4215/rc7/`), one 17 ms frame showing the kept tab's old caption with the note
+already in and shifted. His answer (2026-12-13): **"not noticed the frame"**. So that one-frame old caption is
+**declared, class 3** (a rare UX-only blink, his severity rule): nothing changes.
+
 ## Cross-platform fixes, part 2, steps (a), (b) and (e): what failed at the native place, the Windows walk, the Linux user folders  *(built 2026-12-13, branches `xplat-part2` and `xplat-e`)*
 
 **What and why.** The spec is `~/.claude-scratch/pdfpane/xplat-fix/part2.md` (rev 4.1: attacked three rounds,
@@ -2299,9 +2304,9 @@ attacks `attack-state.md` and `attack-ux.md`, the check `check-rev2.md` and `evi
   are batched with `save_places` (`viewer.PLACES_HOOKS`); a failed write says one console line.
 - **The list** (`list_rows`, `choose`, `browse`, `pick`): builds that list the file (non-orphans, unknown,
   orphans; a tab first, then the nearest), the other PDFs with why, Browse; Forget from the palette with a record;
-  each row its whole path, "chosen before" and V's reason on the record's; "Show ch1.tex:42 in which PDF?" (V's reason
-  in front when the record went stale) or "Choose the PDF for ch1.tex"; the first pickable build preselected, else
-  Browse; only Browse: the dialog at once.
+  each row its whole path, "chosen before" and V's reason on the record's; "Show ch1.tex:42 in which PDF?", never
+  with V's reason in front (his decision 2026-12-13, below), or "Choose the PDF for ch1.tex"; the first pickable build
+  preselected, else Browse; only Browse: the dialog at once.
 - **The palette entry** `PdfPaneChoosePdfCommand` (`Default.sublime-commands`): in a named LaTeX view with synctex on;
   under E1, E2(a) or a single E2(b) target the line naming the true source (with a dormant record, the one-row
   Forget list under it); E2(b) with several builds the limited list; else the list. A pick never jumps.
@@ -2504,7 +2509,17 @@ VERIFY *Answered*). All eleven [dev rig] boxes of VERIFY §27 pass. New beside t
   folder only when the value IS the project's) holds under this order.
 - **A long list placeholder is cut at the panel's width** (4215 and 4213): the reason placeholder "../build/main.pdf
   was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as "… -- Show ch1.tex:101 ir", the
-  question lost. Whether the question comes first is his eye's (VERIFY §27).
+  question lost. **Fixed by his decision** (2026-12-13): **"Drop the reason, that's too much text for a context menu
+  entry"**. `choose` puts no reason in front any more: the placeholder is always "Show <name>:<line> in which PDF?"
+  (the palette's "Choose the PDF for <name>" unchanged), and nothing else moved. The reason stays where it already
+  was: the record's row's second details line, "chosen before -- <V's reason>", for all three of rule V's reasons
+  (V1 "<pdf> is gone", V2 "<pdf> no longer lists <tex>", V3 "<pdf> was built from <main>, which is gone"); an orphan
+  build's row also says "built from <main>, which is gone" at the right; and a click whose menu caption named the
+  PDF still gets "PdfPane: the menu showed <pdf>, but <reason> -- choose its PDF" on the bar. Rows: findpdf_probe
+  FP3 (V1, V2 and both V3 mains: `res.tier == "record"` with its reason, the plain question, the reason in the
+  record's row) and FF rename (V3 by the rename, the old prefixed pin updated), each red with the prefix put back.
+  The palette's project line ("pdf_pane_pdf in proj.sublime-project decides the PDF of ch1.tex -- change it there",
+  cut as "… -- change it t") is not this placeholder and stays as it is (VERIFY §27).
 
 **On the dev rig (v34, 2026-12-13, master 78a2938, 4215 ×2 + 4213; VERIFY §27's F-A rerun, *Answered*;
 `~/.claude-scratch/pdfpane/v34/answers.md`).** The round reran fix4's three rig boxes: this one, v13-F1's (*Find All
@@ -2575,8 +2590,8 @@ all three:
   jobs' `put` paths name `v34/clone`: re-clone it to re-run). The final Win32 listing showed 0 new processes; no
   wsl.exe touched; his display scaling untouched.
 
-**Open.** His: VERIFY §27's four eye boxes (the menu rows, the lists with the cut placeholder, the wait line, F-A's
-fix), RQ-F3 and RQ-F4's terminal half. RQ-F6 and RQ-F8 go with the Windows-TeX question (N2).
+**Open.** His: VERIFY §27's four eye boxes (the menu rows, the lists with the palette's cut project line -- the menu
+list's cut reason answered 2026-12-13, above --, the wait line, F-A's fix), RQ-F3 and RQ-F4's terminal half. RQ-F6 and RQ-F8 go with the Windows-TeX question (N2).
 
 ## Forward search scrolls sideways to the band (his answer to RQ6b)  *(built 2026-12-08, branch `fs-sideways`)*
 

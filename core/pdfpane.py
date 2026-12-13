@@ -7046,10 +7046,9 @@ def choose(view, facts, res, line=None, column=None, keep_focus=True,
     if palette:
         placeholder = "Choose the PDF for %s" % name
     else:
+        # Never a stale record's reason in front: "too much text for a
+        # context menu entry" (his decision 2026-12-13); its row says it.
         placeholder = "Show %s:%d in which PDF?" % (name, line or 1)
-        if res is not None and res.tier == "record" and res.reason:
-            # The record went stale: V's reason in front.
-            placeholder = "%s -- %s" % (res.reason, placeholder)
     window = view.window() or sublime.active_window()
     if window is None:
         return
