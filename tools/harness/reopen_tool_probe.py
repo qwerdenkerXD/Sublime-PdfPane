@@ -1522,7 +1522,8 @@ def _():
     path = pdf_file("c-xpv1.pdf")
     order = {
         "linux": "the PATH Sublime started with, then /usr/local/bin, "
-                 "/usr/bin and /bin",
+                 "/usr/bin, /bin, /home/linuxbrew/.linuxbrew/bin and "
+                 "~/.local/bin",
         "darwin": "the PATH Sublime started with, then /opt/homebrew/bin, "
                   "/usr/local/bin, /opt/local/bin and /usr/bin",
         "win32": "the PATH Sublime started with"}

@@ -662,7 +662,8 @@ check("T41 ... and the bar line names it",
 # version back in b's key ((d)'s other version red); the mupdf branch's
 # gate dropped ((f) red).
 B_OFF = {"linux": ("Linux", "/usr/bin/pdftoppm",
-                   "/usr/local/bin, /usr/bin or /bin"),
+                   "/usr/local/bin, /usr/bin, /bin, "
+                   "/home/linuxbrew/.linuxbrew/bin or ~/.local/bin"),
          "darwin": ("macOS", "/opt/homebrew/bin/pdftoppm",
                     "/opt/homebrew/bin, /usr/local/bin, /opt/local/bin or "
                     "/usr/bin")}

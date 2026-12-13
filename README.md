@@ -195,7 +195,8 @@ that makes no such promise.
 
 Homebrew works on Linux as well as macOS, and is worth knowing about if your
 distribution's MuPDF is old — 1.28.3 against Ubuntu's 1.23.10 at the time of
-writing. `mupdf` and `mupdf-tools` are the same binaries and conflict with
+writing. PdfPane finds a Homebrew on Linux or `~/.local/bin` mutool with no
+setting. `mupdf` and `mupdf-tools` are the same binaries and conflict with
 each other; either will do.
 
 `winget` ships with Windows and needs nothing set up. `scoop install mupdf`
@@ -226,6 +227,12 @@ flashes on screen.
 For SyncTeX you also need the `synctex` binary, which TeX Live and MiKTeX
 both ship, and a build that passes `-synctex=1` — without that flag there is
 no `.synctex.gz` beside your PDF and nothing to synchronise against.
+
+On Linux PdfPane looks on the PATH Sublime started with, then in
+/usr/local/bin, /usr/bin, /bin, Homebrew's /home/linuxbrew/.linuxbrew/bin and
+~/.local/bin. A tool anywhere else is chosen with **PdfPane: Choose the
+tools…**. A folder you add to PATH in ~/.profile is seen only if your desktop
+session read ~/.profile when you logged in.
 
 If a tool is installed somewhere PdfPane does not look, name it with
 `"mutool_path"`, `"pdftoppm_path"` or `"synctex_path"`. On macOS this is

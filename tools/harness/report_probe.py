@@ -698,7 +698,8 @@ def the_setting():
     check("P-3 the Searched line is this system's alone",
           V.synctex_binary_lines(V.location_of(native_pdf))[1:]
           == ["  Searched: the PATH Sublime started with, then "
-              "/usr/local/bin, /usr/bin and /bin."]
+              "/usr/local/bin, /usr/bin, /bin, /home/linuxbrew/.linuxbrew/bin "
+              "and ~/.local/bin."]
           and V.synctex_binary_lines(V.location_of(debian_pdf))[1:] == [])
 
 

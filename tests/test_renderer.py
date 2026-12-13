@@ -8835,7 +8835,8 @@ class TestToolTexts(unittest.TestCase):
         unfound = ("To choose a mutool PdfPane did not find: PdfPane: Choose "
                    "the tools\u2026.")
         for platform_name, place, folders in (
-                ("linux", "Linux", "/usr/local/bin, /usr/bin or /bin"),
+                ("linux", "Linux", "/usr/local/bin, /usr/bin, /bin, "
+                 "/home/linuxbrew/.linuxbrew/bin or ~/.local/bin"),
                 ("darwin", "macOS", "/opt/homebrew/bin, /usr/local/bin, "
                  "/opt/local/bin or /usr/bin")):
             with on_platform(platform_name):
@@ -9041,10 +9042,13 @@ class TestNativeSearch(unittest.TestCase):
     TABLE = {
         "win32": ("the PATH Sublime started with",
                   "no mutool on the PATH Sublime started with", "Windows"),
+        # Linux's user prefixes since xplat-fix part 2 (L.2b).
         "linux": ("the PATH Sublime started with, then /usr/local/bin, "
-                  "/usr/bin and /bin",
+                  "/usr/bin, /bin, /home/linuxbrew/.linuxbrew/bin and "
+                  "~/.local/bin",
                   "no mutool on the PATH Sublime started with or in "
-                  "/usr/local/bin, /usr/bin or /bin", "Linux"),
+                  "/usr/local/bin, /usr/bin, /bin, /home/linuxbrew/.linuxbrew/"
+                  "bin or ~/.local/bin", "Linux"),
         "darwin": ("the PATH Sublime started with, then /opt/homebrew/bin, "
                    "/usr/local/bin, /opt/local/bin and /usr/bin",
                    "no mutool on the PATH Sublime started with or in "
@@ -9066,7 +9070,8 @@ class TestNativeSearch(unittest.TestCase):
             self.assertEqual(
                 renderer.native_absent("mutool or pdftoppm"),
                 "no mutool or pdftoppm on the PATH Sublime started with or in "
-                "/usr/local/bin, /usr/bin or /bin")
+                "/usr/local/bin, /usr/bin, /bin, /home/linuxbrew/.linuxbrew/bin "
+                "or ~/.local/bin")
 
     def test_s2_both_phrases_read_the_candidate_folders(self):
         with on_platform("linux"), mock.patch.dict(
@@ -9086,7 +9091,8 @@ class TestOffWindowsTexts(unittest.TestCase):
     never "the Windows mutool". Revert: verdict_remedy keyed on WINDOWS
     (the absent remedy names "inside Linux")."""
 
-    FOLDERS = {"linux": "/usr/local/bin, /usr/bin or /bin",
+    FOLDERS = {"linux": "/usr/local/bin, /usr/bin, /bin, "
+                         "/home/linuxbrew/.linuxbrew/bin or ~/.local/bin",
                "darwin": "/opt/homebrew/bin, /usr/local/bin, /opt/local/bin "
                          "or /usr/bin"}
 
@@ -10278,6 +10284,191 @@ class TestTheWindowsWalk(unittest.TestCase):
                                    "C:\\ROOT", "/p1"])
 
 
+class TestTheCandidateFolders(unittest.TestCase):
+    """L.2b of xplat-fix part 2: the candidate folders' one writer,
+    _candidate_dirs -- Linux adds Homebrew's /home/linuxbrew/.linuxbrew/bin
+    and ~/.local/bin (expanded at call time, spelled "~/.local/bin" by the
+    texts), macOS adds /Library/TeX/texbin for synctex only. Rows CD-lx,
+    CD-mac, CD-lb, CD-tex; no row asks a login shell (the guard's
+    SHELL_REFUSED stays as it was). Reverts: linuxbrew or ~/.local/bin
+    dropped (CD-lx, CD-lb red); texbin for every tool (CD-mac red);
+    _folder_said writing the expanded home (CD-lx red)."""
+
+    def setUp(self):
+        import clipboard_guard
+        self.refused = list(clipboard_guard.SHELL_REFUSED)
+        self.addCleanup(lambda: self.assertEqual(
+            clipboard_guard.SHELL_REFUSED, self.refused,
+            "a login shell was asked"))
+        self.home = tempfile.mkdtemp(prefix="pdfpane home ")
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+    def tool(self, folder, name, script):
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with open(path, "w") as f:
+            f.write(script)
+        os.chmod(path, 0o755)
+        return path
+
+    def test_cd_lx_linux(self):
+        with on_platform("linux"), mock.patch.dict(os.environ,
+                                                   {"HOME": self.home}):
+            self.assertEqual(renderer._candidate_dirs("linux", "mutool"), [
+                "/usr/local/bin", "/usr/bin", "/bin",
+                "/home/linuxbrew/.linuxbrew/bin",
+                os.path.join(self.home, ".local/bin")])
+            self.assertEqual(renderer.native_search_order("mutool"), (
+                "the PATH Sublime started with, then /usr/local/bin, "
+                "/usr/bin, /bin, /home/linuxbrew/.linuxbrew/bin and "
+                "~/.local/bin"))
+            self.assertEqual(renderer.native_absent("mutool"), (
+                "no mutool on the PATH Sublime started with or in "
+                "/usr/local/bin, /usr/bin, /bin, /home/linuxbrew/.linuxbrew/"
+                "bin or ~/.local/bin"))
+            self.assertEqual(renderer._candidate_dirs("linux", "synctex"),
+                             renderer._candidate_dirs("linux", "mutool"))
+
+    def test_cd_mac_texbin_for_synctex_only(self):
+        with on_platform("darwin"):
+            four = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin",
+                    "/usr/bin"]
+            self.assertEqual(renderer._candidate_dirs("darwin", "mutool"),
+                             four)
+            self.assertEqual(renderer._candidate_dirs("darwin", "synctex"),
+                             four + ["/Library/TeX/texbin"])
+            self.assertNotIn("texbin", renderer.native_search_order("mutool"))
+            self.assertTrue(renderer.native_search_order("synctex").endswith(
+                "/usr/bin and /Library/TeX/texbin"))
+            self.assertEqual(renderer._candidate_dirs("win32", "synctex"), [])
+
+    def test_cd_lb_a_mutool_in_local_bin(self):
+        """CD-lb: a mutool only in <home>/.local/bin, Sublime's PATH an
+        empty folder, the system folders empty (the host's /usr/bin/mutool
+        out of reach), the real _candidate_dirs: FOUND there, no shell."""
+        empty = tempfile.mkdtemp(prefix="pdfpane empty ")
+        self.addCleanup(shutil.rmtree, empty, True)
+        local = os.path.join(self.home, ".local", "bin")
+        exe = self.tool(local, "mutool", '#!/bin/sh\necho "mutool version '
+                        '1.24.0" >&2\n')
+        user = [folder for folder in renderer._CANDIDATE_DIRS["linux"]
+                if folder not in ("/usr/local/bin", "/usr/bin", "/bin")]
+        self.assertEqual(user, ["/home/linuxbrew/.linuxbrew/bin",
+                                "~/.local/bin"])
+        with on_platform("linux"), mock.patch.dict(os.environ, {
+                "HOME": self.home, "PATH": empty}), \
+                mock.patch.dict(renderer._CANDIDATE_DIRS,
+                                {"linux": [empty, empty, empty] + user}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            spec = renderer.find_tool("mutool", report=[])
+        self.assertEqual(spec.argv, [exe])
+
+    def test_cd_tex_synctex_in_texbin(self):
+        """CD-tex: macOS, synctex only in texbin (the constant redirected to
+        a temp folder, the other folders empty so the host's /usr/bin/
+        synctex is out of reach), the login shell stubbed as part 1's
+        rows do: resolve_synctex FOUND there."""
+        texbin = tempfile.mkdtemp(prefix="pdfpane texbin ")
+        empty = tempfile.mkdtemp(prefix="pdfpane empty ")
+        for folder in (texbin, empty):
+            self.addCleanup(shutil.rmtree, folder, True)
+        exe = self.tool(texbin, "synctex", "#!/bin/sh\necho 'This is SyncTeX "
+                        "command line utility, version 1.5'\n")
+        with on_platform("darwin"), mock.patch.dict(os.environ,
+                                                    {"PATH": empty}), \
+                mock.patch.object(renderer, "_TEXBIN", texbin), \
+                mock.patch.dict(renderer._CANDIDATE_DIRS,
+                                {"darwin": [empty]}), \
+                mock.patch.object(renderer, "_run_login_shell",
+                                  lambda *a, **k: ""), \
+                contextlib.redirect_stdout(io.StringIO()):
+            spec, report, _trouble, _named = renderer.resolve_synctex(
+                {"distro": None, "own": None})
+        self.assertEqual((spec.argv, report), ([exe], []))
+
+
+class TestNoShellAsked(unittest.TestCase):
+    """L.2a and L.7 of xplat-fix part 2: Linux, Windows and every WSL place
+    ask no login shell, under every answer to question 3: each row runs
+    with the guard, which refuses any `-l -c` argv; none is raised and
+    none reached _Started. Rows L-lx-none, L-lx-synctex, L-win, L-wsl.
+    Reverts: a login shell asked on linux (L-lx-none, L-lx-synctex raise
+    ShellGuardRefused); the gate open on win32 (L-win); the distro branch
+    falling through to the shell (L-wsl)."""
+
+    def setUp(self):
+        import clipboard_guard
+        self.guard = clipboard_guard
+        self.refused = list(clipboard_guard.SHELL_REFUSED)
+        self.folder = tempfile.mkdtemp(prefix="pdfpane no shell ")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.empty = tempfile.mkdtemp(prefix="pdfpane empty ")
+        self.addCleanup(shutil.rmtree, self.empty, True)
+
+    def assertNoShell(self):
+        self.assertEqual(self.guard.SHELL_REFUSED, self.refused)
+
+    def linux(self):
+        stack = contextlib.ExitStack()
+        stack.enter_context(on_platform("linux"))
+        stack.enter_context(mock.patch.dict(os.environ,
+                                            {"PATH": self.folder}))
+        stack.enter_context(mock.patch.object(
+            renderer, "_candidate_dirs", lambda p, n: [self.empty]))
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        return stack
+
+    def test_l_lx_none(self):
+        for name in ("pdftoppm", "pdfinfo", "pdftotext"):
+            path = os.path.join(self.folder, name)
+            with open(path, "w") as f:
+                f.write(_POPPLER_SCRIPT % name)
+            os.chmod(path, 0o755)
+        with self.linux():
+            found = renderer.resolve({"distro": None, "own": {}})
+            notice = renderer.tool_notice("Linux", found.backend,
+                                          found.verdicts)
+            box = notice.box("a.pdf")
+        self.assertEqual(renderer._verdict(found.verdicts[0])[2], "absent")
+        self.assertTrue(box.startswith(
+            "a.pdf opened view only, with Poppler. No mutool on the PATH "
+            "Sublime started with or in %s.\n\n" % self.empty), box)
+        self.assertNotIn("profile", box)
+        self.assertNoShell()
+
+    def test_l_lx_synctex(self):
+        with self.linux():
+            spec, report, _t, _n = renderer.resolve_synctex(
+                {"distro": None, "own": None})
+        self.assertEqual((spec, report), (None, []))
+        self.assertNoShell()
+
+    def test_l_win(self):
+        answers = [(_sh("mutool"), _names(_UBU, "/usr/bin/mutool")),
+                   (_dd(_UBU, "/usr/bin/mutool", "-v"), _OK)]
+        with _on("win32", answers) as (runs, lines, asked), \
+                mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                                  lambda *a, **k: (0, "ok\n", "")):
+            found = renderer.resolve({"distro": None, "own": {},
+                                      "maps": {}})
+        self.assertEqual(found.verdicts[1][2], "found")
+        self.assertFalse([argv for argv in runs.calls
+                          if argv[1:3] == ["-l", "-c"]])
+        self.assertNoShell()
+
+    def test_l_wsl(self):
+        answers = [(_dd(_DEB, "mutool", "-v"), _OK)]
+        with _on("win32", answers) as (runs, lines, asked), \
+                mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                                  lambda *a, **k: (0, "ok\n", "")):
+            found = renderer.resolve({"distro": _DEB, "own": {},
+                                      "cross": {}})
+        self.assertEqual(found.verdicts[0][2], "found")
+        self.assertFalse([argv for argv in runs.calls
+                          if argv[1:3] == ["-l", "-c"]])
+        self.assertNoShell()
+
+
 class TestPopplerName(unittest.TestCase):
     """XP-PN (X-POPPLER-NAME, xplat-fix part 1 §E): an absent Poppler
     verdict names the tool that is missing -- pdfinfo when pdftoppm
@@ -10290,7 +10481,8 @@ class TestPopplerName(unittest.TestCase):
         answers = [(["pdftoppm", "-v"], _POPPLER_OK["pdftoppm"])]
         for platform_name, place, sentence in (
                 ("linux", "Linux", "No mutool or pdfinfo on the PATH Sublime "
-                 "started with or in /usr/local/bin, /usr/bin or /bin."),
+                 "started with or in /usr/local/bin, /usr/bin, /bin, "
+                 "/home/linuxbrew/.linuxbrew/bin or ~/.local/bin."),
                 ("win32", "Windows", "No mutool or pdfinfo on the PATH Sublime "
                  "started with.")):
             with self.subTest(platform=platform_name):

@@ -500,8 +500,8 @@ PDFTOPPM_LINE = ("pdftoppm_path is set to '/opt/nope/pdftoppm', which does "
 #: (c)'s text off Windows (xplat-fix part 1 §E): R-TEXT's, as on Windows --
 #: the verdicts (each place's absent tools once), then the remedies;
 #: LINUX_HELP and WIN_HELP, the install commands, are gone.
-SEARCHED = ("the PATH Sublime started with or in /usr/local/bin, /usr/bin or "
-            "/bin")
+SEARCHED = ("the PATH Sublime started with or in /usr/local/bin, /usr/bin, "
+            "/bin, /home/linuxbrew/.linuxbrew/bin or ~/.local/bin")
 NO_PDFTOPPM = "no pdftoppm on " + SEARCHED
 UNFOUND = "To choose a mutool PdfPane did not find: %s." % R.CHOOSE_TOOLS
 FIX_MUTOOL = "Fix or clear mutool_path (%s)." % R.CHOOSE_TOOLS
@@ -818,7 +818,8 @@ SYNC_TWIN = ("synctex_path is set to %r, a path inside WSL, which "
 NOT_FOUND = ["  NOT FOUND. Install TeX Live or MiKTeX, or set "
              "\"synctex_path\".",
              "  Searched: the PATH Sublime started with, then /usr/local/bin, "
-             "/usr/bin and /bin."]
+             "/usr/bin, /bin, /home/linuxbrew/.linuxbrew/bin and "
+             "~/.local/bin."]
 NOT_FOUND_WIN = NOT_FOUND[:1] + [
     "  Searched: the PATH Sublime started with, then WSL's default "
     "distribution, if there is one."]

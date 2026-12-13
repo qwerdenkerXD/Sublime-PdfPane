@@ -1884,16 +1884,37 @@ _CANDIDATE_DIRS = {
     # Homebrew on Apple silicon and on Intel, MacPorts, then the system.
     "darwin": ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin",
                "/usr/bin"],
-    "linux": ["/usr/local/bin", "/usr/bin", "/bin"],
+    # The system first, then the user prefixes (xplat-fix part 2, L.2b):
+    # Homebrew on Linux (its installer writes its PATH line into ~/.bashrc
+    # or ~/.zshrc, which a desktop session does not read) and ~/.local/bin
+    # (pipx, user installs).
+    "linux": ["/usr/local/bin", "/usr/bin", "/bin",
+              "/home/linuxbrew/.linuxbrew/bin", "~/.local/bin"],
 }
+#: MacTeX's links, a macOS candidate folder for synctex only (N-b).
+_TEXBIN = "/Library/TeX/texbin"
+#: ~/.local/bin as the texts spell it (_folder_said).
+_USER_BIN = "~/.local/bin"
 
 
 def _candidate_dirs(platform_name, name):
     """The candidate folders of this system's own search for the tool
     `name` on `platform_name`, in find_tool's order: the one writer of
-    them, read at call time (xplat-fix part 2, section 0S 2). None on
-    Windows."""
-    return list(_CANDIDATE_DIRS.get(platform_name, []))
+    them, read at call time (xplat-fix part 2, section 0S 2 and L.2b), a
+    leading "~" expanded. None on Windows; on macOS /Library/TeX/texbin
+    last for "synctex" only."""
+    folders = [os.path.expanduser(folder) if folder.startswith("~")
+               else folder for folder in _CANDIDATE_DIRS.get(platform_name,
+                                                             [])]
+    if platform_name == "darwin" and name == "synctex":
+        folders.append(_TEXBIN)
+    return folders
+
+
+def _folder_said(folder):
+    """A candidate folder as a text spells it: ~/.local/bin as
+    "~/.local/bin", every other folder as written."""
+    return _USER_BIN if folder == os.path.expanduser(_USER_BIN) else folder
 
 
 def _native_search(name="mutool"):
@@ -1919,6 +1940,7 @@ def native_search_order(name="mutool"):
     and "Searched: X" say it: "the PATH Sublime started with, then
     /usr/local/bin, /usr/bin and /bin"; the PATH alone on Windows."""
     path, folders = _native_search(name)
+    folders = [_folder_said(folder) for folder in folders]
     return "%s, then %s" % (path, _listed(folders, "and")) if folders \
         else path
 
@@ -2067,6 +2089,7 @@ def native_absent(names, name=None):
     first tool's (only "synctex" has folders of its own, and it is never
     merged)."""
     path, folders = _native_search(name or names.split(" or ")[0])
+    folders = [_folder_said(folder) for folder in folders]
     if not folders:
         return "no %s on %s" % (names, path)
     return "no %s on %s or in %s" % (names, path, _listed(folders, "or"))
