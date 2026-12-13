@@ -271,6 +271,10 @@ class FakeViewer:
         # a Save As with the document still there is never taken for a
         # rename of it (follow_rename).
         self.identity = savenet.identity(os.stat(pdf))
+        # Its claim, from the same stat: a loaded Viewer has claimed the
+        # file it read (Viewer._claim: version (gen, (mtime_ns, size))),
+        # which the save net's cause compares (_failed_cause).
+        self.version = (1, V.file_state(pdf))
         # The text index's state, which a Save As resets once its copy went
         # over (C-11).
         self.index_state = "absent"
@@ -305,9 +309,23 @@ class FakeViewer:
     def _relay_if_mine(self):
         """X's end relays a host line a save cleared: none here."""
 
+    @property
+    def claim(self):
+        """Viewer.claim: the file this tab's document is of."""
+        return self.version[1]
+
+    @property
+    def claim_gen(self):
+        return self.version[0]
+
     def buffer_is_ours(self):
         """The tab's buffer is its page lines: a Save As of any other is
         refused (C1, step 8b)."""
+        return True
+
+    def buffer_was_written(self):
+        """Viewer.buffer_was_written: the buffer is the page lines this tab
+        last wrote (the save's capture asks it, _capture)."""
         return True
 
     def write_copy(self, into, sizes=None, whole=None, named=None):
@@ -458,8 +476,12 @@ listener.on_pre_save(broken)
 listener.on_post_save(broken)
 check("a failed Save As leaves the tab on the document it was on",
       broken.file_name() == pdf, broken.file_name())
+# The PDF is the file the tab read (its claim) and is writable, so the
+# save net's cause is "other": Rule U keeps "is unchanged" (v10-F1).
 check("and says so, rather than reporting a copy nobody has",
-      bool(MESSAGES) and "could not write" in MESSAGES[-1],
+      MESSAGES[-1:] == ["PdfPane: could not write the copy nowhere.pdf (no "
+                        "room on device) -- nothing was written there, and "
+                        "slides.pdf is unchanged"],
       repr(MESSAGES[-1:]))
 check("and writes nothing at the path that was named",
       not os.path.exists(os.path.join(tmp, "nowhere.pdf")))
