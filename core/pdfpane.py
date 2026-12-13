@@ -4316,18 +4316,27 @@ class PdfPaneListener(sublime_plugin.EventListener):
             result = viewer.write_copy(made, sizes, whole=whole,
                                        named=os.path.basename(target))
         except Exception as e:
-            if getattr(e, "save_cause", None) not in ("tool", "tool gone"):
-                # The tab's tool's refusal (R-TOOLSAVE) is no fault to trace.
+            if not (isinstance(e, R.ChangedOnDisk)
+                    or getattr(e, "save_cause", None)):
+                # An exception that names the save net's cause -- ChangedOnDisk
+                # or a save_cause -- is no fault to trace (v10-F3).
                 traceback.print_exc()
             for path in (made, whole_path):
                 try:
                     os.unlink(path)
                 except OSError:
                     pass
+            cause = self._failed_cause(viewer, ours, e)
+            # Rule U (v10-F1): "<pdf> is unchanged" only where the save net's
+            # cause leaves the PDF the file the tab read (or, with no claim,
+            # still there); for a PDF moved or gone, PdfPane's own act.
             message = ("PdfPane: could not write the copy %s%s -- nothing "
-                       "was written there, and %s is unchanged"
+                       "was written there, and %s %s"
                        % (os.path.basename(target), declined.reason(e),
-                          os.path.basename(ours)))
+                          os.path.basename(ours),
+                          "was not written" if cause in (
+                              "changed", "no eof", "unread", "missing")
+                          else "is unchanged"))
             print("PdfPane: could not write the copy %s: %s"
                   % (os.path.basename(target), e))
             print(message)
@@ -4345,7 +4354,6 @@ class PdfPaneListener(sublime_plugin.EventListener):
             # (R-TOOLSAVE), with what can on the console. Otherwise "copy
             # failed": PdfPane's own copy, never the target, which was not
             # touched (batch 2, item 1).
-            cause = self._failed_cause(viewer, ours, e)
             said = V.cannot_write_said(viewer, cause, e)
             if said:
                 print(said)

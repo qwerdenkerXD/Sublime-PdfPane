@@ -33008,6 +33008,105 @@ def _():
           repr((left, said[-600:])))
 
 
+#: Row 99951's arms whose PDF is not the file the tab read, or is gone:
+#: the save net's cause is "changed", "no eof", "unread" or "missing".
+V10_MOVED = ("changed", "unread", "no eof", "noclaim gone", "fault+changed",
+             "oserror gone")
+
+
+@row(99951, [("changed", True), ("changed", False), ("unread", True),
+             ("no eof", True), ("fault", True), ("repaired", True),
+             ("noclaim gone", False), ("fault+changed", True),
+             ("oserror gone", True)])
+def _(arm, marked):
+    """v10-F1 (Rule U): a refused Save As copy says "<pdf> is unchanged"
+    only when the save net's cause is not one of the PDF-moved ones
+    ("changed", "no eof", "unread", "missing"); for those it says "<pdf>
+    was not written". v10-F3 (Rule T): no traceback when the exception
+    names the save net's cause (ChangedOnDisk, a save_cause); every other
+    one -- a planted fault, an OSError -- keeps it, whatever the stat
+    finds after. Reverts: the tail always "is unchanged" -> the six moved
+    arms; Rule U without "missing" -> noclaim gone; master's trace
+    condition -> changed, unread, no eof, repaired; never trace -> fault,
+    noclaim gone, fault+changed, oserror gone; trace by the derived cause
+    -> fault+changed, oserror gone."""
+    tag = "row 99951 (%s, %s)" % (arm, "a mark" if marked else "no mark")
+    if arm == "repaired":
+        path, view, viewer = _repaired_tab("v10 repaired.pdf")
+        target = os.path.join(folder(), "v10 repaired link.pdf")
+        os.link(path, target)
+    else:
+        # Long names: an errno text naming the path is over the bar's 100
+        # characters whatever TMPDIR is ("see the console").
+        slug = arm.replace(" ", "").replace("+", "")
+        path = copy_of("v10 %s, the PDF this tab read.pdf" % slug, SMALL)
+        view, viewer = open_tab(path)
+        annots_ready(viewer)
+        if marked:
+            mark(viewer)
+        target = os.path.join(folder(), "v10 copy %s.pdf" % slug)
+    pdf, name = os.path.basename(path), os.path.basename(target)
+    real = V.complete_on_disk
+    if arm in ("changed", "unread", "no eof", "fault+changed"):
+        shutil.copyfile(FIXTURE, path)          # another program's file
+    if arm in ("unread", "no eof"):
+        V.complete_on_disk = lambda p: None if arm == "unread" else False
+    if arm in ("fault", "fault+changed"):
+        def failing(*args, **kwargs):
+            raise RuntimeError("planted (the probe): write_copy")
+        viewer.write_copy = failing
+    elif arm == "oserror gone":
+        def gone(*args, **kwargs):
+            os.unlink(path)
+            raise FileNotFoundError(2, "No such file or directory", path)
+        viewer.write_copy = gone
+    elif arm == "noclaim gone":
+        viewer._claim(None)
+        os.unlink(path)
+    got = []
+    try:
+        printed = _both_streams(lambda: got.append(save_as(view, target)))
+    finally:
+        V.complete_on_disk = real
+        viewer.__dict__.pop("write_copy", None)
+    said = got[0]
+    view.buf.name = path
+    reason = {
+        "changed": " (%s changed on disk since this tab read it)" % pdf,
+        "unread": " (%s changed on disk since this tab read it)" % pdf,
+        "no eof": " (%s changed on disk since this tab read it)" % pdf,
+        "fault": " (planted (the probe): write_copy)",
+        "fault+changed": " (planted (the probe): write_copy)",
+        "repaired": " (mutool refused to add to a copy of %s)" % pdf,
+        "noclaim gone": " -- see the console",
+        "oserror gone": " -- see the console"}[arm]
+    tail = "was not written" if arm in V10_MOVED else "is unchanged"
+    want = ("PdfPane: could not write the copy %s%s -- nothing was written "
+            "there, and %s %s" % (name, reason, pdf, tail))
+    copy_lines = [m for m in said
+                  if m.startswith("PdfPane: could not write the copy")]
+    check("%s: the bar's line, its tail by cause (Rule U)" % tag,
+          copy_lines == [want]
+          and not (arm in V10_MOVED
+                   and any("is unchanged" in m for m in said))
+          and (arm == "repaired" or not os.path.exists(target)),
+          repr((copy_lines, want)))
+    traced = arm in ("fault", "noclaim gone", "fault+changed",
+                     "oserror gone")
+    check("%s: %s (Rule T), the console's copy line kept"
+          % (tag, "a Traceback" if traced else "no Traceback"),
+          ("Traceback" in printed) == traced
+          and ("PdfPane: could not write the copy %s: " % name) in printed,
+          repr(printed[-600:]))
+    cause = {"changed": "changed", "unread": "unread", "no eof": "no eof",
+             "repaired": "repaired", "fault+changed": "changed",
+             "oserror gone": "unread"}.get(arm)
+    if cause is not None and marked:
+        check("%s: the save line is the %s line" % (tag, cause),
+              line(view) == savenet.status_line(cause, 1, pdf),
+              repr(line(view)))
+
+
 # An arm that raised: NOT RUN when it is a mutool.exe 1.28.5 arm and the
 # error carries WSL's interop signature (tools/harness/interop.py), else a
 # FAIL. The arms the outage kept from running, for RESULT.

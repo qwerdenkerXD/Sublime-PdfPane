@@ -11945,9 +11945,11 @@ class Viewer:
             if getattr(e, "save_cause", None) == "repaired":
                 # mutool refused the append onto the byte copy of a file
                 # it had to repair (EOF 3.1): named by the tab's file, never
-                # by PdfPane's temp copy mutool was run on -- and not
-                # chained to the error that named it, or the console's
-                # traceback would name the temp copy all the same.
+                # by PdfPane's temp copy mutool was run on. `from None`
+                # drops the error that named the temp copy from this one's
+                # context. _save_as_copy prints no traceback for this
+                # refusal (v10-F3); before that, the chained traceback
+                # showed the temp copy's name (the eof rig's F3).
                 raise R._repaired_file(self.path, copy=True) from None
             raise
 
