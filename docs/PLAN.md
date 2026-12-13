@@ -355,15 +355,15 @@ the natural write of a Viewer's close or an unload); RC-9b on 4215; Hand delete 
 status line, page 37 back after the restart); Disable every run, `places.json` equal. Enable, Upgrade and Upgrade
 place failed only on the older finding below (master shows it too), never on the removal.
 
-## Cross-platform fixes, part 2, steps (a) and (b): what failed at the native place, the Windows walk, the Linux user folders  *(built 2026-12-13, branch `xplat-part2`)*
+## Cross-platform fixes, part 2, steps (a), (b) and (e): what failed at the native place, the Windows walk, the Linux user folders  *(built 2026-12-13, branches `xplat-part2` and `xplat-e`)*
 
 **What and why.** The spec is `~/.claude-scratch/pdfpane/xplat-fix/part2.md` (rev 4.1: attacked three rounds,
-spec-checked; §S-§S4 settle every finding). Its build order's steps (a) and (b) are built, under every answer to
+spec-checked; §S-§S4 settle every finding). Its build order's steps (a), (b) and (e) are built, under every answer to
 his three questions; question 2 is built as option A (a kill at start is noted once; §F.11's option B is a later
 delta). Not built: (b-a)/(b-b) (macOS's login shell, his question 3, after VERIFY LX3 -- until then master's darwin
-`command -v` step ships as it is, and no text names the shell), (c) §K (his question 1), (d) §Q (after G6; G6 answered
-2026-12-13 on the fix, v35: *Cross-platform fixes, part 1*, *On the dev rig (v35)*), (e)
-F.10 (after W2; W2 answered 2026-12-13, its second branch: *On the dev rig* below).
+`command -v` step ships as it is, and no text names the shell), (c) §K (his question 1) and (d) §Q (after G6; G6
+answered 2026-12-13 on the fix, v35: *Cross-platform fixes, part 1*, *On the dev rig (v35)*). Step (e), F.10 and
+v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2).
 
 **His rules it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "Generic + README"
 (no install command in any new text); box b / b′ at a PDF's first open on every OS; the severity rule (a lying
@@ -444,6 +444,10 @@ for are red under their reverts too: the console's stderr detail, the tail's `_d
 stage check, a set path's JavaScript failure keeping its line, and a hanging Poppler sibling named by the short
 form. Every row that could start a shell under a revert runs with HOME, ENV, BASH_ENV and ZDOTDIR an empty
 folder's.
+Step (e): test_renderer `TestNativeFailed` F-nt, F-nt-names, F-nt-edges, F-nt-set, F-nt-ver, F-nt-tail, F-nt-b,
+F-nt-wsl, F-nt-pop and F-nt-norend (a faked win32 world, no spawn), `TestUnstartable` U-walk-dir; tool_trouble_probe
+F-pick-nt and tt-nt; matches_probe PZ-nt. Rewritten by design: test_f3's status subtest (now rc 1; the status case is
+F-nt-norend). Its reverts ran the same way (evidence in `xplat-e/rev/`).
 
 **Declared** (the design's, class 3): X-SEARCH-NO-PATH, X-TAIL-FIRST, X-WRAPPED-SIGNAL, X-MIXED-FAILED,
 X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (option A; and F.10's statuses other than 0xC0000135 (a crash, low memory, a
@@ -470,7 +474,8 @@ reads absent; the texts name only the places searched). Step (e)'s, the coordina
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
 folders; the "clipped?" boxes run once more with the longest new phrase. LX3, LA1/L1-L5, FQ1/FQ2 and the G4 arm
 wait for their steps. README says a user-prefix mutool is found only when none comes first, and that
-`"mutool_path"` is always preferred.
+`"mutool_path"` is always preferred. Step (e) adds [dev rig] F10 (a mutool.exe missing a DLL first on the PATH, a
+set path to it, and a crashing one), run after landing.
 
 **On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's W1 and W2, *Answered*;
 `~/.claude-scratch/pdfpane/v32/answers.md`).** Every run behind the rig's box watch; no box in any run.

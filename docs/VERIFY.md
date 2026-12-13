@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**102 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
+**103 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1045,9 +1045,12 @@ also runs once with part 2's longest phrase: a mutool whose shared library is go
 missing (N2's hint, "…; the file is there, but its #! interpreter or loader may be missing, or its #! line may
 end in a carriage return").
 
+Step (e) (F.10) adds [dev rig] F10. Headless: test_renderer F-nt rows and U-walk-dir, tool_trouble_probe F-pick-nt
+and tt-nt, matches_probe PZ-nt.
+
 The dev rig answered W1 and W2 on master 7874807 (2026-12-13, 4215 ×2 + 4213, v32;
 `~/.claude-scratch/pdfpane/v32/answers.md`; *Answered*). W1's directory arm differs from `spawn_sees` (v32-W1E, PLAN
-*Cross-platform fixes, part 2*, open). G6 found that the no-renderer panel never shows (v32-F1, PLAN *Cross-platform
+*Cross-platform fixes, part 2*: class 3, declared X-WALK-DIR). G6 found that the no-renderer panel never shows (v32-F1, PLAN *Cross-platform
 fixes, part 1*: fixed, PLAN *The no-renderer quick panel shows*); the same code runs on macOS and Linux, so G2
 showed no panel either before the fix. The dev rig's rerun on the fix passed 3/3, with a hookless control, on master
 523a927 (2026-12-13, 4215 ×2 + 4213, v35; `~/.claude-scratch/pdfpane/v35/answers.md`; *Answered*).
@@ -1141,6 +1144,35 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       (`brew install poppler`); `cp "$(brew --prefix)/bin/mutool" /tmp/mt && codesign --remove-signature /tmp/mt`,
       then `"mutool_path": "/tmp/mt"`. **Send:** the box's first paragraph, which shows the signal. Clear the setting
       and remove the file afterwards.
+- [ ] [dev rig] **F10, a Windows mutool that starts and cannot load a DLL, and one that crashes** (part 2, F.10;
+      texts: F-nt, F-nt-set, F-nt-names). Behind the box watch. **Programs:** a PE32+ console program from
+      `~/.claude-scratch/pdfpane/v32/tools/mkpe.py`, extended with a second import descriptor (the rig agent's tool
+      change), importing `KERNEL32.dll` and `zzpdfpane-missing.dll`; W2's
+      `~/.claude-scratch/pdfpane/v32/fx/pe/crash_av.exe`. **Gates before the first run:** the job reads the import
+      table (exactly those two DLLs); no file `zzpdfpane-missing.dll` is in the copy's folder, the cwd or any folder of
+      `_create_process_folders("mutool.exe")`; after the setup `spawn_sees("mutool")` names the copy. **Setup:** the
+      copy as `mutool.exe` in the run's scratch `bin`, first on the launched Sublime's PATH (`path_first`, as G1w); no
+      PdfPane setting; a fresh session with no Windows key in `notices.json`.
+      (1) Open a Windows PDF. **Works:** the box watch sees no loader box; the box's lead is "a.pdf is on Windows.
+      PdfPane could not use the Windows mutool (it ended with status 0xC0000135, a missing DLL, before it answered),
+      so PdfPane opened the PDF with Ubuntu-24.04's mutool (1.23.10), WSL's default distribution."; its last paragraph
+      "Fix what keeps the Windows mutool from working, then restart Sublime. To choose another mutool: PdfPane: Choose
+      the tools…."; "Install mutool for Windows" nowhere in it; the bar "a.pdf: Ubuntu-24.04's mutool (the Windows
+      mutool could not be used; slower saves of large PDFs)"; `notices.json` holds one new key whose Windows verdict
+      is `["Windows", "unstartable", "", "ended with status 0xC0000135, a missing DLL, before it answered"]`.
+      **Record:** the time from the copy's spawn to the box.
+      (2) Restart the rig's Sublime, the same PATH. **Works:** no box, the same bar.
+      (3) The PATH as Sublime's own (no `path_first`), `"mutool_path"` set to the copy's full path, a fresh session.
+      **Works:** the console line "PdfPane: mutool_path is set to '<the copy, as %r shows it>', which could not be used
+      (it ended with status 0xC0000135, a missing DLL, before it answered). Fix or clear that setting (PdfPane: Choose
+      the tools…)." (on Windows no "will not fall back" clause); the box's lead "a.pdf is on Windows. mutool_path is
+      set to '<…>', which could not be used (it ended with status 0xC0000135, a missing DLL, before it answered), so
+      PdfPane opened the PDF with Ubuntu-24.04's mutool (1.23.10), WSL's default distribution."; the bar "a.pdf:
+      Ubuntu-24.04's mutool (mutool_path does not work; slower saves of large PDFs)".
+      (4) `crash_av.exe` as the copy, setup as (1), a fresh session. **Works:** the lead names "(it ended with status
+      0xC0000005, a crash, before it answered)"; no WER dialog. **Record:** the time to the box (W2: about 1 s of WER).
+      **Cleanup:** every copy deleted; the PATH, the setting and `notices.json` restored. The rig records the box's
+      frames; an eye box for him ("is the lead clipped?") is added beside this one after the run, as G1w's was.
 - [ ] **G6's panel, by your eye** (the dev rig's rerun on the fixed build, master 523a927, its measured half
       *Answered*; v32-F1). The crop `~/.claude-scratch/pdfpane/v35/shots/g6-panel-crop.png` (pixel-identical in all
       8 panel shots, 4 runs × 2, both builds, with the probe's hook and without, and to v32's replay crop); the full
