@@ -6759,6 +6759,30 @@ def _():
           in head, head)
 
 
+@row("PZ-nt")
+def _():
+    """xplat-fix part 2, F.10, PZ-win's twin: on Windows a native synctex
+    whose -v ends with a status (0xC0000135, a missing DLL) takes the
+    permanent row: "PdfPane could not use the Windows synctex (it ended
+    with status ...) -- fix it or set "synctex_path", then Find All
+    again". Revert: F.10's branch removed."""
+    def find(name, override=None, probe_login_shell=True, report=None,
+             **kw):
+        # Read on Windows, the only OS that produces a status.
+        real_platform, sys.platform = sys.platform, "win32"
+        try:
+            report.append(R._probe_failure(0xC0000135, b"", b"", None,
+                                           name="synctex", native=True))
+        finally:
+            sys.platform = real_platform
+        return None
+    probe, head = _pause_head(find, platform_name="win32")
+    check("PZ-nt Find All: the permanent row, the status named",
+          "source links: PdfPane could not use the Windows synctex (it ended "
+          "with status 0xC0000135, a missing DLL, before it answered) -- fix "
+          "it or set \"synctex_path\", then Find All again" in head, head)
+
+
 @row("F-broken-refusal")
 def _():
     """xplat-fix part 2: a set synctex_path that started and was killed

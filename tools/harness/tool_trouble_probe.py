@@ -795,6 +795,13 @@ SYNC_KILLED = ('  FAILED: PdfPane could not use synctex (it ended by SIGKILL '
 SYNC_WIN_LAUNCH = ('  FAILED: PdfPane could not start the Windows synctex '
                    '(PermissionError: [WinError 5] Access is denied) -- asked '
                    'again at each use; fix it, or set "synctex_path".')
+#: tt-nt (xplat-fix part 2, F.10; PZ-nt's twin): a native Windows synctex
+#: whose -v ends with a status (0xC0000135, a missing DLL) takes the same
+#: permanent row, "could not use".
+SYNC_WIN_STATUS = ('  FAILED: PdfPane could not use the Windows synctex (it '
+                   'ended with status 0xC0000135, a missing DLL, before it '
+                   'answered) -- asked again at each use; fix it, or set '
+                   '"synctex_path".')
 SYNC_TWIN = ("synctex_path is set to %r, a path inside WSL, which "
              "could not be started (WSL: Permission denied)." % WSL_BIN
              + FIX_WIN)
@@ -923,6 +930,20 @@ def _():
         R._run_login_shell = real_shell
     check("tt6 U absent, macOS: Searched names its folders", got
           == NOT_FOUND_MAC, repr(got))
+
+
+@row("tt-nt")
+def _():
+    """tt-nt (xplat-fix part 2, F.10; PZ-nt's twin): a native Windows
+    synctex whose -v ends with a status (0xC0000135) is not absent:
+    Status's binary line is L.5's permanent row, "could not use".
+    Revert: F.10's branch removed (NOT FOUND)."""
+    with synctex_world({}, dict(platform="win32", answers={
+            ("synctex", "-v"): (0xC0000135, b"", b"", None),
+            wsl("synctex"): wsl_absent("synctex")})):
+        got = status_tab()
+    check("tt-nt a Windows synctex that ended with a status: could not use",
+          got == [SYNC_WIN_STATUS], repr(got))
 
 
 @row("tt7")
@@ -2144,6 +2165,25 @@ def _():
               "mutool_path is set to '/opt/x/mutool', which could not be used "
               "(it exited with code 127: /usr/bin/env: 'python3': No such "
               "file or directory). Fix or clear"), repr(found))
+
+
+@row("F-pick-nt")
+def _():
+    """xplat-fix part 2, F.10, F-pick's Windows twin: the real
+    probe_tool_entry in a win32 world, a typed mutool whose -v ends with
+    0xC0000135 (a missing DLL): ENTRY_WRONG, "which could not be used (it
+    ended with status ...)". Revert: F.10's branch removed ("which does not
+    run as mutool")."""
+    reset()
+    path = "C:\\x\\mutool.exe"
+    broken = {(path, "-v"): (0xC0000135, b"", b"", None)}
+    with world(broken, "win32"), contextlib.redirect_stdout(io.StringIO()):
+        found = V.probe_tool_entry(R.NATIVE, "", "mutool", path)
+    check("F-pick-nt a Windows status: ENTRY_WRONG, which could not be used",
+          found[0] == R.ENTRY_WRONG and found[1].startswith(
+              "mutool_path is set to 'C:\\\\x\\\\mutool.exe', which could "
+              "not be used (it ended with status 0xC0000135, a missing DLL, "
+              "before it answered). Fix or clear"), repr(found))
 
 
 @row("F-note")

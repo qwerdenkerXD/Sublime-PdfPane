@@ -1717,15 +1717,18 @@ class Reason(str):
 
     A native probe's failure (xplat-fix part 2, section 0S) also says its
     `stage`: "start" (a launch error), "run" (the tool started and could
-    not work: `killed`, the signal's number, or `exited`, its exit code
-    126 or 127 off Windows) or "js" (mutool's JavaScript check); None for
-    a timeout and for every run through wsl.exe. `tail` is the stderr line
+    not work: `killed`, the signal's number, `exited`, its exit code 126
+    or 127 off Windows, or `status`, the Windows exit status it ended
+    with -- an NTSTATUS error, 0xC0000000–0xFFFFFFFF with bit 28 clear,
+    F.10) or "js" (mutool's JavaScript check); None for a timeout and for
+    every run through wsl.exe. `tail` is the stderr line
     a text quotes (_stderr_tail), and `detail` the whole decoded stderr,
     for the console. _permanent tells a failure a restart cannot help
     from one it can."""
 
     def __new__(cls, reason, detail="", kind="failed", launch=None,
-                after=None, stage=None, killed=None, exited=None, tail=None):
+                after=None, stage=None, killed=None, exited=None, tail=None,
+                status=None):
         self = str.__new__(cls, reason)
         self.detail = detail
         self.kind = kind
@@ -1734,17 +1737,20 @@ class Reason(str):
         self.stage = stage
         self.killed = killed
         self.exited = exited
+        self.status = status
         self.tail = tail
         return self
 
 
 def _permanent(reason):
     """Is this a failure a restart cannot help (xplat-fix part 2, F.2): a
-    launch error, a kill, or exit 126/127 off Windows? A timeout, WSL's
-    own diagnostic and a plain str are not."""
+    launch error, a kill, exit 126/127 off Windows, or a Windows exit
+    status (F.10)? A timeout, WSL's own diagnostic and a plain str are
+    not."""
     return bool(getattr(reason, "launch", None)
                 or getattr(reason, "killed", None)
-                or getattr(reason, "exited", None))
+                or getattr(reason, "exited", None)
+                or getattr(reason, "status", None))
 
 
 def permanent_failure(reason):
@@ -1777,7 +1783,7 @@ def entry_kind(reasons, otherwise, native=False, search=False):
     gives "own_failed" for a search (`search`, no setting) and "failed"
     for a set path; else the first permanent one (_permanent) gives
     "unstartable" (stage "start", a launch error) or "broken" (stage
-    "run": a kill, or exit 126/127 off Windows).
+    "run": a kill, exit 126/127 off Windows, or a Windows exit status).
 
     Through wsl.exe, as always: "failed" when one failed other than by a
     launch error, then "failed" for a launch error too (it is wsl.exe's
@@ -2105,6 +2111,18 @@ KILLED_AFTER_VERSION = "printed its version, then ended by %s"
 #: could not run (a missing #! interpreter through env, a missing shared
 #: library, a wrapper's missing program).
 EXITED = "exited with code %d"
+#: A native probe that ended with a Windows exit status (xplat-fix part 2,
+#: F.10): an NTSTATUS error, 0xC0000000–0xFFFFFFFF with bit 28 clear (a
+#: program's own exit(-n) has it set: it answered on purpose). It started,
+#: and could not work: a missing DLL, a crash, a fail-fast. W2 measured the
+#: three named here, with no box under Sublime's error mode 0x8001; any
+#: other status is shown bare (0xC000007B too: a damaged image gives it as
+#: well). The words come from _status_words alone.
+STATUS = "ended with status %s before it answered"
+STATUS_AFTER_VERSION = "printed its version, then ended with status %s"
+STATUS_NAMES = {0xC0000135: "a missing DLL",          # STATUS_DLL_NOT_FOUND
+                0xC0000005: "a crash",                # ACCESS_VIOLATION
+                0xC0000409: "a crash"}                # every __fastfail
 #: N2's hint (F.2): a FileNotFoundError for a file that is there. One
 #: fixed text, true for every cause; never in the note key.
 N2_HINT = ("; the file is there, but its #! interpreter or loader may be "
@@ -2112,6 +2130,21 @@ N2_HINT = ("; the file is there, but its #! interpreter or loader may be "
 #: The stderr tail's length in a text (F.2, frozen).
 TAIL_WIDTH = 200
 _CONTROL_RE = re.compile("[\x00-\x1f\x7f]")
+
+
+def _status_words(rc, version=False):
+    """A Windows exit status's words (F.10), the one writer of its hex
+    (0x and eight upper-case digits) and its name: "ended with status
+    0xC0000135, a missing DLL, before it answered", bare for a status
+    with no name; after a version (T11) "printed its version, then ended
+    with status 0xC0000005, a crash"."""
+    said = "0x%08X" % rc
+    name = STATUS_NAMES.get(rc)
+    if name:
+        said += ", " + name
+    if version:
+        return STATUS_AFTER_VERSION % said
+    return STATUS % (said + "," if name else said)
 
 
 def _signal_name(number):
@@ -2163,12 +2196,14 @@ def _version_of(name, argv, timeout=None, report=None, seen=None):
     """Probe `argv -v`; return the version string, or None if it isn't the
     tool. With `report`, a list, a probe that FAILED -- timed out, killed,
     could not start for a reason other than not being there, exited
-    126/127 natively off Windows, or WSL itself reporting an error --
-    appends its short reason: that is not "no such tool" (find-all 8.2,
-    v3.15). The result is the same either way. With `seen`, a dict, the
-    run itself is kept there (rc, out, err, how), for a caller that must
-    say why a path did not answer (find_tool's WSL override). `timeout`
-    defaults to PROBE_TIMEOUT, read at call time."""
+    126/127 natively off Windows, ended natively with a Windows exit
+    status (F.10), or WSL itself reporting an error -- appends its short
+    reason: that is not "no such tool" (find-all 8.2, v3.15); a kill or a
+    status after the version was printed says so (T11). The result is the
+    same either way. With `seen`, a dict, the run itself is kept there
+    (rc, out, err, how), for a caller that must say why a path did not
+    answer (find_tool's WSL override). `timeout` defaults to
+    PROBE_TIMEOUT, read at call time."""
     if timeout is None:
         timeout = PROBE_TIMEOUT
     rc, raw_out, raw_err, how = run_raw(list(argv) + ["-v"], timeout=timeout)
@@ -2180,12 +2215,17 @@ def _version_of(name, argv, timeout=None, report=None, seen=None):
     if report is not None:
         reason = _probe_failure(rc, raw_out, raw_err, how, timeout, name=name,
                                 native=_native_argv(argv))
-        if getattr(reason, "killed", None) and re.search(
+        if (getattr(reason, "killed", None)
+                or getattr(reason, "status", None)) and re.search(
                 pattern, out + "\n" + err, re.I):
-            # It started and said its version, then died (T11).
-            reason = Reason(KILLED_AFTER_VERSION % _signal_name(
-                reason.killed), detail=reason.detail, stage="run",
-                killed=reason.killed, tail=reason.tail)
+            # It started and said its version, then died (T11) or ended
+            # with a Windows status (F.10).
+            words = _status_words(reason.status, version=True) \
+                if reason.status else \
+                KILLED_AFTER_VERSION % _signal_name(reason.killed)
+            reason = Reason(words, detail=reason.detail, stage="run",
+                            killed=reason.killed, status=reason.status,
+                            tail=reason.tail)
         if reason is not None:
             report.append(reason)
             _console_stderr(name, argv, reason)
@@ -2215,16 +2255,20 @@ def _console_stderr(name, argv, reason):
 def _probe_failure(rc, out, err, how, timeout=None, name=None, native=False):
     """Why a `-v` probe failed, or None when it ran and answered (yes or
     no): a timeout (its `after`, the probe's `timeout`), a launch error
-    other than "not there" (its OSError as `launch`), a kill, or WSL's own
-    UTF-16 diagnostic.
+    other than "not there" (its OSError as `launch`), a kill, a native
+    Windows exit status, or WSL's own UTF-16 diagnostic.
 
     A `native` run's (argv[0] not wsl.exe; xplat-fix part 2, F.3 item 1)
     says its stage: a launch error "start"; a kill (rc < 0) "run", KILLED
     with the signal's name; off Windows exit 126 or 127 "run" too, EXITED,
-    whatever stderr says -- any other rc > 0 stays "not this tool". Both
+    whatever stderr says; on every OS a Windows exit status -- an NTSTATUS
+    error, 0xC0000000 <= rc <= 0xFFFFFFFF with bit 28 clear (F.10; only
+    Windows produces one) -- "run" too, _status_words, its `status` rc.
+    Any other rc > 0, outside the status range, stays "not this tool". All
     keep the stderr line a text quotes as `tail` (_stderr_tail, `name`'s
     version line skipped) and the whole decoded stderr as `detail`.
-    Through wsl.exe a kill stays the plain "exited with code %d"."""
+    Through wsl.exe a kill stays the plain "exited with code %d", and a
+    status reads as any other rc (wsl.exe's own; X-WSL-STATUS)."""
     if how == "timed out":
         return Reason("timed out", after=timeout)
     if how is not None:
@@ -2237,6 +2281,11 @@ def _probe_failure(rc, out, err, how, timeout=None, name=None, native=False):
         # wsl.exe's own diagnostic on stdout (find-all 8.2); stderr is not
         # read for it (review 11, F3).
         return wsl_line(out)
+    if native and rc is not None and 0xC0000000 <= rc <= 0xFFFFFFFF \
+            and not rc & 0x10000000:
+        # A tool that started and ended with a Windows status (F.10).
+        return Reason(_status_words(rc), detail=_decode(err).strip(),
+                      stage="run", status=rc, tail=_stderr_tail(err, name))
     if native and rc is not None and (
             rc < 0 or (rc in (126, 127) and sys.platform != "win32")):
         words = KILLED % _signal_name(-rc) if rc < 0 else EXITED % rc
@@ -2648,13 +2697,13 @@ def override_line(name, path, why, kind="refused"):
     remedy. `failed` carries no remedy (it is asked again); `wsl_said`
     takes WSL's Reason as `why` and says WSL's own words; `unstartable`
     takes the launch error as `why`; `broken` (xplat-fix part 2: it
-    started, then was killed or exited 126/127) takes its run words, "it
-    ended by SIGKILL before it answered". An explicit path is respected to
-    the
-    letter -- naming one and getting a different binary would be its own
-    surprise -- but never in silence: a typo in mutool_path used to demote
-    the package to Poppler with nothing said anywhere, and this is the one
-    discovery failure a user can correct."""
+    started, then was killed, exited 126/127 or ended with a Windows
+    status) takes its run words, "it ended by SIGKILL before it answered".
+    An explicit path is respected to the letter -- naming one and getting
+    a different binary would be its own surprise -- but never in silence:
+    a typo in mutool_path used to demote the package to Poppler with
+    nothing said anywhere, and this is the one discovery failure a user
+    can correct."""
     setting = getattr(path, "setting", name + "_path")
     written = getattr(path, "written", path)
     label = setting_label(path, name)
@@ -2895,8 +2944,9 @@ def _native_failure_why(name, seen, own):
     _Started.collect, T6), a launch error other than "not there" -- only
     the OSError, override_line's `unstartable` says the rest (Re-check R2)
     -- a run that started and could not work (a kill, exit 126/127 off
-    Windows: its words, override_line's `broken` says the rest; xplat-fix
-    part 2), or a program that is not the tool."""
+    Windows, a Windows exit status: its words, override_line's `broken`
+    says the rest; xplat-fix part 2, F.10), or a program that is not the
+    tool."""
     if seen.get("how") == "timed out":
         return "and " + STOPPED_AFTER % seen["timeout"]
     launch = next((r.launch for r in own if getattr(r, "launch", None)), None)
@@ -9747,7 +9797,8 @@ def _search_entry(name, reasons, distro=None, native=False):
     today's, byte for byte -- else by the first permanent failure,
     "unstartable" for a launch error (D0: a file there that could not be
     started; a restart cannot help), "broken" for a tool that started and
-    could not work (a kill, exit 126/127 off Windows). "wsl_said" when WSL
+    could not work (a kill, exit 126/127 off Windows, a Windows exit
+    status). "wsl_said" when WSL
     could not be asked, "file" when WSL ran and the file is not there.
     `distro`: the WSL distribution whose PATH was searched (R-CAND)."""
     otherwise = "file" if any(reason_kind(r) == "file" for r in reasons) \
@@ -9850,7 +9901,8 @@ def _add_optional(backend, names, overrides, distro=None):
 #: denied", and FileNotFoundError when the walk or a candidate folder's
 #: isfile sees the file: a missing #! interpreter or ELF loader); or
 #: stage "run", a tool that started and could not work (a kill, exit
-#: 126/127 off Windows, a version printed and then a kill). Not FAILED: a
+#: 126/127 off Windows, a Windows exit status -- an NTSTATUS error,
+#: F.10 -- a version printed and then a kill or a status). Not FAILED: a
 #: restart cannot help, so no "ask again"; its words are the launch text
 #: ("could not start") or the run's ("could not use"). FAILED: a place
 #: that could not be asked -- at the native place a probe that did not
@@ -10479,13 +10531,13 @@ class ToolNotice:
     line for a PDF, `noted` -- False when its verdict list holds a failed
     place (b', or a2 after a Windows mutool that did not answer): a box
     shown once per session, never noted; one that could not be started or
-    used (UNSTARTABLE, D0; a kill or exit 126/127, xplat-fix part 2) is
-    noted, its key words in the key (the launch text, "ended by SIGKILL
-    before it answered") -- and `key`, what the note keys it by (R-BOX's
-    F6, SA6-6):
-    the location, the kind, the tool's path, its version for a1 and a2,
-    and every mutool verdict by its entry (about, value), never its
-    words."""
+    used (UNSTARTABLE, D0; a kill, exit 126/127 or a Windows exit status,
+    xplat-fix part 2) is noted, its key words in the key (the launch text,
+    "ended by SIGKILL before it answered", "ended with status 0xC0000135,
+    a missing DLL, before it answered") -- and `key`, what the note keys
+    it by (R-BOX's F6, SA6-6): the location, the kind, the tool's path,
+    its version for a1 and a2, and every mutool verdict by its entry
+    (about, value), never its words."""
 
     def __init__(self, kind, home, backend, verdicts):
         self.kind = kind

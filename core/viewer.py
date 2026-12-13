@@ -2476,8 +2476,9 @@ def synctex_probe(pdf=None):
       * "absent", None, None -- no candidate answered, and none failed (a
         `file` reason is absent): cached;
       * "failed", None, its short reason -- a candidate's `-v` timed out,
-        was killed or could not start, or WSL reported an error: NOT
-        cached, the next caller probes again (L3).
+        was killed or could not start, or ended with a Windows status
+        (F.10), or WSL reported an error: NOT cached, the next caller
+        probes again (L3).
 
     One probe at a time per location (L9): a caller that finds one running
     waits for its result instead of starting a second."""

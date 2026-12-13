@@ -5859,6 +5859,8 @@ STATE = {
                  "_CANDIDATE_DIRS": "constant", "_MUPDF_TOOLS": "constant",
                  "_POPPLER_PRINT_TOOLS": "constant",
                  "_POPPLER_TOOLS": "constant",
+                 # F.10's names of W2's statuses (_status_words), read only.
+                 "STATUS_NAMES": "constant",
                  "_VERSION_PATTERNS": "constant", "_exiting": "restart",
                  "_scratch": "restart",
                  # The exit's start gate (E1): a new generation's is open.

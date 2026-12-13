@@ -7560,7 +7560,7 @@ class TestToolTrouble(unittest.TestCase):
         answer as mutool -- a non-zero exit, or rc 0 with no version -- and
         WSL's default distribution has none: the line claims no absence
         from PATH."""
-        for label, answer in (("rc 3221225781", (3221225781, b"", b"", None)),
+        for label, answer in (("rc 1", (1, b"", b"", None)),
                               ("rc 0, another program",
                                (0, b"usage: mutool foo\n", b"", None))):
             with self.subTest(label):
@@ -9577,6 +9577,14 @@ _HINT = ("; the file is there, but its #! interpreter or loader may be "
          "missing, or its #! line may end in a carriage return")
 
 
+#: F.10's rows (F-nt...): WSL's default distribution has mutool, and the
+#: words of W2's missing-DLL status.
+_NT_D = [(_sh("mutool"), _names(_UBU, "/usr/bin/mutool")),
+         (_dd(_UBU, "/usr/bin/mutool", "-v"), _OK)]
+_NT_DLL = ("ended with status 0xC0000135, a missing DLL, before it "
+           "answered")
+
+
 class TestNativeFailed(unittest.TestCase):
     """Section F of xplat-fix part 2: what failed at the native place, with
     real spawns on this Linux host under linux. A kill, exit 126/127 off
@@ -9586,7 +9594,13 @@ class TestNativeFailed(unittest.TestCase):
     naming the tool; a search names no file. Every spawn runs with
     LC_ALL=C; the PATH Sublime started with is a temp folder whose path has
     a space; the candidate folders are the rows' (_candidate_dirs), the
-    host's /usr/bin/mutool never reached; PROBE_TIMEOUT 0.5."""
+    host's /usr/bin/mutool never reached; PROBE_TIMEOUT 0.5.
+
+    On Windows (F.10) a native exit status 0xC0000000–0xFFFFFFFF with bit
+    28 clear (an NTSTATUS error) is permanent too, "it ended with status
+    0x… before it answered": rows F-nt, F-nt-names, F-nt-edges,
+    F-nt-set, F-nt-ver, F-nt-tail, F-nt-b, F-nt-wsl, F-nt-pop and
+    F-nt-norend, in a faked win32 world (_on), no spawn."""
 
     def setUp(self):
         self.path_dir = self.folder("pdfpane native failed ")
@@ -10054,6 +10068,288 @@ class TestNativeFailed(unittest.TestCase):
         self.assertEqual(renderer._verdict(found.verdicts[1]),
                          (_UBU, "mutool", "failed", "exited with code -9",
                           "", "", ""))
+
+    # ---- F.10: a native Windows exit status is "could not use" (step (e))
+
+    def nt(self, answers, plan=None):
+        """F.10's world: win32, run_raw answering `answers`, mutool's
+        JavaScript check passing (as F-win): what resolve() says, each
+        surface read inside the world."""
+        with _on("win32", answers) as (runs, lines, asked), \
+                mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                                  lambda *a, **k: (0, "ok\n", "")):
+            found = renderer.resolve(plan or {"distro": None, "own": {},
+                                              "maps": {}})
+            own = renderer._verdict(found.verdicts[0])
+            notice = renderer.tool_notice("Windows", found.backend,
+                                          found.verdicts)
+            return dict(
+                found=found, own=own,
+                phrase=renderer.verdict_phrase(own, "Windows"),
+                short=renderer.verdict_short(own, "Windows"),
+                remedy=renderer.verdict_remedy(own, "Windows"),
+                trouble=renderer.tool_trouble(found.trouble),
+                entries=[tuple(e) for e in found.trouble],
+                kinds=[e[renderer.ENTRY_KIND] for e in found.trouble],
+                notice=notice, box=notice and notice.box("a.pdf"),
+                bar=notice and notice.bar("a.pdf"),
+                key=notice and getattr(notice, "key", None),
+                console=lines.getvalue())
+
+    def test_f_nt_a_windows_status_is_could_not_use(self):
+        """F-nt (F.10): win32, the native mutool's -v ends 0xC0000135 (a
+        missing DLL, W2): UNSTARTABLE stage "run", "could not use", never
+        "Install mutool for Windows"; a2 noted, its key the status words;
+        three runs, equal keys. The raw Reason's fields: `status`, no
+        `killed` or `exited`, permanent. Reverts: F.10's branch removed;
+        `status` not in _permanent; the status stored in `killed` or
+        `exited`; the name table dropped."""
+        keys = []
+        for _ in range(3):
+            got = self.nt([(["mutool", "-v"], (0xC0000135, b"", b"", None))]
+                          + _NT_D)
+            self.assertEqual(got["own"], (
+                "Windows", "mutool", "unstartable", "it " + _NT_DLL, "",
+                _NT_DLL, "run"))
+            self.assertEqual(got["phrase"], "PdfPane could not use the "
+                             "Windows mutool (it %s)" % _NT_DLL)
+            self.assertEqual(got["short"],
+                             "the Windows mutool could not be used")
+            self.assertEqual(got["remedy"], "Fix what keeps the Windows "
+                             "mutool from working, then restart Sublime.")
+            self.assertEqual(got["kinds"], ["broken"])
+            self.assertEqual(got["entries"], [(
+                "mutool", None, None, "PdfPane: could not use the Windows "
+                "mutool (it %s)." % _NT_DLL, "broken")])
+            self.assertEqual(got["trouble"],
+                             "the Windows mutool could not be used")
+            notice = got["notice"]
+            self.assertEqual((notice.kind, notice.noted), ("a2", True))
+            self.assertTrue(got["box"].startswith(
+                "a.pdf is on Windows. PdfPane could not use the Windows "
+                "mutool (it %s), so PdfPane opened the PDF with Ubuntu-T's "
+                "mutool (1.23.10), WSL's default distribution.\n\n"
+                % _NT_DLL), got["box"])
+            self.assertTrue(got["box"].endswith(
+                "\n\nFix what keeps the Windows mutool from working, then "
+                "restart Sublime. To choose another mutool: PdfPane: Choose "
+                "the tools\u2026."), got["box"])
+            self.assertNotIn("Install mutool for Windows", got["box"])
+            self.assertEqual(got["bar"], (
+                "a.pdf: Ubuntu-T's mutool (the Windows mutool could not be "
+                "used; slower saves of large PDFs)"))
+            self.assertEqual(got["key"][4],
+                             ["Windows", "unstartable", "", _NT_DLL])
+            keys.append(got["key"])
+        self.assertEqual(keys[0], keys[1])
+        self.assertEqual(keys[1], keys[2])
+        with on_platform("win32"):      # only Windows produces a status
+            reason = renderer._probe_failure(0xC0000135, b"", b"", None, 20,
+                                             name="mutool", native=True)
+        self.assertEqual(reason.stage, "run")
+        self.assertEqual(reason.status, 0xC0000135)
+        self.assertIsNone(reason.killed)
+        self.assertIsNone(reason.exited)
+        self.assertTrue(renderer._permanent(reason))
+
+    def test_f_nt_names_the_status_words(self):
+        """F-nt-names: the hex as 0x and eight upper-case digits; W2's three
+        statuses named, every other one bare (0xC000007B too). Reverts: the
+        name table dropped; 0xC000007B named; the hex not 0x%08X."""
+        for rc, words in (
+                (0xC0000135, "ended with status 0xC0000135, a missing DLL, "
+                             "before it answered"),
+                (0xC0000005, "ended with status 0xC0000005, a crash, before "
+                             "it answered"),
+                (0xC0000409, "ended with status 0xC0000409, a crash, before "
+                             "it answered"),
+                (0xC000007B, "ended with status 0xC000007B before it "
+                             "answered"),
+                (0xC0000017, "ended with status 0xC0000017 before it "
+                             "answered")):
+            with self.subTest("0x%08X" % rc):
+                own = self.nt([(["mutool", "-v"], (rc, b"", b"", None))]
+                              + _NT_D)["own"]
+                self.assertEqual((own[3], own[5]), ("it " + words, words))
+
+    def test_f_nt_edges_the_ntstatus_error_range(self):
+        """F-nt-edges: 0xC0000000 <= rc <= 0xFFFFFFFF with bit 28 clear is a
+        status (0xC0000000 and 0xE0434352, shown bare); bit 28 set (a
+        program's own exit(-n): 0xFFFFFFFE, 0xD0000000, 0xFFFFFFFF), a
+        warning (0x80000003), 0xBFFFFFFF and rc 1 (taskkill /F, X-WIN-KILL)
+        stay "not this tool": absent. Reverts: bit 28 not tested; the lower
+        bound 0x80000000; only top digit C; the hex not 0x%08X."""
+        for rc in (0xC0000000, 0xE0434352):
+            with self.subTest("0x%08X" % rc):
+                own = self.nt([(["mutool", "-v"], (rc, b"", b"", None))]
+                              + _NT_D)["own"]
+                words = "ended with status 0x%08X before it answered" % rc
+                self.assertEqual(own, ("Windows", "mutool", "unstartable",
+                                       "it " + words, "", words, "run"))
+        for rc in (0xFFFFFFFE, 0xD0000000, 0xBFFFFFFF, 0x80000003,
+                   0xFFFFFFFF, 1):
+            with self.subTest("0x%08X" % rc):
+                own = self.nt([(["mutool", "-v"], (rc, b"", b"", None))]
+                              + _NT_D)["own"]
+                self.assertEqual(own, ("Windows", "mutool", "absent", "", "",
+                                       "", ""))
+
+    def test_f_nt_set_a_set_path_that_ends_with_a_status(self):
+        """F-nt-set: a set mutool_path whose -v ends 0xC0000135: ENTRY_WRONG,
+        "which could not be used (it ended with status ...)", kind "broken",
+        on Windows no fall-back clause; a2 noted. Revert: F.10's branch
+        removed ("which does not run as mutool", "refused")."""
+        path = "C:\\x\\mutool.exe"
+        line = ("PdfPane: mutool_path is set to %r, which could not be used "
+                "(it %s).%s" % (path, _NT_DLL, _FIX_WIN))
+        got = self.nt([([path, "-v"], (0xC0000135, b"", b"", None))] + _NT_D,
+                      {"distro": None, "maps": {}, "own": {
+                          "mutool": renderer.ToolPath(path, "mutool_path")}})
+        self.assertEqual(got["own"], (
+            "Windows", "mutool", "entry wrong", line[len("PdfPane: "):],
+            "mutool_path", path, ""))
+        self.assertEqual(got["console"].count(line), 1, got["console"])
+        self.assertEqual(got["kinds"], ["broken"])
+        self.assertEqual([e[renderer.ENTRY_LINE] for e in
+                          got["found"].trouble], [line])
+        self.assertEqual(got["trouble"], "mutool_path does not work")
+        self.assertEqual((got["notice"].kind, got["notice"].noted),
+                         ("a2", True))
+        self.assertTrue(got["box"].startswith(
+            "a.pdf is on Windows. mutool_path is set to %r, which could not "
+            "be used (it %s), so PdfPane opened the PDF with Ubuntu-T's "
+            "mutool (1.23.10), WSL's default distribution.\n\n"
+            % (path, _NT_DLL)), got["box"])
+        self.assertEqual(got["remedy"],
+                         "Fix or clear mutool_path (PdfPane: Choose the "
+                         "tools\u2026).")
+
+    def test_f_nt_ver_a_version_then_a_status(self):
+        """F-nt-ver (T11's twin): the version printed, then 0xC0000005:
+        "it printed its version, then ended with status 0xC0000005, a
+        crash"; the Reason keeps `status`, no `killed`; the console's
+        stderr account. Reverts: the T11 extension dropped; the status
+        stored in `killed` or `exited`."""
+        words = "printed its version, then ended with status 0xC0000005, " \
+            "a crash"
+        answer = (0xC0000005, b"", b"mutool version 1.28.5\n", None)
+        got = self.nt([(["mutool", "-v"], answer)] + _NT_D)
+        self.assertEqual((got["own"][3], got["own"][5]),
+                         ("it " + words, words))
+        self.assertEqual(got["console"], "PdfPane: mutool (mutool) %s; what "
+                         "it wrote to stderr:\n  mutool version 1.28.5\n"
+                         % words)
+        report = []
+        with _on("win32", [(["mutool", "-v"], answer)]):
+            renderer._version_of("mutool", ["mutool"], report=report)
+        self.assertEqual(report, [words])
+        self.assertEqual(report[0].status, 0xC0000005)
+        self.assertIsNone(report[0].killed)
+
+    def test_f_nt_tail_the_stderr_tail_in_the_text_not_the_key(self):
+        """F-nt-tail: a status with a stderr line: the phrase quotes it, the
+        key's words do not. Reverts: a status without its tail; the tail in
+        the key."""
+        got = self.nt([(["mutool", "-v"], (0xC0000005, b"",
+                                           b"warning: something\n", None))]
+                      + _NT_D)
+        self.assertEqual(got["phrase"], "PdfPane could not use the Windows "
+                         "mutool (it ended with status 0xC0000005, a crash, "
+                         "before it answered: warning: something)")
+        self.assertEqual(got["own"][5], "ended with status 0xC0000005, a "
+                         "crash, before it answered")
+
+    def test_f_nt_b_box_b_names_the_status(self):
+        """F-nt-b: no WSL, native Poppler answers, the native mutool ends
+        0xC0000135: box b, noted, "could not use", its remedy; the bar.
+        Revert: F.10's branch removed ("No mutool on the PATH ...")."""
+        answers = [(["mutool", "-v"], (0xC0000135, b"", b"", None))] + [
+            ([name, "-v"], _POPPLER_OK[name])
+            for name in ("pdftoppm", "pdfinfo", "pdftotext", "pdftocairo")]
+        got = self.nt(answers)
+        self.assertEqual((got["notice"].kind, got["notice"].noted),
+                         ("b", True))
+        self.assertEqual(got["box"], (
+            "a.pdf opened view only, with Poppler. PdfPane could not use the "
+            "Windows mutool (it %s).\n\nWithout mutool PdfPane cannot do "
+            "searching, links, annotations, the outline, the scheme, "
+            "readable and invert appearances, SyncTeX, and cannot make or "
+            "save marks.\n\nFix what keeps the Windows mutool from working, "
+            "then restart Sublime. To choose a mutool PdfPane did not find: "
+            "PdfPane: Choose the tools\u2026." % _NT_DLL))
+        self.assertEqual(got["bar"], "a.pdf: view only (Poppler) -- the "
+                         "Windows mutool could not be used")
+
+    def test_f_nt_wsl_a_status_through_wsl_exe_is_unchanged(self):
+        """F-nt-wsl: through wsl.exe a status is wsl.exe's own, read as today
+        (X-WSL-STATUS): (a) D's -v ending 0xC0000005 (a wsl.exe crash; this
+        arm pins the `native` gate, not the text's truth) is D absent, no
+        trouble; (b) the cross step's own spawn ending 0xC0000005 is D
+        failed, "WSL did not name its default distribution". Revert:
+        `native` dropped from F.10's condition ((a) red)."""
+        got = self.nt([(_sh("mutool"), _names(_UBU, "/usr/bin/mutool")),
+                       (_dd(_UBU, "/usr/bin/mutool", "-v"),
+                        (0xC0000005, b"", b"", None))])
+        verdicts = [renderer._verdict(v) for v in got["found"].verdicts]
+        self.assertEqual(verdicts[0][:3], ("Windows", "mutool", "absent"))
+        self.assertEqual(verdicts[1], (_UBU, "mutool", "absent", "", "", "",
+                                       ""))
+        self.assertEqual(got["entries"], [])
+        got = self.nt([(_sh("mutool"), (0xC0000005, b"", b"", None))])
+        verdicts = [renderer._verdict(v) for v in got["found"].verdicts]
+        self.assertEqual(verdicts[1], (
+            "WSL's default distribution", "mutool", "failed",
+            "WSL did not name its default distribution", "", "", ""))
+        self.assertEqual(got["kinds"], ["failed"])
+
+    def test_f_nt_pop_a_poppler_sibling_that_ends_with_a_status(self):
+        """F-nt-pop: "preference": "poppler", pdfinfo ends 0xC0000135, its
+        siblings answer: the pdftoppm verdict about pdfinfo, "could not
+        use the Windows pdfinfo", its remedy and trouble entry. Revert:
+        F.10's branch removed."""
+        answers = [(["pdftoppm", "-v"], _POPPLER_OK["pdftoppm"]),
+                   (["pdfinfo", "-v"], (0xC0000135, b"", b"", None)),
+                   (["pdftotext", "-v"], _POPPLER_OK["pdftotext"]),
+                   (["pdftocairo", "-v"], _POPPLER_OK["pdftocairo"])]
+        got = self.nt(answers, {"distro": None, "own": {}, "maps": {},
+                                "preference": "poppler"})
+        self.assertEqual(got["own"], (
+            "Windows", "pdftoppm", "unstartable", "it " + _NT_DLL, "pdfinfo",
+            _NT_DLL, "run"))
+        self.assertEqual(got["phrase"], "PdfPane could not use the Windows "
+                         "pdfinfo (it %s)" % _NT_DLL)
+        self.assertEqual(got["short"],
+                         "the Windows pdfinfo could not be used")
+        self.assertEqual(got["remedy"], "Fix what keeps the Windows pdfinfo "
+                         "from working, then restart Sublime.")
+        self.assertEqual(got["entries"], [(
+            "pdfinfo", None, None, "PdfPane: could not use the Windows "
+            "pdfinfo (it %s)." % _NT_DLL, "broken")])
+
+    def test_f_nt_norend_no_renderer_names_the_status(self):
+        """F-nt-norend: review F3's world ("backend": "mupdf", WSL's default
+        distribution has no mutool) with the native mutool ending
+        0xC0000135: the no-renderer text says "could not use" and its
+        remedy; the broken entry first, then F3's "file" entry, unchanged.
+        Revert: F.10's branch removed (test_f3's text)."""
+        got = self.nt([(["mutool", "-v"], (0xC0000135, b"", b"", None)),
+                       (_sh("mutool"), (1, b"Ubuntu\n", b"", None))],
+                      {"preference": "mupdf", "distro": None, "own": {},
+                       "maps": {}})
+        self.assertEqual(got["found"].error, (
+            "\"backend\" is \"mupdf\", so PdfPane looked for mutool only.\n"
+            "PdfPane could not use the Windows mutool (it %s); no mutool on "
+            "the PATH of Ubuntu, WSL's default distribution (as `wsl -e` "
+            "sees it).\nFix what keeps the Windows mutool from working, then "
+            "restart Sublime. Install mutool inside Ubuntu (see PdfPane's "
+            "README), then restart Sublime. To choose a mutool PdfPane did "
+            "not find: PdfPane: Choose the tools\u2026." % _NT_DLL))
+        self.assertEqual(got["entries"], [
+            ("mutool", None, None, "PdfPane: could not use the Windows mutool "
+             "(it %s)." % _NT_DLL, "broken"),
+            ("mutool", None, None, "PdfPane: no mutool on PATH answered, and "
+             "WSL's default distribution, Ubuntu, has none on its PATH.",
+             "file")])
 
     def test_f_win_a_windows_mutool_that_did_not_answer(self):
         """F-win: win32, the native mutool times out (the walk faked, taking

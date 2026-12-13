@@ -385,7 +385,13 @@ message is always fixed); no timers, never over 2 s, no modes.
   a permanent stage-"run" Reason ("ended by SIGKILL before it answered", "exited with code 127"; a version printed,
   then a kill: "printed its version, then ended by SIGSEGV"); its tail is `_stderr_tail`'s (the first non-empty
   line that is not the version, `_decode`d, control characters escaped, cut at a word to about 200). Any other
-  rc > 0 stays "not this tool"; through wsl.exe nothing changes. `PROBE_TIMEOUT = 20`, read at call time. The
+  rc > 0 stays "not this tool"; through wsl.exe nothing changes. Step (e), F.10: a native exit status in the
+  NTSTATUS error range (0xC0000000–0xFFFFFFFF with bit 28 clear; only Windows produces one) is permanent too,
+  `Reason.status`, its words `_status_words`'s ("ended with status 0xC0000135, a missing DLL, before it answered";
+  0xC0000005 and 0xC0000409 "a crash"; any other bare; after a version "printed its version, then ended with status
+  0xC0000005, a crash"): "PdfPane could not use the Windows mutool (…)", "Fix what keeps the Windows mutool from
+  working, then restart Sublime.", noted; a set path "which could not be used (…)". It relies on Sublime's own error
+  mode 0x8001 (W2); PdfPane never sets an error mode. `PROBE_TIMEOUT = 20`, read at call time. The
   native verdict is decided over the missing tool's own reasons: FAILED for a timeout, its words naming the tool
   ("PdfPane stopped its probe of the Windows mutool after 20 s", short "the Windows mutool did not answer");
   UNSTARTABLE when every failure is permanent ("PdfPane could not start mutool (…)" / "PdfPane could not use
@@ -440,9 +446,22 @@ form. Every row that could start a shell under a revert runs with HOME, ENV, BAS
 folder's.
 
 **Declared** (the design's, class 3): X-SEARCH-NO-PATH, X-TAIL-FIRST, X-WRAPPED-SIGNAL, X-MIXED-FAILED,
-X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (option A), X-CRLF-ARG, X-WALK-SLOW. Put to him as a cost of the coordinator's
+X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (option A; and F.10's statuses other than 0xC0000135 (a crash, low memory, a
+console close at logoff): one met once by chance is noted, and the next start opens the PDF in full; 0xC0000135 is
+permanent by nature), X-CRLF-ARG, X-WALK-SLOW. Put to him as a cost of the coordinator's
 rev 3.1 call: X-LINUX-PROFILE (a mutool only on a PATH `~/.profile` sets, in a session that did not read it,
-reads absent; the texts name only the places searched).
+reads absent; the texts name only the places searched). Step (e)'s, the coordinator's calls (class 3, one line each):
+- **X-WIN-KILL:** on Windows a probe killed by another program exits with the code its killer gives (`taskkill /F`:
+  rc 1, measured W2), which reads as "not this tool", as before; PdfPane's own timeout is told by `how`.
+- **X-ERRMODE:** F.10's prompt status relies on Sublime's own error mode 0x8001 (measured 4213/4215); a Sublime
+  without it would show Windows' loader box and PdfPane would read FAILED after 20 s, which is true. No guard (his
+  "no guard against Sublime behavior"); PdfPane never calls SetErrorMode.
+- **X-WER-UI** (inferred): where Windows Error Reporting shows a crash dialog, a crashing probe is held until the
+  20 s timeout, so FAILED (true), with Windows' dialog beside it.
+- **X-WARN-STATUS:** a 0x8xxxxxxx status (a breakpoint with no debugger attached, or another warning-severity
+  exception) reads as "not this tool".
+- **X-WSL-STATUS:** a wsl.exe that ends with a Windows status on D's `-v` reads as D absent, as before: a wsl.exe
+  crash between its two calls.
 
 **VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3, [dev rig] W1 and [dev rig] W2 (it gates F.10, which
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
@@ -484,7 +503,7 @@ wait for their steps. README says a user-prefix mutool is found only when none c
   mode already fails critical errors, so F.10 takes its second branch: today a `mutool.exe` missing a DLL returns
   0xC0000135 at once and reads as ABSENT ("Install mutool for Windows"), and F.10's permanent words replace that.
   No per-spawn error mode exists (arm 3), and none is needed for the DLL case. A `taskkill /F` of a running tool
-  reads rc 1, like an ordinary failure.
+  reads rc 1, like an ordinary failure. Built in step (e).
 - **The rig's method (the rig agent's calls, not the boxes' text).**
   - The tiny programs (W1's printer, W2's two crashers and `errmode.exe`) are PE32+ console programs written byte
     by byte by Python (`~/.claude-scratch/pdfpane/v32/tools/mkpe.py`): no CRT, one section, imports from
@@ -3761,8 +3780,9 @@ location is looked up on its own and every Viewer is made on its file's location
   Its words are the launch text, its remedy "Fix what keeps <tool> from starting, then restart Sublime.", its box b
   noted once per launch text; it sets no `cross_failed`. Failed's words are the first failure that is not a launch
   error. Since xplat-fix part 2 (F.2) the native place's verdict is decided over the missing tool's own reasons: a
-  timeout is retryable (FAILED, its words naming the tool); a launch error, a kill, exit 126/127 off Windows and a
-  version printed then a kill are permanent (UNSTARTABLE, stage "start" or "run"; "could not start" or "could not
+  timeout is retryable (FAILED, its words naming the tool); a launch error, a kill, exit 126/127 off Windows, a
+  Windows exit status -- an NTSTATUS error, 0xC0000000–0xFFFFFFFF with bit 28 clear (F.10) -- and a version printed
+  then a kill or a status are permanent (UNSTARTABLE, stage "start" or "run"; "could not start" or "could not
   use"); a native wsl_said stays FAILED with its words; the verdict carries a seventh field, `stage`. WSL places are
   decided as before. WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,
   `WSL_E_DISTRO_NOT_FOUND`, `HCS_E_HYPERV_NOT_INSTALLED`, `aka.ms/wslinstall`), every other diagnostic of wsl.exe's
