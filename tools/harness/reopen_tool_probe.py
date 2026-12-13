@@ -1351,6 +1351,7 @@ def palette(win, view, rows_of=None):
     shown = {}
 
     def quick_panel(items, chosen, *a, **k):
+        sublime.checked_quick_panel(items, chosen, *a, **k)
         shown["items"], shown["chosen"] = list(items), chosen
     win.show_quick_panel = quick_panel
     win.focus_view(view)

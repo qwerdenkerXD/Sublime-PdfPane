@@ -134,7 +134,8 @@ class FakeWindow:
     # The list a press opens where no PDF is found (findpdf, Q6), and
     # Browse's dialog: recorded, never answered.
     panels = []
-    def show_quick_panel(self, items, *a, **k): self.panels.append(items)
+    def show_quick_panel(self, items, *a, **k):
+        self.panels.append(sublime.checked_quick_panel(items, *a, **k))
     def folders(self): return []
     def project_data(self): return None
     def project_file_name(self): return None

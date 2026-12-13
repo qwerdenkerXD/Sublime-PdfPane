@@ -4076,6 +4076,68 @@ class TestGatesRaiseByHand(unittest.TestCase):
             self.assertEqual(found, [], "%s asserts at %s" % (name, found))
 
 
+class TestHarnessPanelsRefuseAsSublime(unittest.TestCase):
+    """v32-F1: fakes of show_quick_panel that took any row hid a
+    no-renderer panel Sublime refused ('String required') on every OS.
+    Every function or lambda the harness puts in place of show_quick_panel
+    hands its rows to sublime.checked_quick_panel (tools/harness/sublime.py),
+    which refuses what the host refuses."""
+
+    def test_every_fake_panel_checks_its_rows(self):
+        folder = os.path.join(ROOT, "tools", "harness")
+        fakes, files = [], set()
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith(".py") or name == "sublime.py":
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                tree = ast.parse(fh.read(), name)
+            defs = {n.name: n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef)}
+            # Names that keep the panel in place before a fake (restores).
+            kept = set()
+            for n in ast.walk(tree):
+                if not isinstance(n, ast.Assign):
+                    continue
+                pairs = [(t, n.value) for t in n.targets]
+                if isinstance(n.value, ast.Tuple):
+                    pairs = [pair for t in n.targets
+                             if isinstance(t, ast.Tuple)
+                             for pair in zip(t.elts, n.value.elts)]
+                for target, value in pairs:
+                    if isinstance(target, ast.Name) and isinstance(
+                            value, ast.Attribute) \
+                            and value.attr == "show_quick_panel":
+                        kept.add(target.id)
+            for n in ast.walk(tree):
+                if isinstance(n, ast.FunctionDef) \
+                        and n.name.lstrip("_") == "show_quick_panel":
+                    fakes.append((name, n.lineno, n))
+                elif isinstance(n, ast.Assign) and any(
+                        isinstance(t, ast.Attribute)
+                        and t.attr == "show_quick_panel" for t in n.targets):
+                    value = n.value
+                    if isinstance(value, ast.Name) and value.id in kept:
+                        continue
+                    if isinstance(value, ast.Name):
+                        value = defs.get(value.id)
+                    fakes.append((name, n.lineno, value))
+        unchecked = []
+        for name, line, fake in fakes:
+            files.add(name)
+            if fake is None or not any(
+                    isinstance(c, ast.Call)
+                    and isinstance(c.func, ast.Attribute)
+                    and c.func.attr == "checked_quick_panel"
+                    for c in ast.walk(fake)):
+                unchecked.append("%s:%d" % (name, line))
+        self.assertEqual(unchecked, [])
+        # The scan sees the fakes it guards (a scan that finds none passes).
+        self.assertTrue({"native_probe.py", "tool_trouble_probe.py",
+                         "findpdf_probe.py", "outline_probe.py",
+                         "jumps_probe.py", "reopen_tool_probe.py"} <= files,
+                        sorted(files))
+
+
 class TestTheRefusalIsAtThePackageRoot(unittest.TestCase):
     """D-6': one REFUSAL, under the package root -- the shapes RC-B
     measured (a zip, a folder two levels short) are the root's, and

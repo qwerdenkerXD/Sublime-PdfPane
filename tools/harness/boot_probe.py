@@ -918,7 +918,7 @@ class Window:
             panel["cancel"]()
     def new_file(self, flags=0, syntax=""):
         return View(self, None)
-    def show_quick_panel(self, *a, **k): pass
+    def show_quick_panel(self, *a, **k): sublime.checked_quick_panel(*a, **k)
 
 
 VIEWS = {}

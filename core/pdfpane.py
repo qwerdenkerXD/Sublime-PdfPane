@@ -6934,11 +6934,13 @@ def _item(trigger, details, annotation, escape=False):
     """A quick panel row: a QuickPanelItem, whose `details` Sublime reads
     as HTML -- `escape` for details that may carry a set path's & or < --
     else the plain-text list (a build before QuickPanelItem; not reached
-    at MIN_BUILD)."""
+    at MIN_BUILD). No `annotation` (None) is "": Sublime sends any other
+    value to its host, which refuses a non-str with 'String required' and
+    shows no panel at all (v32-F1)."""
     try:
         return sublime.QuickPanelItem(
             trigger, details=[html.escape(d, quote=False) for d in details]
-            if escape else details, annotation=annotation)
+            if escape else details, annotation=annotation or "")
     except Exception:
         return [trigger, " -- ".join([d for d in details if d]
                                      + ([annotation] if annotation else []))]

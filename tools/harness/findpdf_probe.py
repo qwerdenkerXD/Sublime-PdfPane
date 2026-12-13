@@ -67,20 +67,9 @@ def guarded(label, body):
 
 # ------------------------------------------------------------- the fakes
 
-class Item:
-    """sublime.QuickPanelItem, as the list builds it."""
-
-    def __init__(self, trigger, details=None, annotation="", kind=None):
-        self.trigger = trigger
-        self.details = list(details or [])
-        self.annotation = annotation
-
-    def __repr__(self):
-        return "Item(%r, %r, %r)" % (self.trigger, self.details,
-                                     self.annotation)
-
-
-sublime.QuickPanelItem = Item
+# The harness's QuickPanelItem, as the real one; the window's panel
+# checks the rows as Sublime does (sublime.checked_quick_panel).
+Item = sublime.QuickPanelItem
 MESSAGES = []
 sublime.status_message = lambda text: MESSAGES.append(text)
 DIALOGS = []
@@ -126,6 +115,7 @@ class FakeWindow:
     def status_message(self, text): MESSAGES.append(text)
 
     def show_quick_panel(self, items, on_select, *args, **kwargs):
+        sublime.checked_quick_panel(items, on_select, *args, **kwargs)
         self.panels.append(Panel(items, on_select, *args, **kwargs))
 
 

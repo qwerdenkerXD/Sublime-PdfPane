@@ -320,6 +320,8 @@ def firing_panel(window, items, on_select, flags=0, selected=-1,
                  on_highlight=None):
     """outline_probe.py:125's fake, firing on_highlight(selected) INSIDE
     the call, as Sublime does (RG2, 4215 + 4213)."""
+    sublime.checked_quick_panel(items, on_select, flags, selected,
+                                on_highlight)
     panels.append((items, (on_select, flags, selected, on_highlight)))
     if on_highlight is not None and selected >= 0:
         on_highlight(selected)

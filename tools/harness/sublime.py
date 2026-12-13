@@ -472,8 +472,73 @@ def decode_value(text):
         return _json.loads(text)
     except ValueError as e:
         raise ValueError(str(e))
-KIND_AMBIGUOUS = (0, "", "")
+KIND_ID_AMBIGUOUS = 0
+KIND_AMBIGUOUS = (KIND_ID_AMBIGUOUS, "", "")
 KIND_ID_COLOR_GREENISH = 4
+
+
+class QuickPanelItem:
+    """sublime.QuickPanelItem as the real one (sublime.py 4326-4356 in 4213
+    and 4215): it takes whatever it is given; what the host refuses comes
+    out when the panel is shown (checked_quick_panel)."""
+
+    __slots__ = ["trigger", "details", "annotation", "kind"]
+
+    def __init__(self, trigger, details="", annotation="",
+                 kind=KIND_AMBIGUOUS):
+        self.trigger, self.details = trigger, details
+        self.annotation, self.kind = annotation, kind
+
+    def __repr__(self):
+        return ("QuickPanelItem(%r, details=%r, annotation=%r, kind=%r)"
+                % (self.trigger, self.details, self.annotation, self.kind))
+
+
+def checked_quick_panel(items, on_select, flags=0, selected_index=-1,
+                        on_highlight=None, placeholder=None):
+    """Every fake show_quick_panel calls this first: Window.show_quick_panel
+    as the real one builds what it sends to sublime_api (sublime.py
+    1856-1884 in 4213 and 4215, copied), then the host's refusal of a text
+    field that is not a str: TypeError 'String required' (v32-F1: measured
+    on both builds for an annotation of None; the trigger, details, kind
+    name and placeholder are taken to go through the same conversion).
+    It raises what they raise, so a row Sublime refuses fails here too --
+    fakes that took anything hid v32-F1, a no-renderer panel that never
+    showed. Returns `items`, for the fake to record."""
+    item_tuples = []
+    for item in items:
+        if isinstance(item, str):
+            item_tuples.append(item)
+        elif isinstance(item, (list, tuple)):
+            item_tuples.append((item[0], "\x1f".join(item[1:])))
+        elif isinstance(item, QuickPanelItem):
+            details = "\x1f".join(item.details) if isinstance(
+                item.details, (list, tuple)) else item.details
+            if item.annotation != "" or item.kind != (KIND_ID_AMBIGUOUS, "",
+                                                      ""):
+                kind_letter = 0
+                if isinstance(item.kind[1], str) and len(item.kind[1]) == 1:
+                    kind_letter = ord(item.kind[1])
+                item_tuples.append((item.trigger, details, item.annotation,
+                                    (item.kind[0], kind_letter,
+                                     item.kind[2])))
+            elif details is not None and details != "":
+                item_tuples.append((item.trigger, details, True))
+            else:
+                item_tuples.append(item.trigger)
+        else:
+            raise TypeError("items must contain only str, list, tuple or "
+                            "QuickPanelItem objects")
+    texts = [placeholder or ""]
+    for sent in item_tuples:
+        if isinstance(sent, str):
+            continue
+        texts += sent[:2]
+        if len(sent) == 4:
+            texts += [sent[2], sent[3][2]]
+    if not all(isinstance(text, str) for text in texts):
+        raise TypeError("String required")
+    return items
 class ListInputItem:
     def __init__(self, text, value, details="", annotation="", kind=KIND_AMBIGUOUS):
         self.text, self.value, self.details = text, value, details

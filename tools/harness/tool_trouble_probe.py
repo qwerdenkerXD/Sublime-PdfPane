@@ -163,7 +163,8 @@ JS_OK = [True]                  # mutool's JavaScript check passes
 STATUS = []                     # the status bar, as sublime.status_message
 PANELS = []                     # quick panels' items
 sublime.status_message = STATUS.append
-sublime.show_quick_panel = lambda window, items, *a, **k: PANELS.append(items)
+sublime.show_quick_panel = lambda window, items, *a, **k: PANELS.append(
+    sublime.checked_quick_panel(items, *a, **k))
 
 
 def _run_js(self, script, pdf, *args, **kwargs):
@@ -326,36 +327,21 @@ def no_backend_report():
 
 class PanelWindow:
     def show_quick_panel(self, items, *a, **k):
-        PANELS.append(items)
-
-
-class Item:
-    """sublime.QuickPanelItem, as findpdf_probe's: the details themselves
-    (Sublime reads them as HTML), never the list fallback's join."""
-
-    def __init__(self, trigger, details=None, annotation="", kind=None):
-        self.trigger = trigger
-        self.details = list(details or [])
-        self.annotation = annotation
+        PANELS.append(sublime.checked_quick_panel(items, *a, **k))
 
 
 def panel_row0(path=None):
     """The no-renderer panel's first row: its details (a QuickPanelItem's,
-    xplat-fix part 1 §E), or the plain list's second field (no verdicts:
-    today's text)."""
+    xplat-fix part 1 §E: the details themselves, which Sublime reads as
+    HTML, never the list fallback's join), or the plain list's second field
+    (no verdicts: today's text). The panel is shown through PdfPane's own
+    route and checked as Sublime checks it (v32-F1)."""
     del PANELS[:]
     P._offered_disable = False
-    had = getattr(sublime, "QuickPanelItem", None)
-    sublime.QuickPanelItem = Item
-    try:
-        P.offer_disable_auto_open(PanelWindow(), path)
-    finally:
-        if had is None:
-            del sublime.QuickPanelItem
-        else:
-            sublime.QuickPanelItem = had
+    P.offer_disable_auto_open(PanelWindow(), path)
     first = PANELS[-1][0]
-    return first.details if isinstance(first, Item) else first[1]
+    return first.details if isinstance(first, sublime.QuickPanelItem) \
+        else first[1]
 
 
 def row0_of(text):

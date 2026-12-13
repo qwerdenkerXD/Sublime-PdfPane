@@ -137,7 +137,7 @@ def open_tab(path):
 panels, said = [], []
 real_panel, real_said = P.sublime.show_quick_panel, P.sublime.status_message
 P.sublime.show_quick_panel = lambda window, items, *a, **k: panels.append(
-    (items, a))
+    (sublime.checked_quick_panel(items, *a, **k), a))
 P.sublime.status_message = lambda text: said.append(text)
 
 
@@ -156,7 +156,8 @@ def label(item):
 
 def annotation(item):
     """The row's annotation, "p. N" -- the fallback two-string row (a build
-    without QuickPanelItem, as this harness is) writes "page N"."""
+    without QuickPanelItem; the harness has one since v32-F1) writes
+    "page N"."""
     said = getattr(item, "annotation", item[1] if isinstance(item, list)
                    else None)
     return said.replace("page ", "p. ", 1) if said else said

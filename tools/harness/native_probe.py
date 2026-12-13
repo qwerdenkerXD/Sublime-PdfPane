@@ -220,6 +220,8 @@ def _bring_to_front(self):
 
 
 def _show_quick_panel(self, *args, **kwargs):
+    """Up only if Sublime would take the rows (v32-F1): their items kept."""
+    self.quick_items = sublime.checked_quick_panel(*args, **kwargs)
     self.quick_up = True
 
 
@@ -237,6 +239,7 @@ def selected(window):
 View.group = 0
 Win.groups = 1
 Win.quick_up = False
+Win.quick_items = None
 # A transient sheet's view is listed only on request (P2).
 Win.views = lambda self, include_transient=False: [
     view for view in self.views_ if view.valid
@@ -3671,8 +3674,13 @@ def _():
     wait_for(lambda: viewer.outline_state == "ready", 30)
     panels = []
     real_panel = Win.show_quick_panel
-    Win.show_quick_panel = lambda self, items, on_select, flags=0, selected=-1, \
-        on_highlight=None: panels.append((on_select, on_highlight))
+
+    def recorded(self, items, on_select, flags=0, selected=-1,
+                 on_highlight=None):
+        sublime.checked_quick_panel(items, on_select, flags, selected,
+                                    on_highlight)
+        panels.append((on_select, on_highlight))
+    Win.show_quick_panel = recorded
     try:
         for name, here in (("the tab", view), ("the clone", other)):
             place = viewer.place(here)
@@ -5980,6 +5988,66 @@ def _():
                                 if arm == "caption" else ""),
                   got.get(arm) == text, repr(got.get(arm)))
         run_for(300)
+
+
+@row(129)
+def _():
+    # v32-F1 (G6 on the dev rig, 4215 and 4213: the panel never showed, the
+    # console said "PdfPane: deferred command failed: String required"):
+    # the no-renderer quick panel shows. A PDF opened while discovery runs;
+    # the answer is no renderer, with a set mutool_path holding & and <;
+    # PdfPane's own route (the waiter, attach_taken, the offer) to the
+    # window's panel, which takes the rows only as Sublime would
+    # (sublime.checked_quick_panel). Revert: _item hands annotation=None on
+    # -> 'String required', the console line, no panel.
+    import html
+    odd = "/no&<pe/mutool"
+    verdicts = [(R.native_place(), "mutool", R.ENTRY_WRONG,
+                 "mutool_path is set to %r, which does not run as mutool."
+                 % odd, "mutool_path", odd)]
+    saved = V._backend, V._backend_error, V._discovery_started, \
+        P._offered_disable
+    V._backend, V._backend_error, V._discovery_started = None, None, True
+    P._offered_disable = False
+    WIN.quick_up, WIN.quick_items = False, None
+    console = io.StringIO()
+    try:
+        path, view, at_return = opens("no renderer panel.pdf")
+        with contextlib.redirect_stdout(console):
+            V._publish_for(V._NATIVE, None, "the error", (),
+                           resolution=R.Resolution(None, "the error", [],
+                                                   verdicts))
+            sublime.drain()
+        said = console.getvalue()
+        items = WIN.quick_items or []
+        rows = [(item.trigger, list(item.details), item.annotation)
+                if isinstance(item, sublime.QuickPanelItem) else item
+                for item in items]
+        check("row 129 (v32-F1) no renderer: the panel shows, and no "
+              "deferred command failed", WIN.quick_up
+              and "deferred command failed" not in said,
+              repr((WIN.quick_up, said[-300:])))
+        check("row 129 (v32-F1) its two rows, as Sublime takes them: Keep "
+              "(two detail lines, the second how the PDF comes back) and "
+              "Turn off; no annotation",
+              [row[0] for row in rows] == ["Keep opening PDFs in PdfPane",
+                                           "Turn off auto-open for PDFs"]
+              and len(rows[0][1]) == 2
+              and rows[0][1][1].endswith(R.REOPEN_DECLINED)
+              and rows[1][1] == ["PDFs stay ordinary tabs; open them from "
+                                 "the palette instead"]
+              and [row[2] for row in rows] == ["", ""], repr(rows))
+        shown = html.unescape(rows[0][1][0]) if rows else ""
+        check("row 129 (v32-F1) row 0's set path: & and < escaped once in "
+              "the HTML details, so the panel shows them literally",
+              bool(rows) and "'/no&amp;&lt;pe/mutool'" in rows[0][1][0]
+              and "'/no&<pe/mutool'" in shown and "&amp;" not in shown,
+              repr(rows[0][1][0] if rows else None))
+    finally:
+        V._backend, V._backend_error, V._discovery_started, \
+            P._offered_disable = saved
+        WIN.quick_up, WIN.quick_items = False, None
+    run_for(200)
 
 
 # ------------------------------------------------------------------------ run

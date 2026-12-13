@@ -452,7 +452,7 @@ panels = []
 said = []
 real_panel, real_said = P.sublime.show_quick_panel, P.sublime.status_message
 P.sublime.show_quick_panel = lambda window, items, *a, **k: panels.append(
-    (items, a))
+    (sublime.checked_quick_panel(items, *a, **k), a))
 P.sublime.status_message = lambda text: said.append(text)
 try:
     backend = Outlined(REAL)
