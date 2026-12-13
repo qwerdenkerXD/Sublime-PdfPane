@@ -1539,6 +1539,45 @@ mark (384 MiB, 10,010 pages, 200 MiB with the slow write), the API's Save As wit
   sentence suits a plain Save As to a new name is his eye (VERIFY §29).
 - L1s does not paint (above).
 
+**On the dev rig (2026-12-13, master 00923ed = 7874807's code, 4215 ×2 + 4213; VERIFY §29's two boxes and §20's R1,
+*Answered*;** `~/.claude-scratch/pdfpane/v10/answers.md`). All three passed, 3/3:
+- The whole Save As (the dialog-free route, `retarget` + `save`; on C:, Windows mutool 1.28.5): L2 at ctrl+s, then L1
+  after the Save As, each whole on the 1920 px bar (L1 with Q1's clause is 251 characters and ends at x 1511).
+- The copy shows every mark and no repair words. No box came in 6 Save As and 6 ctrl+s, so on this route the two
+  "Unable to save" boxes of 2026-12-08 did not come.
+- B4: the caption follows at once; PdfPane's path follows +422-707 ms after the Enter, with the one "renamed ...
+  follows it" line and no "is no longer on disk".
+- **v10-F1, the refused copy's line contradicts itself (open: to be fixed; class 1, a lying message -- the
+  coordinator's call under his severity rule).** The "unread" Save As of VERIFY §20's R1 (the PDF replaced and held
+  by another program) sets this status message beside the save line, 6/6:
+  `PdfPane: could not write the copy thesis-copy.pdf (thesis.pdf changed on disk since this tab read it) -- nothing
+  was written there, and thesis.pdf is unchanged`.
+  One sentence says that thesis.pdf changed on disk and that it is unchanged.
+  Read as "PdfPane did not touch it", it is true. On its face it contradicts itself, and another program had
+  replaced the file.
+  Source: `core/pdfpane.py` `_save_as_copy`, the `message = ("PdfPane: could not write the copy %s%s -- nothing was
+  written there, and %s is unchanged"` line. A frame with it on the bar, under Sublime's box:
+  `~/.claude-scratch/pdfpane/v10/pilots/20261213-123109-r1unread-4215`.
+- **v10-F3, a full traceback on the console for an expected refusal (open: to be fixed with v10-F1, the same code;
+  the coordinator's call).** `_save_as_copy` calls `traceback.print_exc()` for every failure but a tool's.
+  So the "unread" Save As prints a whole `ChangedOnDisk: thesis.pdf changed on disk since this tab read it`
+  traceback, 12 `err|` lines per Save As, 6/6.
+  It sits beside the eof rig's earlier F3 (a chained traceback on a repaired Save As).
+- **v10-F2, Sublime's box on a refused dialog-free Save As (no fix).** Each refused "unread" Save As raised one
+  Sublime box, 6/6, on both builds: `Unable to save …\h1\thesis.pdf` / `Error: Das System kann den angegebenen Pfad
+  nicht finden.`
+  It names the source, not the target, and says "path not found": the box the 2026-12-08 triage saw (*EOF*, R2).
+  This is the rig's dialog-free route. It is consistent with the declared rule that only ctrl+s is quiet (*EOF*,
+  *Quiet ctrl+s*).
+  Whether a real Save As dialog gives it too stays his box (VERIFY §10b, *The typed Save As dialog*).
+- N1, a note on the scheme picker's Down, is in *The page appearance* (the rig on 00923ed).
+- **The rig's method (the coordinator's call).** After Sublime's TaskDialog boxes close (the parse error, "Unable to
+  save"), no window is in the foreground, as on 2026-12-12 (*The better undo*).
+  The v10 probe ran a thread that calls `Window.bring_to_front()` only while no window is in the foreground. It never
+  acts while any window of any program is in front.
+  It fired once per such box (9 in the counted runs) and put the rig window back in 157-175 ms (REFRONT to
+  REFRONT-DONE in the probe's log).
+
 **Rows** (`savenet_probe.py`, real mutool 1.23.10, and 1.28.5 where PDFPANE_MUTOOL_WIN is set):
 - **S1** = rows 9901 (verify-nines, Q1's clause) and 9902 (unite, none), in place and W1-forced (the slow write: this
   native tool has no WSL scratch): ctrl+s gives L2; Save As lands -- the target unrepaired in 1.23.10, 1.28.5 and
@@ -5473,8 +5512,9 @@ checks PASS.
 `~/.claude-scratch/pdfpane/fwd-clamp/blogs/appearance/`): suite exit 0, 2026 OK; probes 59, failing 0; savenet PASS,
 0 NOT RUN; pycache left 0.
 
-**What his eye still answers** (VERIFY section 21): the swap with no blink, the bar over a broken User file (L12),
-and the five looks with readable's picks, with his Q5 (pictures p16 stays white on a dark scheme under readable).
+**What his eye still answers** (VERIFY section 21): the swap's clips (its measured half and L12, the bar over a broken
+User file, answered on the dev rig on 00923ed, 2026-12-13, below), and the five looks with readable's picks, with his
+Q5 (pictures p16 stays white on a dark scheme under readable).
 **Q3 is moot:** he has no PdfPane key bindings of his own, so nothing of his named `pdf_pane_toggle_invert`.
 
 **The review (2026-11-29, `~/.claude-scratch/pdfpane/appearance/review.md`): fix first, then fixed in the landing
@@ -5519,6 +5559,23 @@ pycache purged, `PYTHONDONTWRITEBYTECODE=1`; logs `tint-swap/logs/rv/`): R1 rest
 `invalidate()`: appearance T 8, bands-4 tint 2, K13, A2, R10t, ui_probe's tint row red; R2 a stretch with the reads open drops the previous
 build: K13, R10t (and H8) red; R3 a stretch with nothing reading drops it: A2 red. Docs: VERIFY's §8f eye box and
 *The swap, no blink* reworded (no count change).
+
+**The rig on master 00923ed (v10, 2026-12-13, 4215 ×2 + 4213, recorded; VERIFY's *Answered*, §21;
+`~/.claude-scratch/pdfpane/v10/answers.md`).**
+- The swap, no blink, 3/3: the selector's Down to Scheme turns the white page into the tinted page in ONE picture
+  change at +241 / +264 / +253 ms (the repeats alike); Escape turns it back in one step at +197-220 ms.
+- The scheme picker's Down (Mariana to Monokai, the tab in Scheme) is one change at +1.82 s, and its Escape one step
+  at +323-349 ms.
+- No flat sheet and no intermediate picture in any frame. `flat.py` reports vhF's known 163 ms blank (47c7a68) as
+  FLAT, so it could have seen one.
+- L12, 3/3: with the rig's own User file broken, Scheme takes, and the 185-character "not saved" line ends at x 1274
+  of 1920, whole; the file stays byte for byte as written.
+- **N1 (a note, not a box).** On the scheme picker's Down to a scheme not seen before, the tinted page comes about
+  1.8 s after the key, in one step and with no blank.
+  Sublime's preview sets `color_scheme` at ~0.3 s, PdfPane restyles with the new tint at ~1.3 s, and the page lands
+  at ~1.8 s.
+  vhF's earlier "~0.25 s later than for a known one" (VERIFY §8f) was about the redraw after the rest.
+  Recorded in case he finds the wait long; his eye box in VERIFY §21 asks it.
 
 ## Declared 2026-11-27 (triage)  *(docs and comments only, branch `declare`)*
 
@@ -6995,8 +7052,11 @@ file), C-L14, C-L15, C-L16, C-L17, C-L18, C-L20, C-L21, C-L23, C-L24.
 facts); R1's answers (VERIFY §20); the "no eof" / "unread" wording as the attempt's finding (the coordinator's call);
 C-L8 (class 2, not class 3 -- the review's re-check: every pdfunite merge of hyperref documents failed to print, and
 a repaired file with marks printed without them) is FIXED by his decision: the print copy is written whole on mutool's
-refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20, R1 ([dev rig]: the "no eof" and
-"unread" save lines, the worst and the common combination); the repaired save line answered on the dev rig 2026-12-11
+refusal ("A repaired file prints, with its marks", above). Live checks: VERIFY §20's R1, all answered on the dev rig.
+The "no eof" and "unread" save lines and both combinations on 00923ed (2026-12-13, 4215 ×2 + 4213): 107 / 109 and
+102 / 104 characters, the worst combination whole to x 1649 of 1920, the common to x 1323 (VERIFY *Answered*,
+record `~/.claude-scratch/pdfpane/v10/answers.md`); the "unread" Save As found v10-F1 and v10-F3 (*Save As of a
+repaired PDF*, open). The repaired save line answered on the dev rig 2026-12-11
 (f80dbad, 4215 + 4213: 110 characters with 1 mark, 116 with 2, on the bar ~0.1 s after ctrl+s, no box, the tab dirty;
 the page line 65 + STOPPED 108 + the 2-mark line 116 fit, ending at ~x 1450 of 1920; VERIFY *Answered*, record
 `~/.claude-scratch/pdfpane/vfy2/answers.md`, 5); R2 answered on the dev rig 2026-12-08 (VERIFY *Answered*).
@@ -11423,7 +11483,8 @@ What a save of a PDF tab does now:
       **Declared, class 3: X-INLINE-PRESS-OLD** a mousemap is read even where the plugin refuses an old build, and
       before build 4151 Sublime ignores its context: a manual install on 4107-4150 would see every left press go to
       `pdf_pane_press`, which there forwards it to Sublime's own `drag_select` with the same arguments (unmeasured). The
-      variants beyond the plain press and its double are unmeasured on the rig (VERIFY's RB-I12). The first design, a
+      variants beyond the plain press and its double were pressed on the dev rig on 00923ed (2026-12-13, RB-I12, below:
+      the column drags as presses only). The first design, a
       viewport put-back around `drag_select` (`_press_seen` / `_press_put_back`), is gone.
     - **Carried over** (S7): the clone mapping as built (the line's TOP, RI-5; the harness fake answers it); the host
       text lands after the phantom (RI-6); `ViewportRestore` reads the host line's BOTTOM (inline, the text sits at
@@ -11470,6 +11531,18 @@ What a save of a PDF tab does now:
       `line_padding` 4 widened the viewport 1,751 -> 1,765 for good. VERIFY's "The fold, by your eye and in your trial"
       is retired: the wheel it asked him to judge is gone (54 px a notch); its look, the tooltip and RB-11 move into
       "Inline pages, by your eye".
+    - **On the dev rig, what was left (master 00923ed, 2026-12-13, 4215 ×2 + 4213, Mariana and Breakers; VERIFY's
+      *Answered*, §10b; `~/.claude-scratch/pdfpane/v10/answers.md`).** All three passed, 3/3.
+      - RB-I2 on the Consolas face: the gap on the screen = the gap in all 96 arms (t 1-24 × gaps 4 / 22 / 60 / 100);
+        Breakers' hairlines single, a title in every arm, the crops pixel-identical across runs and builds.
+      - RB-I4: under a global Courier New the tab's face stays Consolas, the gap 22, no stall (the worst tick gap
+        31-32 ms).
+      - RB-I12: every bound press no run had made (ctrl double and triple, alt triple, alt+shift, ctrl+alt+shift,
+        shift+right alone and with ctrl / alt, the middle button with ctrl / alt) leaves the caret, the view and the
+        .tex's caret alone, and the PDF tab takes focus; a right-held left double (Default's) is the control.
+      - **The limit:** the rig's `drag` verb allows only shift and ctrl, so the column drags were presses at one
+        point. The binding is a `press_command`, which runs on the press.
+      - Left for his eye: whether a large title's descenders are whole (VERIFY §10b, the rig's sheets).
   - **A Hexadecimal tab reads "Western (Windows 1252)" after a save: harmless, no fix** (batch2 item 3; design §3).
     Western after a save is Sublime's re-detection, no guard: PdfPane sets no encoding anywhere; the put-back's
     retarget and read-back revert make Sublime read the PDF again and re-detect it, and verify.pdf natively opens as
@@ -11584,6 +11657,10 @@ What a save of a PDF tab does now:
     mark, 3 runs, the machine loaded at 18–19 by other work): 1 MB 0.37–0.38 s, 10 MB 0.64–0.78 s, **50 MB
     1.98–2.08 s**, 200 MB 7.02–7.38 s — W1-H3 LOADED measured 1.94–2.14 s and 6.21–6.69 s (with its 0.06–0.2 s
     append left out); quiet, W1-H3 measured about 1.1 s at 50 MB with the append, not re-timed here.
+    **On HEAD, recorded** (the dev rig, master 00923ed, 2026-12-13, 4215 ×2 + 4213; VERIFY §10b, *Answered*;
+    `~/.claude-scratch/pdfpane/v10/answers.md`): a 200 MB W1 save is one UI hold of 3.75 / 3.90 / 3.76 s, ctrl+s to
+    "wrote". No "Not Responding" ghost, and IsHungAppWindow false at every beat. The window stays drawn and still
+    until "wrote".
 
 **Found on the way, in the code that ships today (master), his to decide** (REPORT's open decisions): a removal
 matched by contents and the first quad deletes a two-line highlight for the one-line one that shares its first line

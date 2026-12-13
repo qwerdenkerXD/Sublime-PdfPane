@@ -30,16 +30,16 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**113 boxes are open. The 22 marked [dev rig] are the dev rig's, not yours.** The
+**108 boxes are open. The 14 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 91 boxes** — 36 for your eye (or feel),
+*Answered* like any tick. **Yours: 94 boxes** — 38 for your eye (or feel),
 11 for your hands or your own setup, 9 decisions, 16 on another platform
-(marked *(macOS)* or *(Linux)*) and 19 the rig cannot do (each says why).
+(marked *(macOS)* or *(Linux)*) and 20 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
 
@@ -226,6 +226,11 @@ where only your own setup can.
       *Note, 2026-12-11:* not run in the dev rig's batch on 0cc60fc, which
       answered the rest of §8c and §8d: the rig still has no sideways-wheel
       verb (`~/.claude-scratch/pdfpane/vhA/answers.md`).
+      *Note, 2026-12-13:* not run in the dev rig's v10 round on 00923ed either
+      (`~/.claude-scratch/pdfpane/v10/answers.md`, *Not run*). It needs a new rig
+      verb that sends the key and the tilt in one burst, because the window is
+      2-19 ms. That verb is its own rig job, with an implementer, a reviewer and a
+      positive control that it lands inside the window. Nothing is built yet.
 
 ### 8f. A second window
 
@@ -240,8 +245,8 @@ HEAD, recorded (0b1bf5e, 2026-12-11, vhF): see *Answered*; the drag between wind
       `20261211-223210-f4/clip-223301.800-223305.600.mp4`, the "auto" reader `20261211-223358-f5/clip-223503.000-
       223505.000.mp4`). Each repaint there goes through a blank page of the new paper for 84-163 ms; you answered
       that on 2026-12-12 (both swap in one step, no blank): the blank they show is what the decision removes (PLAN,
-      *The page appearance*), and *The swap, no blink* (Answers: the scheme picker's Down) checks it on the rig. The
-      rest:
+      *The page appearance*), and the rig's *The swap, no blink* saw no blank on the scheme picker's Down on 00923ed
+      (*Answered*; its clips are your eye box in §21). The rest:
       in each line's `record.mkv`, from the first Down to two seconds after the last
       key — the picker over a project window (no flash of a hovered scheme on the PDF
       tab, no caret, no redraw), Esc after a rest (one redraw to Breakers' paper, one
@@ -382,7 +387,10 @@ is `savenet_probe.py` rows 141–202, `tests/test_savenet.py` and
 marked `[dev rig]`; the rest are yours. R40, the note panel, is answered
 (2026-12-08, *Answered*); its cause 2 is fixed since, and the fix answered on
 the dev rig (2026-12-11, *Answered*: 'Enter right after Reload'); what is left
-of it is your eye, the box below.
+of it is your eye, the box below. The dev rig answered W1 at 200 MB and what
+was left of the inline pages (RB-I2, RB-I4, RB-I12) on master 00923ed
+(2026-12-13, 4215 ×2 + 4213; `~/.claude-scratch/pdfpane/v10/answers.md`;
+*Answered*). Your eye on their clips and sheets is below.
 
 - [ ] **Enter right after Reload, by your eye** (the rig's answer,
       *Answered*): the first Enter, before the marks are read again, closes
@@ -401,39 +409,33 @@ of it is your eye, the box below.
       **Looks like:** the copy with the mark at the name; for the folder,
       Sublime's box, and the status bar's *the Save As did not create … --
       nothing was written there*, the tab still on the PDF, modified.
-- [ ] [dev rig] **W1 at 200 MB, recorded on HEAD.** The frames the old box named
-      (`~/.claude-scratch/pdfpane/save-net/v314rig/README.txt`, RECHECK 8ac7926 (d),
-      2026-10-25) are of a save that no longer looks like that: a 200 MB W1 save is
-      now one UI hold of ~4.0 s (3.88-4.03 s on 71d631e, *Answered*: 'W1 timed inside
-      a save'). A 200 MB W1 save, ctrl+s, recorded; the rig's window watch for a
-      "Keine Rückmeldung" ghost, and a shot each second to 6 s.
-- [ ] **W1 at 200 MB, by your eye** (once the box above ran): its `record.mkv` from
-      ctrl+s to the "wrote" line, and its shots. **Looks like:** the normal window
-      throughout the ~4 s hold, no "Keine Rückmeldung" ghost.
+      The rig's dialog-free Save As, when refused, raised Sublime's *Unable to
+      save … path not found* box, naming the source (v10-F2, PLAN *Save As of
+      a repaired PDF*). Whether the real dialog gives it too is this box.
+- [ ] **W1 at 200 MB, by your eye** (the rig's half answered on 00923ed,
+      2026-12-13, *Answered*: one UI hold of 3.75-3.90 s, no ghost). The clips,
+      from ctrl+s to the "wrote" line, under `~/.claude-scratch/pdfpane/v10/`:
+      `20261213-130833-w1-4215/clip-131006.841-131014.341.mp4`,
+      `20261213-133857-w1-4215/clip-134030.435-134037.935.mp4` and
+      `20261213-141035-w1-4213/clip-141207.813-141215.313.mp4`. A shot each
+      second, taken from the recording: `v10/shots/<run>/each-second/at-*.png`
+      (+1 to +6 s; the first run's to +5 s). **Looks like:** the normal window,
+      still throughout the ~3.8 s hold: the bar holds only the page line, and
+      no new picture comes until the "wrote" line. No "Keine Rückmeldung" ghost.
 - [ ] **ST-1's clone, by your eye** (Batch 5's rig arms answered, *Answered*):
       in ST2 the Save As pointer "... from an earlier Save As is still kept in
       %TEMP%\..." is on the TAB's bar only, not on its Split View clone's (the
       pointer lives on the views that carry the key, PLAN's ST-1). The clip:
       the rig's run 20261119-103448-b10-st2, `record.mkv`, +25 s. **Tell me**
       whether the clone should carry it too.
-- [ ] [dev rig] **Inline pages, what is left: RB-I2 and RB-I4 on the Consolas
-      face, and RB-I12's unrun presses** (the rest of *Inline pages on the
-      build* answered, *Answered*).
-      Both ran only on a27780d, whose shield face `""` drew the titles serif
-      with a pitch of gap + 1; fadfd89's Consolas made RB-I1's pitch - image
-      22 at t 11 / gap 22, but the sweep and the global face were not run
-      again. RB-I2: t 1-24 at gaps 4 / 22 / 60 / 100 -- the row exact (pitch
-      - image = the gap), no clipping, the title at the bottom. RB-I4: a
-      global `font_face` of Courier New -- the tab's face the shield's
-      Consolas, the pitch the gap, single hairlines, no stall. RB-I12, the
-      presses the shipped mousemap binds that no run made (7ce192e's job
-      `fn-press` pressed plain, double, triple, drag, shift, ctrl, alt,
-      ctrl+shift, alt double, middle and right-held): the ctrl double and
-      triple, the alt triple, the column drags (alt+shift, ctrl+alt+shift),
-      shift+right alone and with ctrl / alt, and the middle button with ctrl /
-      alt -- right of the paper, the .tex focused before each: no caret move,
-      no jump, the tab focused. 4215 + 4213, Mariana and Breakers, fixture
-      copies only. **Working:** those figures and presses.
+- [ ] **RB-I2's large titles, by your eye** (the rig's half answered on
+      00923ed, 2026-12-13, *Answered*: the gap exact in all 96 arms). The
+      sheets: `~/.claude-scratch/pdfpane/v10/shots/20261213-131210-ri24-mariana-4215-titles.png`
+      and `20261213-131900-ri24-breakers-4215-titles.png` (the other runs'
+      sheets are beside them; their crops are pixel-identical). A row per gap (4, 22, 60, 100),
+      `page_title_size` 1-24 across, each crop the paper's left 260 px.
+      **Looks like:** every title whole, its descenders included, at the
+      bottom of its gap. **Tell me** if a large title is cut.
 - [ ] **RB-I5's horizontal bar, by your eye** (the rest of RB-I5 answered on
       the dev rig, *Answered*): with the scrollbar slack dropped (2aaf990), a
       search brings Sublime's horizontal bar at fit and it stays after Escape
@@ -727,22 +729,20 @@ committed `tests/fixtures/eof/` files, or made by the job), never his. **The lin
 value in the job's settings read: `pdfpane_disk`, `pdfpane_save` and `pdfpane` (the page line). He says how much of
 each line shows on the bar, alone and combined.
 
-- [ ] [dev rig] **R1, what is left: the "no eof" and "unread" save lines, and both combinations with them** (QUIET,
-      STOPPED and the three load lines answered on the dev rig 2026-11-25, the repaired save line on 2026-12-11,
-      *Answered*). The counts are for a file called `thesis.pdf`. Alone: the "no eof" save line (a mark, then
-      `luatex-midbuild.pdf` copied over the PDF, ctrl+s; 107, 2 marks 109; the 2026-11-25 run saw its old 103 /
-      105); the "unread" save line (a mark, the PDF replaced and held open exclusively by another program, then **Save As**;
-      102, 2 marks 104; never reached: the 2026-11-25 run's ctrl+s recipe gave the "held" line, from ctrl+s's check before the
-      save). Combined, again with today's "no eof" text: the worst, the no-`%%EOF` file + 2 marks + a planted
-      `_stopped_at` + ctrl+s (the page line + 83 + 109 + 108; the 2026-11-25 run's had ~48 characters to spare at
-      `thesis.pdf`), and the common, 1 mark, then the LuaTeX leftover copied over the PDF, ctrl+s, wait 35 s
-      (107 + 131). **Working:** each line is on the bar from its start, whole at `thesis.pdf`.
+The dev rig answered R1's last box, the "no eof" and "unread" save lines and both combinations, on master 00923ed
+(2026-12-13, 4215 ×2 + 4213; `~/.claude-scratch/pdfpane/v10/answers.md`; *Answered*). Its "unread" Save As found
+two faults in how the refused copy is reported: v10-F1, the bar's line contradicts itself, and v10-F3, a traceback
+on the console (PLAN, *Save As of a repaired PDF*, open: to be fixed). What is left here is your eye.
+
 - [ ] **R1's lengths, by your eye** (the rig's answer, *Answered*): at a 10-character name every held line and
       both combinations show whole, but a long name cuts the worst combination -- with
       `dissertation-final-v2.pdf` (25 characters) the save line ends "... does not end with %" at the window's edge,
       and Sublime's own Tab Size and syntax cells are pushed off already at 10. The bar crops:
       `~/.claude-scratch/pdfpane/eof/rig/shots/`, the clips `~/.claude-scratch/pdfpane/eof/rig/clips/`; the
       repaired save line's (110, 2 marks 116, and with STOPPED; 2026-12-11) `~/.claude-scratch/pdfpane/vfy2/shots/`.
+      The "no eof" and "unread" lines and both combinations on 00923ed (2026-12-13), each whole at `thesis.pdf`:
+      `~/.claude-scratch/pdfpane/v10/shots/20261213-125927-r1noeof-4215/bar-*.png` and
+      `20261213-130228-r1unread-4215/bar-*.png`. The worst ends at x 1649 of 1920, about 40 characters to spare.
       **Tell me** whether any line should be shorter -- your call.
 
 ## 21. The page appearance — new, 2026-11-29
@@ -751,22 +751,19 @@ Built (spec `~/.claude-scratch/pdfpane/hue/design.md` rev5.1; `docs/PLAN.md`'s *
 `page_appearance`: original, scheme, readable, invert or auto, for every PDF tab; *PdfPane: Select Page Appearance*
 previews at the highlight. The headless half is test_renderer's appearance classes, test_tint_polarity and
 `appearance_probe.py`; the dev rig answered L1-L5, L7, L9, L10, R1 and R2 on the prototype (2026-11-28); L11, the held key, passed on
-master 115adf5 (2026-12-01: one mutool at a time; PLAN). The swap and the broken User file are the dev rig's now; what
-is left for you is your eye.
+master 115adf5 (2026-12-01: one mutool at a time; PLAN). The dev rig answered the swap and the broken User file (L12)
+on master 00923ed (2026-12-13, 4215 ×2 + 4213; `~/.claude-scratch/pdfpane/v10/answers.md`; *Answered*). What is left
+for you is your eye.
 
-- [ ] [dev rig] **The swap, no blink** (recorded; a flat sheet is read from the frames). *Do:* a PDF tab in sight on Mariana, the setting original. *PdfPane: Select Page
-      Appearance*, Down to Scheme, rest a second, then Escape. **Working:** the page goes from white to the tinted
-      page directly, about half a second after the key, with no flat sheet of the editor's colour in between; Escape
-      goes back the same way. **Compare:** *UI: Select Color Scheme*, Down one entry with the tab in Scheme: the same
-      single swap since your decision of 2026-12-12 (before it a flat sheet showed there for about half a second, the
-      rig measured 489 ms). **Answers:** any frame of a flat sheet between the two pages on the selector's Down or
-      Escape, or on the scheme picker's Down.
-- [ ] [dev rig] **The bar over a broken User file (L12)** (the rig's own User file, never yours; the job
-      must dismiss Sublime's parse box). *Do:* add a syntax error to the rig's `Packages/User/PdfPane.sublime-settings`
-      (a `"x": }` line), dismiss the parse box, then pick Scheme in the selector. **Working:** the pages take Scheme;
-      the bar's line is `PdfPane: page appearance: Scheme -- not saved: User/PdfPane.sublime-settings has an error
-      (...); this holds until Sublime restarts`, and the file is byte for byte as written. **Answers:** how much of
-      the line the 1920 px bar shows (your screen's width).
+- [ ] **The swap, by your eye** (the rig's half answered on 00923ed, 2026-12-13, *Answered*: one picture change
+      each way, no flat sheet in any frame). The clips, under `~/.claude-scratch/pdfpane/v10/20261213-130502-swap-4215/`:
+      `clip-130602.220-130608.520.mp4` (*PdfPane: Select Page Appearance*, Down to Scheme, a rest, Escape) and
+      `clip-130634.920-130641.720.mp4` (*UI: Select Color Scheme* with the tab in Scheme, Down from Mariana to
+      Monokai, then Escape). The same pair is in `20261213-133525-swap-4215/` and `20261213-140704-swap-4213/`.
+      **Looks like:** the white page becomes the tinted page in one step, about a quarter second after Down, and
+      Escape goes back in one step. On the picker's Down, Monokai's tinted page comes in one step about 1.8 s after
+      the key, with no blank before it (N1, PLAN *The page appearance*). **Tell me** if you see a flat sheet, or if
+      that wait bothers you.
 - [ ] **The five looks, and readable's picks.** *Look at* `~/.claude-scratch/pdfpane/hue/compare6/five-Mariana.png`,
       `five-Monokai.png` and `five-Breakers.png` (the coloured pages, verify p16 and the dark slide, one column per
       value), and `whites-Mariana.png`, `whites-Monokai.png`, `whites-Breakers.png` (the white pages without text, and
@@ -955,17 +952,11 @@ rev 2.1). The headless half is savenet_probe 9901/9902, 90029 and 99202-99251, t
 generated repaired PDF (the committed `tests/fixtures/eof/pdfunite-verify+note.pdf` or `verify+note-nines.pdf`,
 copied), never one of yours.
 
-- [ ] [dev rig] **The whole Save As in the editor** (the rig's Save As without the dialog, as in vfy3): a copy of
-      `pdfunite-verify+note.pdf`, a highlight, ctrl+s, then File ▸
-      Save As… to a new name. **Looks like:** ctrl+s says *your 1 mark is not in x.pdf yet -- mutool refused to write
-      it; Save As writes it into a new file*; the Save As then moves the tab onto the new file, which shows the
-      highlight and every mark it showed before, the page line no longer says *mutool had to repair it*, and the bar
-      says *wrote y.pdf with 1 mark(s), whole from mutool's repaired reading of x.pdf -- this tab now shows it, and
-      x.pdf is unchanged*. With `verify+note-nines.pdf` the line goes on *; x.pdf has objects after its first %%EOF
-      (later updates a repair can miss) -- check y.pdf*. **Answers:** whether Sublime shows any box, and how much of
-      each line the 1920 px bar shows. Unsettled from 2026-12-08 (b7c44c3, *Answered*: 'R2, W1 on Windows'): the
-      dialog-free Save As left TWO "Unable to save" boxes, and whether that is Sublime's own retry or the dialog-free
-      construction is not known; a real Save As dialog is §10b's typed Save As box, yours.
+The dev rig answered its two boxes here, the whole Save As in the editor and B4 (a rename follows at once), on
+master 00923ed (2026-12-13, 4215 ×2 + 4213; `~/.claude-scratch/pdfpane/v10/answers.md`; *Answered*). The whole Save
+As raised no box. A refused dialog-free Save As does raise Sublime's *Unable to save* box (v10-F2, PLAN: no fix);
+whether a real Save As dialog does is §10b's typed Save As box, yours.
+
 - [ ] **L1's last words differ by side** (the rig's *The hold, measured*, *Answered*): a Save As of a repaired PDF
       to a new name ends L1 with *and x.pdf is unchanged* on a C: tab (6/6), but with *and x.pdf was not written* on a
       `\\wsl.localhost` tab (9/9): there the target's identity is not proven "different", so the line keeps to what
@@ -976,9 +967,6 @@ copied), never one of yours.
       `-084348-l1s` (`clip-*.mp4`, `record.mkv`). **Looks like:** nothing on screen changes for 16-19 s -- the bar
       keeps the page line and *writing y.pdf whole across WSL's file share* never shows -- then L1. **Tell me**
       whether that still screen bothers you.
-- [ ] [dev rig] **B4, a rename follows at once**: a PDF tab, File: Rename File (the palette), a new name. **Looks like:** the
-      tab's caption is the new name within a second, the pages stay, no *is no longer on disk* line, and the console
-      says *x.pdf was renamed to y.pdf -- this tab follows it*.
 
 ## 30. Precise jumps — new, 2026-12-09
 
@@ -1002,8 +990,10 @@ PLAN, *Pages drawn at the display's pixels*. The headless half is tools/harness/
 test_renderer; the dev rig's real-scale rows are the agents'. Use `tests/fixtures/verify.pdf` (copied). Measured on
 your display (PLAN): pp. 1-2 exact at 125 % and 150 % at full width, and a live switch from 125 % to 100 % (X-DPI-LIVE).
 
-- [ ] [dev rig] **A narrower window and a live switch to 150 %, measured** (only while you have set Windows to 125 %:
-      the rig never changes the display; unmeasured so far). verify.pdf at fit width, page_gap 22, pages 1 to 7;
+- [ ] **A narrower window and a live switch to 150 %, measured** (the rig cannot alone: it never changes your
+      display, so this needs you to set Windows to 125 %, and then to 150 % during the run; the dev rig's v10 round,
+      2026-12-13, found your display at 100 % and did not run it; unmeasured so far). verify.pdf at fit width,
+      page_gap 22, pages 1 to 7;
       then the window a few centimetres narrower; then you switch Windows to 150 % with the tab open. **Working:**
       at each width and after the switch every page in sight is pixel for pixel its PNG (the rows125 reads: the paper
       box's px against the raster's, the high-frequency ratio 1.000), and the switch refits once, at the same place.
@@ -1541,6 +1531,13 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] RQ10, the palette's route (§26): main.pdf a hidden tab behind main.tex in one group, the real palette's "PdfPane: Forward search (LaTeX) — show this line in the PDF", the PDF left (H1) and right (H2) of the .tex (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3, as the row does**: H1, tabs [main.pdf, main.tex], line 30: selected [main.pdf, main.tex], the PDF on its own side, the tab order unchanged, the keyboard on main.tex, "PdfPane: main.tex:30 is on page 1", the band whole in sight, y 0.333; H2, tabs [main.tex, main.pdf], line 70: selected [main.tex, main.pdf], the order unchanged, page 2, y 0.334. Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 8 (runs `20261213-111117-`, `-114428-`, `-120402-pal26-*`, `record.mkv`; shots `37-H1-joined.png`, `62-H2-joined.png`). |
 | [dev rig] The name (§26): `pdf_pane_pdf` of `build/main.pdf`, then of the same build inside WSL at a 160-character `\\wsl.localhost` path, another "drive" (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: the menu's first row (read from the HMENU) "Show this line in build/main.pdf", enabled; clicked, "main.tex:61 is on page 2". The WSL path: "`Show this line in \\wsl.localhost\Ubuntu-24.04\…\build\main.pdf`" (one ellipsis glyph, the file name whole, its folder kept), enabled; clicked, it jumps into that PDF, page 2. No D: drive used (yours). Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 9 (runs `20261213-111409-`, `-114556-`, `-120529-name26-*`; menu crops `v13/shots/20261213-111409-name26-4215/menu-*`). |
 | [dev rig] Sideways to the band (§26): the PDF joined beside the .tex by the row (pane 846 px), two real ctrl+= (zoom 1.5625, layout 1,195 px), fully right, a left-column line; fully left, a right-column line; then ctrl+0 (35dc120, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: line 20 (page 1, the left column) from x 349: x → 113.0, the band 113.1-583.4, its start 0.1 px from the pane's left edge, 470.3 of 470.3 px in sight, y 0.333, flashed, held to +5 s. From x 0, line 70 (page 2, the right column): x → 227.0, the band 602.6-1072.9, its end 0.1 px from the right edge, y 0.333. At fit width (real ctrl+0, layout 813 < 846) lines 20 and 70 land with x 0 → 0, and `shown_across` is never asked. Record: `~/.claude-scratch/pdfpane/v13/answers.md`, 10 (runs `20261213-111542-`, `-114713-`, `-120646-side26-*`; frames `v13/shots/20261213-111542-side26-4215/frame-J1-*.png`). |
+| [dev rig] B4, a rename follows at once (§29): x.pdf (verify.pdf), File: Rename File from the real palette, `y` typed, Enter (00923ed = master 7874807's code, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3**: Sublime's retarget gives `file_name` y.pdf at Enter +23 / +6 / +20 ms, and in the clip the caption reads "y.pdf" 47 ms after the Enter (a 4215 pilot's frame). The Viewer's path and `pdf_pane_path` follow at +707 / +422 / +616 ms, with the console's "PdfPane: x.pdf was renamed to y.pdf -- this tab follows it" at the same moment. "no longer on disk" 0 times, on the console and in status.txt. At +10 s the tab is loaded, 70 pages, the page line unchanged; y.pdf exists and x.pdf is gone. PLAN, *Save As of a repaired PDF*. Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §29 B4 (runs `20261213-125529-`, `-132549-rename-4215`, `-135730-rename-4213`). |
+| [dev rig] The whole Save As in the editor (§29): the dialog-free Save As (`retarget` + `save`, as in vfy3), Windows mutool 1.28.5; `pdfunite-verify+note.pdf` as thesis.pdf and `verify+note-nines.pdf` as nines.pdf, each with a highlight, the real ctrl+s, then a Save As to a new name (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3, and no box**: 0 boxes in the 6 Save As and the 6 ctrl+s. thesis.pdf: the ctrl+s line +55 / +61 / +60 ms after the key, "PdfPane: your 1 mark is not in thesis.pdf yet -- mutool refused to write it; Save As writes it into a new file" (110 characters), beside the page line "Page 1 / 70  100%  thesis.pdf: mutool had to repair it to read it" (65), ending at x 849 of 1920. The Save As moves the tab to thesis-copy.pdf, its page line "Page 1 / 70  100%" without the repair words, and L1 (151) "PdfPane: wrote thesis-copy.pdf with 1 mark(s), whole from mutool's repaired reading of thesis.pdf -- this tab now shows it, and thesis.pdf is unchanged", whole, ending at x 858. The marks: 6 and 1 pending before, 7 and 0 pending after. The copy ends with %%EOF, with 3 /Highlight against the source's 2; thesis.pdf's sha unchanged; no `pdfpane-saveas-*` left in TEMP. nines.pdf: the page line 103, the ctrl+s line (109) +47 / +50 / +48 ms, ending at x 1019; after the Save As the tab is on nines-copy.pdf without the repair words, and L1 (251) goes on "; nines.pdf has objects after its first %%EOF (later updates a repair can miss) -- check nines-copy.pdf", whole, ending at x 1511 of 1920 beside the page line. So on this route (C:, Windows mutool) the two "Unable to save" boxes of 2026-12-08 did not come; a REFUSED dialog-free Save As gives one (v10-F2, R1's row). PLAN, *Save As of a repaired PDF*. Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §29 (runs `20261213-125656-`, `-132718-saveas-4215`, `-135858-saveas-4213`; crops `v10/shots/20261213-125656-saveas-4215/bar-*`). |
+| [dev rig] R1, what is left (§20): the "no eof" and "unread" save lines alone, and the worst and the common combination with them, at `thesis.pdf` (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3: every line is on the bar from its start, whole at thesis.pdf**; the text and extents are identical in all 3 runs and on both builds. "no eof" (outline+mark.pdf as thesis.pdf, a mark, `luatex-midbuild.pdf` copied over it, gated WRITING, ctrl+s): 7-11 ms after the key, "PdfPane: your 1 mark is not in thesis.pdf yet -- at the last save attempt thesis.pdf did not end with %%EOF", 107 characters, 109 for 2 marks, ending at x 678 and x 690. "unread", by the box's Save As recipe (a mark; a hidden powershell started by the probe replaces thesis.pdf with the LuaTeX leftover and holds it with FileShare.None for 30 s, an open() failing as the positive control; then a Save As by the API): "… at the last save attempt thesis.pdf could not be read", 102, 104 for 2 marks, ending at x 643 and x 656; the "held" pre-check does not answer first on this route; after the release QUIET (131) joins it. The worst (outline+mark-cut60.pdf, 2 marks, a planted `_stopped_at`, ctrl+s): the page line 110 + STOPPED 108 + "no eof" 109, whole, ending at x 1649 of 1920, about 40 characters to spare; Sublime's syntax cell is gone, Tab Size and the branch pushed to x 1764-1909. The common (1 mark, the leftover, ctrl+s, a wait of 35 s): the page line 25 + QUIET 131 + "no eof" 107, whole, ending at x 1323; QUIET ~27 s after the ctrl+s. Each "unread" Save As raised one Sublime box, answered with Enter (v10-F2), printed a traceback (v10-F3), and set a status message that contradicts itself (v10-F1): PLAN, *Save As of a repaired PDF*. Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §20 R1 (runs `20261213-125927-`, `-132950-r1noeof-4215`, `-140128-r1noeof-4213`, `-130228-`, `-133251-r1unread-4215`, `-140430-r1unread-4213`; crops `v10/shots/<run>/bar-*.png`). |
+| [dev rig] The swap, no blink (§21): verify.pdf in sight on Mariana, the setting original; *PdfPane: Select Page Appearance* from the real palette, Down to Scheme, a rest, Escape; then *UI: Select Color Scheme* with the tab in Scheme, Down (Mariana to Monokai's preview), Escape; recorded (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3, no flat sheet in any frame**: the page box (100,90 1550×900) goes from the white page to the tinted page in ONE picture change at +241 / +264 / +253 ms after Down, with no picture of any other state between (the probe: `restyle`, then `invalidate(stretch=True)`, 46-60 ms after the key). Escape: the palette leaves at +97-121 ms over the tinted page, and the page goes back to white at +197-220 ms in one step. The picker's Down: one change from Mariana's tinted page to Monokai's at +1.82 s (1826 / 1828 / 1815 ms), no flat sheet (N1, PLAN *The page appearance*); its Escape back to Mariana's in one step at +323-349 ms. The instrument, `flat.py` (every picture of the clip in the box), reports vhF's known 163 ms blank (f3ii #1, master 47c7a68) as FLAT (ink 0.39 %); here 0 FLAT pictures and 0 intermediate pictures. Your eye on the clips: §21. Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §21 the swap (runs `20261213-130502-`, `-133525-swap-4215`, `-140704-swap-4213`). |
+| [dev rig] The bar over a broken User file, L12 (§21): the rig's own `Packages/User/PdfPane.sublime-settings` (192 B) given a `"x": }` line (202 B), Sublime's parse box answered with Enter, then Scheme picked in the selector (palette, Down, Enter) (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3, and the 1920 px bar shows all of it**: Sublime's box "Error trying to parse settings: Expected value in Packages\User\PdfPane.sublime-settings:3:7" came ~4 s after the edit. The pages take Scheme (the Viewer's appearance 'scheme' at the Down, `page_appearance` 'scheme' from the Enter on). The bar's line, 185 characters beside the page line: "PdfPane: page appearance: Scheme -- not saved: User/PdfPane.sublime-settings has an error (Error trying to decode value: Expected value in (data):3:7); this holds until Sublime restarts", ending at x 1274 of 1920 at +0.4 s and +2 s, gone by +5 s (a status message). The file is byte for byte as written: sha 4c9e8356…, 202 B, at the parse box, after the Enter, and +3 s and +6.5 s later. The parse box is a TaskDialog; the probe's refront put the rig window back 160-175 ms after it closed (PLAN, *Save As of a repaired PDF*, the rig's method). Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §21 L12 (runs `20261213-130659-`, `-133724-l12-4215`, `-140901-l12-4213`; crops `v10/shots/<run>/bar-51-chosen-0.4s.png`). |
+| [dev rig] W1 at 200 MB, recorded on HEAD (§10b): save-pad200.pdf (209,714,991 B) on C:, WSL's mutool 1.23.10 set in memory (`w1_applies` True, the tool gated to mode wsl), a highlight on p. 1, the real ctrl+s; a window watch and a shot each second (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3: one UI hold of ~3.8 s, no ghost.** ctrl+s to "PdfPane: wrote 1 mark into save-pad200.pdf" 3.75 / 3.90 / 3.76 s; the UI hold by the tick 3.78 / 3.93 / 3.80 s, by a ping on Sublime's own thread 3.75 / 3.89 / 3.76 s. The file then ends with %%EOF, 209,715,893 B, one /Highlight in the tail. The watch (a probe thread every 50 ms with a heartbeat each second: any window of class `Ghost` or titled "Keine Rückmeldung" / "Not Responding", and IsHungAppWindow of every rig top-level) beat through the hold: no ghost, and IsHungAppWindow false at every beat (Windows marks a window hung after 5 s without messages). The clip has no new picture from the key until "wrote": the picture 7 ms after the key stays until +3.8 s. The rig's PrintWindow shots block until the hold ends, so the shots each second are taken from the recording. Your eye on the clips: §10b. Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §10b W1 (runs `20261213-130833-`, `-133857-w1-4215`, `-141035-w1-4213`). |
+| [dev rig] Inline pages, what was left (§10b): RB-I2 (`page_title_size` 1-24 × `page_gap` 4 / 22 / 60 / 100, set in memory, 96 arms a scheme a run), RB-I4 (a global `font_face` of Courier New) and RB-I12's unrun presses, on Mariana and Breakers (00923ed, 2026-12-13, 4215 ×2 + 4213)? | **Yes, 3/3 each, on both schemes, with one limit.** RB-I2 (verify.pdf at fit, page 2's gap mid-screen, two GDI reads that agreed in every arm): the gap's rows on the screen = the gap (pitch − image) in all 96 arms; Breakers exactly one hairline row above and one below (the paper's own edge), Mariana none; a title in every arm -- at gap 4 one ink row (shrunk) with 3 rows under it, elsewhere ending 1-3 rows above the next page (0 rows at t ≥ 22-23 on gaps 60 / 100), at gap 22 growing to t 19 and then staying at 17 ink rows (the fit shrink); the 96 crops pixel-identical across the three runs and both builds. RB-I4: the tab's face stays Consolas, the gap 22 rows, the title on rows 10-19, Breakers' hairlines single; the worst UI tick gap in the 8 s after the change 31-32 ms, the timer floor (no stall). RB-I12 (verify.pdf at zoom 0.51, paper x 320-879, in a 0.7 group beside verify.tex; each press right of the paper with the .tex focused by the API and its caret at 0): ctrl double, ctrl triple, alt triple, alt+shift, ctrl+alt+shift, shift+right, ctrl+shift+right, alt+shift+right, ctrl+middle, alt+middle and plain -- no caret move in the PDF, no jump (viewport y 636), the .tex's caret unchanged, the PDF tab focused, no popup menu after a right-button press. Controls: a press in the .tex moves its caret 0 → 471; a left double with the right button held (Default's) changes the PDF's selection, so the instrument sees a change. **Limit:** the rig's `drag` verb allows only shift and ctrl, so the two column "drags" (alt+shift, ctrl+alt+shift) were presses at one point; PdfPane's binding is a `press_command`, which runs on the press. Whether large titles' descenders are whole is your eye (§10b). PLAN, *Inline pages*. Record: `~/.claude-scratch/pdfpane/v10/answers.md`, §10b inline pages (runs `*-ri24-mariana-*`, `*-ri24-breakers-*`, `*-ri12-*`; 4215 #1's first ri12 void, a probe bug before any press, re-run as `20261213-142910-ri12-4215`). |
 
 ## Standing platform facts
 
