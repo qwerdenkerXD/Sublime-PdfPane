@@ -2199,7 +2199,9 @@ width at the reveal) nor SW10/RV7's (the new extent over the old layout), and no
 (hidden, fully right, a left-column line): the band's start at the pane's left edge, 601.7 of 602 px in sight (0.3 px
 = Sublime's integer x), a third down, held to +7 s; J2 (hidden again at x 0, no refit as the hidden PDF kept 846 px, a
 right-column line): its end at the right edge, held. `Place.landed` kept to the end. Nothing of the rig's is open
-here.
+here: VERIFY §26's own box (zoomed with ctrl+= beside the .tex, the row) passed on 35dc120 (2026-12-13, 4215 ×2 +
+4213; `~/.claude-scratch/pdfpane/v13/answers.md`): the band's start 0.1 px from the pane's left edge, its end 0.1 px
+from the right, y 0.333, and at fit width x 0 -> 0 with `shown_across` never asked.
 
 ## The cross-side reading cost: boxes a1 and a2 say what grows, not one figure  *(built 2026-12-08, branch `costtext`)*
 
@@ -2536,9 +2538,11 @@ one, as it is when he presses in it (a fixture's shape, not the product); the ne
 clone_inventory.
 
 **Open.**
-- His eye, RQ10 (docs/VERIFY.md section 26): the row, a greyed row, the PDF arriving beside the .tex -- clips ready
-  in `~/.claude-scratch/pdfpane/openinpdf/rig2/clips/` (M1, M2, M8, M9). RQ16 (`&` and `_` on Linux and macOS)
-  belongs to the other-platform phase, before 1.0. N2 (a native Windows synctex on a PDF inside WSL) stays open (RQ7);
+- His eye on RQ10's clips (M1, M2, M8, M9) is answered (2026-12-08, "cool, looks good"), and the dev rig's last three
+  boxes of docs/VERIFY.md section 26 -- RQ10's palette route, the name, sideways to the band -- on 35dc120
+  (2026-12-13, 4215 ×2 + 4213; `~/.claude-scratch/pdfpane/v13/answers.md`; VERIFY's Answered). RQ16 (`&` and `_` on
+  Linux and macOS) belongs to the other-platform phase, before 1.0. N2 (a native Windows synctex on a PDF inside WSL)
+  stays open (RQ7);
   2026-12-08: the dev rig skipped it, as it has no Windows synctex (`where.exe synctex` finds none;
   `~/.claude-scratch/pdfpane/vfy-rig/answers.md`).
   The other rig rows are answered (*The rig's answers*, below).
@@ -13516,8 +13520,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     label's end, RZ (2) unmeasured -- and at a restore. Only where the rows go (a
     re-list, a retired panel) or the tab stops being a list (saved: an ordinary file,
     its links and outlines erased too) does it go. The source links in a stale or inert
-    panel: the same since 2026-11-17 (below). Tests: `reopen_probe.py` (Z1-Z25, U1-U10, Va1); open on the
-    rig: RZ, RU (VERIFY §13).
+    panel: the same since 2026-11-17 (below). Tests: `reopen_probe.py` (Z1-Z25, U1-U10, Va1); on the
+    dev rig: RZ answered 2026-11-16, RU on 35dc120 2026-12-13 (below; VERIFY's Answered).
     - The landing waits for Sublime to have laid the reopened PDF out whole (the rig's
       R-1 on f7ea55d: pgfmanual's view measured 1,180 px of 1,557,460 at the load's
       on_ready, the landing's scroll was clamped, and the view sat on page 1 under a
@@ -13587,9 +13591,30 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
     `~/.claude-scratch/pdfpane/vfy2/answers.md`, 4): a match after a math letter -- Sublime counts U+1D400 as ONE point, as Python
     does, so Row.start / Row.end need no conversion: `list_rows`' region arithmetic in a real view lands on the
     match with 1, 3 and 0 math letters before it. Caveat: in a scratch view, not a drawn Find All outline on a PDF.
-  - **Open** (`docs/VERIFY.md` §13 has a box for each): R8 (Windows' mutool and synctex costs, with
-    native tools); RT14's live scheme switch in the panel; rule 0.7's RW
-    arms not reached (RW4, an elevated Sublime; FAT, exFAT, SMB and OneDrive); and his eye.
+  - **Answered on the dev rig** (2026-12-13, on master 35dc120, 4215 ×2 + 4213; `docs/VERIFY.md`'s Answered;
+    record `~/.claude-scratch/pdfpane/v13/answers.md`): the covered PDF's note in the panel's header and foot
+    (+7-10 ms after the key, gone +6-8 ms after a click on the PDF's tab); RU, the page label underlined
+    (`markup.underline.link`, `p. N` only) in every state, a saved tab none; a source link in an inert panel
+    (underline kept, a double-click opens the `.tex` once); the stale-sidecar note in the header with every link
+    dim, a frozen tab keeping its underline; RT14 in the panel (one redraw 38-53 ms after each switch); and R8's
+    measured half on Windows mutool 1.28.5: pgfmanual's index 51.3 / 43.3 / 44.4 s (design 6.1's WSL figure:
+    17 s), Find All "anchor" 934 matches on 205 pages in 22.6-27.5 s, "the" capped at 10,000 in 32.5-37.6 s,
+    `synctex edit` through `wsl.exe` on a 2.95 MB sidecar median 385-392 ms.
+  - **v13-F1, a refusal said where it is not seen (open: to be fixed; class 2, the coordinator's call under his severity
+    rule).** In an inert or stale panel a double-click on a row's text says why it cannot go to the PDF through
+    `List._line`, which posts on the PDF tab's own `pdfpane_find` key; Sublime's bar shows only the window's active
+    view's keys. In VERIFY's own sequence (§13's source-link box, now answered) the link's double-click has just
+    opened trees.tex beside the PDF, so trees.tex is the active view and the line is never on screen: the bar stays
+    "Line 25, Column 1", unchanged for 2.9 s in 3/3 (`~/.claude-scratch/pdfpane/v13/tools/c6bar.py` on runs 111754,
+    113433, 115410); it shows 50 ms after the PDF is activated (the C7 control), so it stood unseen on the PDF's key.
+    Only when the press also moves the caret does the preview's refusal, posted on the window, say it. Not a lying
+    line, but a silent refusal in a common two-step. Master 35dc120 itself. A possible fix, not designed: post
+    `_line`'s text through the window (`post`), as the preview's refusal does, when the PDF is not the window's active
+    view.
+  - **Open:** v13-F1 (above). R8's native half, a native synctex.exe (none on the machine; with the Windows-TeX
+    question, N2); rule 0.7's RW arms, his now (RW1 on FAT, exFAT, SMB and OneDrive, RW4 an elevated Sublime: the
+    rig cannot reach them -- `\\localhost\C$` answers WinError 53; the NTFS control holds); and his eye
+    (`docs/VERIFY.md` §13).
 - **The text worker's parses no longer stall the UI (parse-stall, built 2026-11-16 on
   branch `parse-stall`; his "as recommended", 2026-11-15).** R7i's class-2 stall: on
   pgfmanual the worker's parses held Sublime's UI callbacks 50-140 ms each, ~2 per index
