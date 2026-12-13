@@ -8064,6 +8064,37 @@ a child's TMPDIR only when the child left it empty, and names what a child left,
 in "tmp left". Each probe alone in a private TMPDIR: 0 left (route_default 3 runs).
 
 **Review and rig (2026-11-23).** Review GOOD: forks before the drop, inside the own sweep and inside a dead folder's sweep leave nothing on the branch (master leaves owner.lock); a multi-process probe (up to 12 live workers sharing one temp, random delays, crashes, spawns) saw 0 live folders swept on branch and master, while a deliberately broken copy was caught 333/333; the flaky test under load 0/50 twice vs master 17/50; 7 reverts red. Rig (*Own lock on Windows (1822282)*, 4215 and 4213): 6 normal exits, 2 of them with a job in flight, leave nothing; a forced kill's folder is swept by the next start's first scratch job -- the Windows path did not regress.
+
+**Printing's instance lock, the same rule (built 2026-12-13, branch `print-lock`).** The 2026-11-23 fix reached only the
+scratch lock; `printing._let_go_of_instance` still closed its lock and then took it again in `remove_dead_lock`. That
+was boot_probe `rm-print-disable`'s flake: the instance lock file left beside the newest print. The row alone on master
+516bfe5 failed 7/200 (order 33: 4/100, order 314: 3/100). A trace kept in memory and written after the let-go (file
+logging per fork hid the race, 0/100; patch `~/.claude-scratch/pdfpane/print-lock/logs/instr-trace.patch`) caught
+10 failures in 400 runs. In all 10, exactly one tool start was in flight around the refused take: a Viewer worker's
+`_run_text` `mutool run`, begun 0.20-0.33 ms before the refusal and back (its child exec'd) 0.20-1.37 ms after. No
+other thread touched the instance lock, and the lock was free again on the first retry. The /proc holder scan came
+about 1 ms late and found nothing, so the holder was not caught in /proc; the proof is the timing plus the planted row.
+**The fix:** `printout.let_go_own_lock(held, nt)`. On POSIX the owner unlinks its own held lock file, then closes it.
+Windows is unchanged: close, then `remove_dead_lock`. Fallback, as before: if the file at the path is not the held one
+(`_is_at`, the inode check now shared with `hold_instance`) or the unlink fails, close, then `remove_dead_lock`.
+`_let_go_of_instance` (unload and `at_exit`) only calls it. A prober that opened the path just before the unlink gets
+the orphaned file: refused while held, then its unlink finds nothing (ENOENT, a no). **Rows:**
+- test_printout: (1) a child holding a copy of the lock (`pass_fds`) across the let-go, file gone; (2) POSIX never
+  calls `remove_dead_lock`, Windows (faked `nt`) closes first with the file still there; (3) another holder's file at
+  the path stays.
+- test_wiring pins `_let_go_of_instance`.
+- boot_probe `rm-print-fork`: the disable with a planted copy holder across the unload.
+- Reverts: master's core files make `rm-print-fork` red on both orders and rows 1-3 and the pin fail; revert A (POSIX
+  lets go first, as Windows) makes `rm-print-fork` and rows 1-2 red; revert C (no `_is_at`) makes row 3 red.
+
+**The result:** `rm-print-disable` 0/200 on the fix (100 per order). Suite 2370 OK. boot_probe 382/382, and print,
+print_instances and exit probes green. **His to overrule:** the path unlinked is the held file's own name (`held.name`),
+not `print_folder()` at let-go time (a `~/Downloads` made mid-session moved it, and the old let-go then looked in the
+wrong folder); `_is_at` kept, matching renderer's `_holds`, though nothing in PdfPane can replace a held lock file.
+**Open:** the job lock has the same window: `Job._let_go` closes, and a sweep's `lock_held` during a fork may read a
+just-finished job as running until the next sweep (nothing lost). `let_go_own_lock` and renderer's `_sweep_one` carry
+the same POSIX/Windows logic and could be merged. Windows is reasoned, not measured (no inherited handles, no delete of
+an open file).
 ## Counted time in every script: the outline walk under J10  *(built 2026-11-23, branch `forward-time`)*
 
 **The cause (measured, `~/.claude-scratch/pdfpane/p6/finding.md`).** J10: the WSL VM's realtime clock is stepped BACK
