@@ -2660,6 +2660,14 @@ def synctex_binary_lines(state):
         lines.append("  runs %s" % ("inside WSL -- paths are translated in "
                                     "both directions" if spec.mode == "wsl"
                                     else "natively"))
+    elif kind == "failed" and refusal is None and \
+            R.permanent_failure(failure):
+        # A native synctex that could not start or could not work: a
+        # retry cannot help, but it is not kept either (xplat-fix part 2,
+        # L.5's tool rows).
+        lines.append("  FAILED: %s -- asked again at each use; fix it, or "
+                     "set %s." % (R.permanent_phrase(failure, "synctex"),
+                                  synctex_setting(state=state)))
     elif kind == "failed":
         # A probe that failed is not "not found" (find-all v3.15, L3).
         lines.append("  FAILED: %s -- not kept; it is asked again next time."
@@ -2674,7 +2682,7 @@ def synctex_binary_lines(state):
             lines.append("  Searched: %s." % (
                 "the PATH Sublime started with, then WSL's default "
                 "distribution, if there is one" if sys.platform == "win32"
-                else R.native_search_order()))
+                else R.native_search_order("synctex")))
     elif kind == "probing":
         lines.append("  being looked up")
     elif kind == "unasked":
@@ -2684,7 +2692,7 @@ def synctex_binary_lines(state):
         # "Searched" (R3-7); when it is the path to fix, when PdfPane looks
         # again.
         lines.append("  " + R.trouble_lines([refusal]))
-        if refusal[R.ENTRY_KIND] in ("refused", "unstartable"):
+        if refusal[R.ENTRY_KIND] in ("refused", "unstartable", "broken"):
             lines.append("  " + R.synctex_look_again())
     return lines
 
@@ -21417,7 +21425,7 @@ def search_phrase(key, place, tool):
     native_search_order)."""
     if key != R.NATIVE:
         return "%s's PATH" % place
-    return R.native_search_order()
+    return R.native_search_order(tool)
 
 
 def tool_entry(key, place, tool):
@@ -21552,10 +21560,11 @@ def probe_tool_entry(key, place, tool, value):
     path = _entry_path(key, place, tool, value)
     distro = place if key != R.NATIVE else None
     if tool == "mutool":
-        _backend, verdict, words, _about, _value = R._attempt(
-            R.MuPdfBackend, list(R._MUPDF_TOOLS), {"mutool": path}, [],
-            distro)
-        return verdict, words
+        # _attempt's six fields (xplat-fix part 2, F.3 item 8): read by
+        # index, never by a fixed-length unpack.
+        result = R._attempt(R.MuPdfBackend, list(R._MUPDF_TOOLS),
+                            {"mutool": path}, [], distro)
+        return result[1], result[2]
     report, trouble = [], []
     spec = R.find_tool(tool, path, report=report, quiet=False,
                        trouble=trouble, distro=distro)

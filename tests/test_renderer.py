@@ -6619,6 +6619,43 @@ _VERSION = b"mutool version 1.23.10\n"
 _NOT_FOUND = (None, b"", b"", "could not be started: FileNotFoundError: x")
 
 
+def _in_world(path, folders=()):
+    """F-seam (xplat-fix part 2, F.3 item 12): is `path` one a faked world
+    may look at on the disk -- under the temp folder (the rows' own) or
+    one of `folders`, or not an absolute host path at all (a Windows
+    path's text)? A host file -- the host's /usr/bin/mutool, a home's
+    ~/.local/bin -- is not."""
+    path = str(path)
+    if not path.startswith("/"):
+        return True
+    roots = [os.path.realpath(tempfile.gettempdir())] + [
+        os.path.realpath(folder) for folder in folders]
+    real = os.path.realpath(path)
+    return any(real == root or real.startswith(root.rstrip("/") + "/")
+               for root in roots)
+
+
+def _seam_isfile(real_isfile, answered=lambda path: None, folders=()):
+    """A world's os.path.isfile: `answered(path)` decides when it says
+    True or False; else a path in the world is read for real, and any
+    other raises -- no faked world touches a host file (F-seam)."""
+    def isfile(path):
+        said = answered(path)
+        if said is not None:
+            return said
+        if _in_world(path, folders):
+            return real_isfile(path)
+        raise AssertionError("F-seam: a faked world looked at the host's "
+                             "%r" % (path,))
+    return isfile
+
+
+def _world_dirs(platform_name, name):
+    """A faked world's candidate folders: the constant's, never expanded
+    (a home's ~/.local/bin is never read)."""
+    return list(renderer._CANDIDATE_DIRS.get(platform_name, []))
+
+
 class _Answers:
     """renderer.run_raw, faked: each `argv` (with its -v) answered as
     given, every other one as a program that is not there; every call
@@ -6658,15 +6695,20 @@ def _on(platform_name, answers=(), release=None):
                   for name in ("mutool", "pdftoppm", "pdfinfo", "pdftotext",
                                "pdftocairo", "synctex")}
 
-    def isfile(path):
-        if path in candidates and (path,) not in seen:
-            return False
-        return real_isfile(path)
+    def answered(path):
+        if path in candidates:
+            return (path,) in seen
+        return None
+    # The host's search seams faked too (F-seam): the candidate folders the
+    # constant's, the walk none -- spawn_sees answers from `seen`.
     patches = [mock.patch.object(sys, "platform", platform_name),
                mock.patch.object(renderer, "run_raw", runs),
                mock.patch.object(renderer, "spawn_sees",
                                  lambda exe: exe if (exe,) in seen else None),
-               mock.patch.object(renderer.os.path, "isfile", isfile)]
+               mock.patch.object(renderer, "_candidate_dirs", _world_dirs),
+               mock.patch.object(renderer, "_exec_path", lambda name: []),
+               mock.patch.object(renderer.os.path, "isfile",
+                                 _seam_isfile(real_isfile, answered))]
     if release is not None:
         patches.append(mock.patch.object(renderer.platform, "release",
                                          lambda: release))
@@ -6891,10 +6933,26 @@ class TestToolPaths(unittest.TestCase):
                     % (said, end))
 
     def test_tp12_a_killed_probe_is_no_claim_about_the_file(self):
-        """tp12 (C3-3): a probe stopped by a kill -- natively rc < 0, through
-        wsl.exe its 9 or 15 -- is said as that, never as "does not run as
-        mutool", and is a failure in the report (asked again), not "no such
-        tool"."""
+        """tp12 (C3-3): a probe stopped by a kill through wsl.exe -- its 9
+        or 15 -- is said as that, never as "does not run as mutool", and is
+        a failure in the report (asked again), not "no such tool". A native
+        kill (rc < 0) is the set path's to fix since xplat-fix part 2 (its
+        call 1, option A of question 2, a deliberate flip): "which could
+        not be used (it ended by SIGKILL before it answered)", the remedy,
+        the KILLED Reason in the report."""
+        with _on("linux", [(["/opt/x/mutool", "-v"], (-9, b"", b"", None))],
+                 release="6.8.0-generic") as (runs, lines, asked):
+            report = []
+            self.assertIsNone(find_tool("mutool",
+                                        override_path="/opt/x/mutool",
+                                        report=report))
+        self.assertEqual(lines.getvalue(), (
+            "PdfPane: mutool_path is set to '/opt/x/mutool', which could not "
+            "be used (it ended by SIGKILL before it answered). Fix or clear "
+            "that setting (PdfPane: Choose the tools…); PdfPane will not fall "
+            "back to a different mutool.\n"))
+        self.assertEqual(report, ["ended by SIGKILL before it answered"])
+        self.assertEqual((report[0].killed, report[0].stage), (9, "run"))
         wsl = "/usr/bin/mutool"
         for platform_name, path, argv, rc, said, distro in (
                 ("win32", wsl, _WSL_MUTOOL[0], 9,
@@ -6902,10 +6960,7 @@ class TestToolPaths(unittest.TestCase):
                  "answered, which is how WSL reports a kill", _UBUNTU),
                 ("win32", wsl, _WSL_MUTOOL[0], 15,
                  "a path inside WSL, whose probe ended with exit 15 before "
-                 "it answered, which is how WSL reports a kill", _UBUNTU),
-                ("linux", "/opt/x/mutool", ["/opt/x/mutool", "-v"], -9,
-                 "whose probe was killed by signal 9 before it answered",
-                 None)):
+                 "it answered, which is how WSL reports a kill", _UBUNTU)):
             with self.subTest(platform=platform_name, rc=rc):
                 report = []
                 with _on(platform_name, [(argv, (rc, b"", b"", None))],
@@ -7884,12 +7939,16 @@ class TestToolMap(unittest.TestCase):
         runs = _Answers(answers)
         js = (0, "ok\n", "") if js_ok else (1, "", "unknown command: run")
         out = io.StringIO()
+        real_isfile = os.path.isfile
         with mock.patch.object(sys, "platform", platform_name), \
                 mock.patch.object(renderer, "run_raw", runs), \
                 mock.patch.object(renderer.MuPdfBackend, "_run_js",
                                   lambda *a, **k: js), \
-                mock.patch.object(renderer.os.path, "isfile",
-                                  lambda path: False), \
+                mock.patch.object(renderer, "_candidate_dirs", _world_dirs), \
+                mock.patch.object(renderer, "_exec_path", lambda name: []), \
+                mock.patch.object(renderer.os.path, "isfile", _seam_isfile(
+                    real_isfile, lambda path: False if os.path.dirname(path)
+                    in _world_dirs(sys.platform, "") else None)), \
                 mock.patch.object(renderer, "_run_login_shell",
                                   lambda *a, **k: ""), \
                 contextlib.redirect_stdout(out):
@@ -8140,7 +8199,7 @@ class TestToolMap(unittest.TestCase):
         self.assertEqual(self.argv(found), _dd(_DEB, "mutool"))
         self.assertEqual(runs, [_dd(_DEB, "mutool", "-v")])
         self.assertEqual(found.verdicts,
-                         [(_DEB, "mutool", "found", "", "", "")])
+                         [(_DEB, "mutool", "found", "", "", "", "")])
         _windows, runs, _ = self.resolve(
             {"distro": None, "own": {}, "maps": {}},
             [(["mutool", "-v"], _OK)])
@@ -8704,8 +8763,10 @@ class TestToolTexts(unittest.TestCase):
                 "a.pdf opened view only, with Poppler, for now. No mutool on the "
                 "PATH Sublime started with; Ubuntu (WSL's default distribution) "
                 "could not be asked: PdfPane stopped its probe after 10 s. "
-                "Restart Sublime to ask again.\n\nTo choose a mutool PdfPane did "
-                "not find: PdfPane: Choose the tools\u2026."))
+                "Install mutool for Windows (see PdfPane's README), then "
+                "restart Sublime. Restart Sublime to ask again.\n\nTo choose "
+                "a mutool PdfPane did not find: PdfPane: Choose the "
+                "tools\u2026."))
             self.assertFalse(failed.noted)
             a2 = self.notice("Windows", _UBU_MUTOOL, [
                 ("Windows", "mutool", renderer.FAILED,
@@ -9150,7 +9211,17 @@ class TestUnstartable(unittest.TestCase):
             if process_folders is not None:
                 stack.enter_context(mock.patch.object(
                     renderer, "_create_process_folders",
-                    lambda: list(process_folders)))
+                    lambda name: list(process_folders)))
+            # The host's search seams (F-seam): the candidate folders the
+            # constant's as a row patches it, never expanded; the walk the
+            # rows' PATH or process folders; any other host file raises.
+            stack.enter_context(mock.patch.object(
+                renderer, "_candidate_dirs", _world_dirs))
+            stack.enter_context(mock.patch.object(
+                renderer, "_exec_path", lambda name: list(process_folders or ())
+                if sys.platform == "win32" else os.get_exec_path()))
+            stack.enter_context(mock.patch.object(
+                renderer.os.path, "isfile", _seam_isfile(os.path.isfile)))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             yield runs.calls
 
@@ -9178,7 +9249,7 @@ class TestUnstartable(unittest.TestCase):
             found = renderer.resolve({"distro": None, "own": {}, "maps": {}})
             own = renderer._verdict(found.verdicts[0])
             self.assertEqual(own, ("Windows", "mutool", "unstartable",
-                                   _WIN_DENIED, "", _WIN_DENIED))
+                                   _WIN_DENIED, "", _WIN_DENIED, "start"))
             self.assertEqual(renderer.verdict_phrase(own, "Windows"),
                              "PdfPane could not start the Windows mutool "
                              "(%s)" % _WIN_DENIED)
@@ -9239,7 +9310,7 @@ class TestUnstartable(unittest.TestCase):
         a Poppler that answers: unstartable, box b's text and bar, noted.
         U-trouble, the same run's trouble list: the entry's kind, its line
         with the prefix once, tool_trouble's short form; control: a timeout
-        instead is "failed". Reverts: the branch removed; _gather passing
+        instead is "own_failed" (xplat-fix part 2: a native search's). Reverts: the branch removed; _gather passing
         native=False (U-trouble red); the tool unnamed."""
         files = self.poppler_files()
         files["mutool"] = (b"#!/bin/sh\necho 'mutool version 1.0' >&2\n",
@@ -9249,7 +9320,8 @@ class TestUnstartable(unittest.TestCase):
             found = renderer.resolve({"distro": None, "own": {}})
             denied = "PermissionError: [Errno 13] Permission denied: 'mutool'"
             self.assertEqual(renderer._verdict(found.verdicts[0]), (
-                "Linux", "mutool", "unstartable", denied, "", denied))
+                "Linux", "mutool", "unstartable", denied, "", denied,
+                "start"))
             notice = renderer.tool_notice("Linux", found.backend,
                                           found.verdicts)
             self.assertEqual((notice.kind, notice.noted), ("b", True))
@@ -9268,7 +9340,7 @@ class TestUnstartable(unittest.TestCase):
                                   _Answers([(["mutool", "-v"], _TIMEOUT)])):
             found = renderer.resolve({"distro": None, "own": {}})
         self.assertEqual([e[renderer.ENTRY_KIND] for e in found.trouble
-                          if e[0] == "mutool"], ["failed"])
+                          if e[0] == "mutool"], ["own_failed"])
 
     def test_u_linux_a2_once_per_launch_error(self):
         """U-linux arm a2 (attack-d0 6): two real runs give equal note keys,
@@ -9343,12 +9415,14 @@ class TestUnstartable(unittest.TestCase):
             own = renderer._verdict(found.verdicts[0])
             missing = ("FileNotFoundError: [Errno 2] No such file or "
                        "directory: 'mutool'")
-            self.assertEqual(own, ("Linux", "mutool", "unstartable", missing,
-                                   "", missing))
+            # N2's hint in the words (xplat-fix part 2, F.2), never in the
+            # key's value.
+            self.assertEqual(own, ("Linux", "mutool", "unstartable",
+                                   missing + _HINT, "", missing, "start"))
             notice = renderer.tool_notice("Linux", found.backend,
                                           found.verdicts)
-            self.assertIn("PdfPane could not start mutool (%s)" % missing,
-                          notice.box("a.pdf"))
+            self.assertIn("PdfPane could not start mutool (%s%s)"
+                          % (missing, _HINT), notice.box("a.pdf"))
             self.assertNotIn("Install mutool", notice.box("a.pdf"))
         with self.linux_path(self.folder(self.poppler_files())):
             found = renderer.resolve({"distro": None, "own": {}})
@@ -9372,11 +9446,12 @@ class TestUnstartable(unittest.TestCase):
             own = renderer._verdict(found.verdicts[0])
             missing = ("FileNotFoundError: [Errno 2] No such file or "
                        "directory: %r" % exe)
-            self.assertEqual(own, ("Linux", "mutool", "unstartable", missing,
-                                   "", missing))
+            self.assertEqual(own, ("Linux", "mutool", "unstartable",
+                                   missing + _HINT, "", missing, "start"))
             box = renderer.tool_notice("Linux", found.backend,
                                        found.verdicts).box("a.pdf")
-            self.assertIn("PdfPane could not start mutool (%s)" % missing, box)
+            self.assertIn("PdfPane could not start mutool (%s%s)"
+                          % (missing, _HINT), box)
             self.assertNotIn("Install mutool", box)
 
     def test_u_mixed(self):
@@ -9398,16 +9473,17 @@ class TestUnstartable(unittest.TestCase):
                                 {"linux": [candidate]}):
             found = renderer.resolve({"distro": None, "own": {}})
             own = renderer._verdict(found.verdicts[0])
-            self.assertEqual(own[:4], ("Linux", "mutool", "failed",
-                                       "PdfPane stopped its probe after 20 s"))
+            self.assertEqual(own[:4], (
+                "Linux", "mutool", "failed",
+                "PdfPane stopped its probe of mutool after 20 s"))
             notice = renderer.tool_notice("Linux", found.backend,
                                           found.verdicts)
             self.assertEqual((notice.kind, notice.noted), ("b′", False))
             self.assertEqual(notice.box("a.pdf"), (
-                "a.pdf opened view only, with Poppler, for now. Linux could "
-                "not be asked: PdfPane stopped its probe after 20 s. Restart "
-                "Sublime to ask again.\n\nTo choose a mutool PdfPane did not "
-                "find: PdfPane: Choose the tools…."))
+                "a.pdf opened view only, with Poppler, for now. PdfPane "
+                "stopped its probe of mutool after 20 s. Restart Sublime to "
+                "ask again.\n\nTo choose a mutool PdfPane did not find: "
+                "PdfPane: Choose the tools…."))
 
     def test_u_cross(self):
         """U-cross (attack-d0 4): a PDF inside Debian-T, its mutool absent;
@@ -9470,9 +9546,736 @@ class TestUnstartable(unittest.TestCase):
             found = renderer.resolve({"distro": None, "own": {}})
             poppler = renderer._verdict(found.verdicts[1])
             self.assertEqual(poppler, ("Linux", "pdftoppm", "unstartable",
-                                       denied, "pdfinfo", denied))
+                                       denied, "pdfinfo", denied, "start"))
             self.assertEqual(renderer.verdict_phrase(poppler, "Linux"),
                              "PdfPane could not start pdfinfo (%s)" % denied)
+
+
+#: xplat-fix part 2, section F: a native tool's fake scripts (LC_ALL=C).
+_MUTOOL_OK = ('#!/bin/sh\nif [ "$1" = -v ]; then echo "mutool version 1.24.0" '
+              '>&2; exit 0; fi\necho ok\n')
+_SLEEPER = "#!/bin/sh\nexec /bin/sleep 2\n"
+_KILLED = "#!/bin/sh\nkill -KILL $$\n"
+_POPPLER_SCRIPT = '#!/bin/sh\necho "%s version 24.02.0" >&2\n'
+#: The compiler F-x7 builds its ELF with, found before a row's PATH is
+#: a temp folder.
+_GCC = shutil.which("gcc")
+_GCC_ENV = dict(os.environ)
+#: N2's hint, as the texts say it (F.2).
+_HINT = ("; the file is there, but its #! interpreter or loader may be "
+         "missing, or its #! line may end in a carriage return")
+
+
+class TestNativeFailed(unittest.TestCase):
+    """Section F of xplat-fix part 2: what failed at the native place, with
+    real spawns on this Linux host under linux. A kill, exit 126/127 off
+    Windows and a version printed then a kill are permanent, stage "run"
+    -- "PdfPane could not use mutool (it ended by SIGKILL before it
+    answered)", box b noted (option A); a timeout is retryable, its words
+    naming the tool; a search names no file. Every spawn runs with
+    LC_ALL=C; the PATH Sublime started with is a temp folder whose path has
+    a space; the candidate folders are the rows' (_candidate_dirs), the
+    host's /usr/bin/mutool never reached; PROBE_TIMEOUT 0.5."""
+
+    def setUp(self):
+        self.path_dir = self.folder("pdfpane native failed ")
+        # #! interpreters live where a path has no space (F-e6 tests one).
+        self.interp_dir = self.folder("pdfpane-interp-")
+        self.cands = []
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(on_platform("linux"))
+        stack.enter_context(mock.patch.dict(os.environ, {
+            "PATH": self.path_dir, "LC_ALL": "C"}))
+        stack.enter_context(mock.patch.object(renderer, "PROBE_TIMEOUT",
+                                              0.5))
+        stack.enter_context(mock.patch.object(
+            renderer, "_candidate_dirs", lambda platform_name, name:
+            list(self.cands)))
+
+    def folder(self, prefix):
+        path = tempfile.mkdtemp(prefix=prefix)
+        self.addCleanup(shutil.rmtree, path, True)
+        return path
+
+    def tool(self, folder, name, script, mode=0o755):
+        path = os.path.join(folder, name)
+        with open(path, "w", newline="") as f:
+            f.write(script)
+        os.chmod(path, mode)
+        return path
+
+    def poppler(self, folder=None):
+        for name in ("pdftoppm", "pdfinfo", "pdftotext"):
+            self.tool(folder or self.path_dir, name, _POPPLER_SCRIPT % name)
+
+    def look(self, plan=None):
+        """resolve() of this system's side: (resolution, console)."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            found = renderer.resolve(plan or {"distro": None, "own": {}})
+        return found, out.getvalue()
+
+    def own(self, found):
+        return renderer._verdict(found.verdicts[0])
+
+    def phrase(self, found):
+        return renderer.verdict_phrase(self.own(found), "Linux")
+
+    def counter(self, folder, name="mutool", then="exec /bin/sleep 2"):
+        """A mutool that counts its runs in a file of its own."""
+        count = os.path.join(self.interp_dir, "runs of %s" % name)
+        self.tool(folder, name, '#!/bin/sh\necho x >> "%s"\n%s\n'
+                  % (count, then))
+        return count
+
+    @staticmethod
+    def runs(count):
+        try:
+            with open(count) as f:
+                return len(f.read().split())
+        except OSError:
+            return 0
+
+    def test_f_a_a_mode_644_mutool_on_the_path(self):
+        """F-a: part 1's text, no path; the key's verdict fields part 1's."""
+        self.tool(self.path_dir, "mutool", _MUTOOL_OK, 0o644)
+        self.poppler()
+        found, _ = self.look()
+        launch = "PermissionError: [Errno 13] Permission denied: 'mutool'"
+        self.assertEqual(self.own(found), ("Linux", "mutool", "unstartable",
+                                           launch, "", launch, "start"))
+        self.assertEqual(self.phrase(found),
+                         "PdfPane could not start mutool (%s)" % launch)
+        notice = renderer.tool_notice("Linux", found.backend,
+                                      found.verdicts)
+        self.assertEqual(notice.key[4:], [["Linux", "unstartable", "",
+                                           launch]])
+
+    def test_f_b_a_mode_644_mutool_in_a_candidate_folder(self):
+        """F-b: Python's own launch text names the absolute argv."""
+        cand = self.folder("pdfpane cand ")
+        self.cands = [cand]
+        self.tool(cand, "mutool", _MUTOOL_OK, 0o644)
+        self.poppler()
+        found, _ = self.look()
+        self.assertEqual(self.phrase(found),
+                         "PdfPane could not start mutool (PermissionError: "
+                         "[Errno 13] Permission denied: %r)"
+                         % os.path.join(cand, "mutool"))
+
+    def test_f_c_a_hanging_mutool(self):
+        """F-c: FAILED, the tool named, never a place or a path; b′ and its
+        bar; the trouble line today's, kind "own_failed"; its short form.
+        Three runs, never noted."""
+        self.tool(self.path_dir, "mutool", _SLEEPER)
+        self.poppler()
+        for _ in range(3):
+            found, _ = self.look()
+            self.assertEqual(self.own(found)[2:], (
+                "failed", "PdfPane stopped its probe of mutool after 0.5 s",
+                "", "", ""))
+            self.assertEqual(self.phrase(found),
+                             "PdfPane stopped its probe of mutool after 0.5 s")
+            notice = renderer.tool_notice("Linux", found.backend,
+                                          found.verdicts)
+            self.assertEqual((notice.kind, notice.noted), ("b′", False))
+            self.assertEqual(notice.bar("a.pdf"),
+                             "a.pdf: view only (Poppler) for now -- mutool "
+                             "did not answer -- restart Sublime to ask again")
+            self.assertEqual(found.trouble, [(
+                "mutool", None, None, "PdfPane: mutool did not answer when "
+                "PdfPane looked for it (PdfPane stopped its probe after "
+                "0.5 s); it may be installed.", "own_failed")])
+            self.assertEqual(renderer.tool_trouble(found.trouble),
+                             "mutool did not answer")
+
+    def test_f_same_perm_one_launch_text(self):
+        """F-same-perm: a candidate folder twice (a link), its mutool mode
+        644: probed once, one launch text (the one dedupe rule)."""
+        a = self.folder("pdfpane same ")
+        b = os.path.join(self.folder("pdfpane link "), "b")
+        os.symlink(a, b)
+        self.cands = [a, b]
+        self.tool(a, "mutool", _MUTOOL_OK, 0o644)
+        report = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(renderer.find_tool("mutool", report=report))
+        self.assertEqual([getattr(r, "launch", None) for r in report],
+                         ["PermissionError: [Errno 13] Permission denied: %r"
+                          % os.path.join(a, "mutool")])
+
+    def test_f_same_tmo_the_second_chance(self):
+        """F-same-tmo: the same, its mutool a counting sleeper: probed
+        twice -- a timeout keeps the second chance."""
+        a = self.folder("pdfpane same ")
+        b = os.path.join(self.folder("pdfpane link "), "b")
+        os.symlink(a, b)
+        self.cands = [a, b]
+        count = self.counter(a)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(renderer.find_tool("mutool", report=[]))
+        self.assertEqual(self.runs(count), 2)
+
+    def test_f_d_a_killed_mutool(self):
+        """F-d: UNSTARTABLE, "could not use", its short form and remedy;
+        the key's words without a tail; noted. Three runs, equal keys."""
+        self.tool(self.path_dir, "mutool", _KILLED)
+        self.poppler()
+        keys = []
+        for _ in range(3):
+            found, _ = self.look()
+            own = self.own(found)
+            self.assertEqual(own, (
+                "Linux", "mutool", "unstartable",
+                "it ended by SIGKILL before it answered", "",
+                "ended by SIGKILL before it answered", "run"))
+            self.assertEqual(self.phrase(found),
+                             "PdfPane could not use mutool (it ended by "
+                             "SIGKILL before it answered)")
+            self.assertEqual(renderer.verdict_short(own, "Linux"),
+                             "mutool could not be used")
+            self.assertEqual(renderer.verdict_remedy(own, "Linux"),
+                             "Fix what keeps mutool from working, then "
+                             "restart Sublime.")
+            self.assertEqual(found.trouble, [(
+                "mutool", None, None, "PdfPane: could not use mutool (it "
+                "ended by SIGKILL before it answered).", "broken")])
+            self.assertEqual(renderer.tool_trouble(found.trouble),
+                             "mutool could not be used")
+            notice = renderer.tool_notice("Linux", found.backend,
+                                          found.verdicts)
+            self.assertEqual((notice.kind, notice.noted), ("b", True))
+            keys.append(notice.key)
+        self.assertEqual(keys[0], keys[1])
+        self.assertEqual(keys[1], keys[2])
+
+    def test_f_d2_a_killed_set_path(self):
+        """F-d2: the set path is wrong (ENTRY_WRONG), "which could not be
+        used", its remedy; box b, noted."""
+        path = self.tool(self.path_dir, "mutool", _KILLED)
+        self.poppler()
+        found, console = self.look({"distro": None, "own": {
+            "mutool": renderer.ToolPath(path, "mutool_path")}})
+        line = ("mutool_path is set to %r, which could not be used (it ended "
+                "by SIGKILL before it answered). Fix or clear that setting "
+                "(PdfPane: Choose the tools…); PdfPane will not fall back to "
+                "a different mutool." % path)
+        self.assertEqual(self.own(found)[2:4], ("entry wrong", line))
+        self.assertIn("PdfPane: " + line, console)
+        self.assertEqual(found.trouble[0][renderer.ENTRY_KIND], "broken")
+        notice = renderer.tool_notice("Linux", found.backend, found.verdicts)
+        self.assertEqual((notice.kind, notice.noted), ("b", True))
+
+    def test_f_d3_a_version_then_a_kill(self):
+        """F-d3: "it printed its version, then ended by SIGSEGV"."""
+        self.tool(self.path_dir, "mutool", '#!/bin/sh\necho "mutool version '
+                  '1.24.0" >&2\nkill -SEGV $$\n')
+        self.poppler()
+        found, _ = self.look()
+        self.assertEqual(self.phrase(found),
+                         "PdfPane could not use mutool (it printed its "
+                         "version, then ended by SIGSEGV)")
+        self.assertEqual(self.own(found)[5],
+                         "printed its version, then ended by SIGSEGV")
+
+    def test_f_d4_a_long_dyld_line(self):
+        """F-d4: a 130-character line, the library last, then SIGABRT: the
+        phrase holds the whole line; the key has no tail."""
+        line = ("dyld[4242]: Library not loaded: /opt/homebrew/opt/jbig2/"
+                "lib/libjbig2dec.dylib, referenced from mutool, reason: "
+                "libjbig2dec.0.dylib")
+        self.assertEqual(len(line), 130)
+        self.tool(self.path_dir, "mutool", "#!/bin/sh\necho '%s' >&2\n"
+                  "kill -ABRT $$\n" % line)
+        self.poppler()
+        found, _ = self.look()
+        self.assertEqual(self.phrase(found),
+                         "PdfPane could not use mutool (it ended by SIGABRT "
+                         "before it answered: %s)" % line)
+        self.assertEqual(self.own(found)[5],
+                         "ended by SIGABRT before it answered")
+
+    def test_f_e_a_missing_interpreter(self):
+        """F-e, F-e2, F-e6: an executable whose #! names a missing
+        interpreter -- a plain missing one, a CR after /bin/sh, and one in
+        a folder whose path has a space (the kernel reads up to it): N2's
+        hint in full; the key without it."""
+        spaced = self.folder("pdfpane spaced interp ")
+        launch = "FileNotFoundError: [Errno 2] No such file or directory: " \
+            "'mutool'"
+        # The kernel reads the #! token up to the space: prove that it
+        # names nothing (the instrument could see absence).
+        self.assertFalse(os.path.exists(spaced.split(" ")[0]))
+        for script in ("#!/nonexistent/sh\n", "#!/bin/sh\r\necho x\r\n",
+                       "#!%s/python\n" % spaced):
+            with self.subTest(script=script):
+                self.tool(self.path_dir, "mutool", script)
+                self.poppler()
+                found, _ = self.look()
+                self.assertEqual(self.phrase(found),
+                                 "PdfPane could not start mutool (%s%s)"
+                                 % (launch, _HINT))
+                self.assertEqual(self.own(found)[5], launch)
+                self.assertEqual(found.trouble[0][3],
+                                 "PdfPane: could not start mutool (%s%s)."
+                                 % (launch, _HINT))
+
+    def test_f_e_win_no_hint_on_windows(self):
+        """F-e-win: win32, a FileNotFoundError, the walk seeing
+        mutool.exe: no hint."""
+        launch = "FileNotFoundError: [WinError 2] The system cannot find " \
+            "the file specified"
+        with _on("win32", [(["mutool", "-v"], (
+                None, b"", b"", "could not be started: " + launch))]) as \
+                (runs, lines, asked), \
+                mock.patch.object(renderer, "spawn_sees",
+                                  lambda exe: "C:\\x\\mutool.exe"):
+            found = renderer.resolve({"distro": None, "own": {},
+                                      "maps": {}})
+            phrase = renderer.verdict_phrase(found.verdicts[0], "Windows")
+        self.assertEqual(phrase, "PdfPane could not start the Windows mutool "
+                                 "(%s)" % launch)
+
+    def test_f_x_exit_127_and_126(self):
+        """F-x, F-x1, F-x4, F-x5, F-x6: a tool that started and exited 127
+        or 126 off Windows is "could not use", the tail its cause line --
+        the first stderr line that is not the version, escaped."""
+        rows = (
+            ("#!/usr/bin/env nonexistent-xyz\n",
+             "it exited with code 127: /usr/bin/env: 'nonexistent-xyz': No "
+             "such file or directory", "exited with code 127"),
+            ("#!/bin/sh\nnonexistent_cmd_xyz\n",
+             "it exited with code 127: %s: 2: nonexistent_cmd_xyz: not found"
+             % os.path.join(self.path_dir, "mutool"), "exited with code 127"),
+            # A pyenv-like shim: the cause is its first line.
+            ("#!/bin/sh\necho 'pyenv: mutool: command not found' >&2\n"
+             "echo >&2\necho \"The 'mutool' command exists in these Python "
+             "versions:\" >&2\necho '  3.11.4' >&2\necho >&2\necho \"Note: "
+             "See 'pyenv help global' for tips.\" >&2\nexit 127\n",
+             "it exited with code 127: pyenv: mutool: command not found",
+             "exited with code 127"),
+            # A version line, then a missing command: the cause follows it.
+            ("#!/bin/sh\necho 'mutool version 1.24.0' >&2\n"
+             "nonexistent_cmd_xyz\n",
+             "it exited with code 127: %s: 3: nonexistent_cmd_xyz: not found"
+             % os.path.join(self.path_dir, "mutool"), "exited with code 127"),
+            # A CRLF env wrapper: env's own line shows the \r.
+            ("#!/usr/bin/env sh\r\necho x\r\n",
+             "it exited with code 127: /usr/bin/env: 'sh\\r': No such file "
+             "or directory", "exited with code 127"),
+            # An asdf-like shim exiting 126.
+            ("#!/bin/sh\necho 'No version is set for command mutool' >&2\n"
+             "exit 126\n",
+             "it exited with code 126: No version is set for command mutool",
+             "exited with code 126"),
+            # bash prints a raw CR in mid-line: escaped.
+            ("#!/bin/bash \r\necho x\r\n",
+             "it exited with code 127: /bin/bash: \\r: No such file or "
+             "directory", "exited with code 127"))
+        for script, words, key in rows:
+            with self.subTest(script=script[:30]):
+                self.tool(self.path_dir, "mutool", script)
+                self.poppler()
+                found, _ = self.look()
+                self.assertEqual(self.own(found)[2:], (
+                    "unstartable", words, "", key, "run"))
+                self.assertEqual(self.phrase(found),
+                                 "PdfPane could not use mutool (%s)" % words)
+
+    @unittest.skipUnless(_GCC, "F-x7 needs gcc")
+    def test_f_x7_a_shared_library_removed(self):
+        """F-x7: an ELF linked to a .so the row removes: rc 127, the
+        library's name in the phrase."""
+        build = self.folder("pdfpane-elf-")
+        lib = os.path.join(build, "libpdfpanegone.so")
+        with open(os.path.join(build, "lib.c"), "w") as f:
+            f.write("int pdfpane_gone(void) { return 0; }\n")
+        with open(os.path.join(build, "main.c"), "w") as f:
+            f.write("int pdfpane_gone(void);\nint main(void) "
+                    "{ return pdfpane_gone(); }\n")
+        exe = os.path.join(self.path_dir, "mutool")
+        subprocess.run([_GCC, "-shared", "-fPIC", "-o", lib,
+                        os.path.join(build, "lib.c")], check=True,
+                       env=_GCC_ENV)
+        subprocess.run([_GCC, "-o", exe, os.path.join(build, "main.c"),
+                        "-L" + build, "-lpdfpanegone", "-Wl,-rpath," + build],
+                       check=True, env=_GCC_ENV)
+        os.unlink(lib)
+        self.poppler()
+        found, _ = self.look()
+        self.assertEqual(self.own(found)[5], "exited with code 127")
+        self.assertIn("libpdfpanegone.so: cannot open shared object file",
+                      self.phrase(found))
+
+    def test_f_x2_any_other_exit_is_not_this_tool(self):
+        """F-x2: a script that exits 2: ABSENT, as today."""
+        self.tool(self.path_dir, "mutool", "#!/bin/sh\nexit 2\n")
+        self.poppler()
+        found, _ = self.look()
+        self.assertEqual(self.own(found)[2], "absent")
+
+    def test_f_x3_exit_127_as_a_set_path(self):
+        """F-x3: F-x as mutool_path: ENTRY_WRONG, "which could not be
+        used"."""
+        path = self.tool(self.path_dir, "mutool",
+                         "#!/usr/bin/env nonexistent-xyz\n")
+        self.poppler()
+        found, _ = self.look({"distro": None, "own": {
+            "mutool": renderer.ToolPath(path, "mutool_path")}})
+        self.assertEqual(self.own(found)[2], "entry wrong")
+        self.assertTrue(self.own(found)[3].startswith(
+            "mutool_path is set to %r, which could not be used (it exited "
+            "with code 127: /usr/bin/env: 'nonexistent-xyz': No such file or "
+            "directory). Fix or clear" % path), self.own(found)[3])
+
+    def test_f_mixstage_the_first_permanent_failure(self):
+        """F-mixstage: [the bare name killed; a 644 file in a candidate
+        folder], and the reverse: the first permanent failure's words."""
+        cand = self.folder("pdfpane cand ")
+        self.cands = [cand]
+        self.poppler()
+        self.tool(self.path_dir, "mutool", _KILLED)
+        self.tool(cand, "mutool", _MUTOOL_OK, 0o644)
+        found, _ = self.look()
+        self.assertEqual(self.phrase(found), "PdfPane could not use mutool "
+                         "(it ended by SIGKILL before it answered)")
+        self.tool(self.path_dir, "mutool", _MUTOOL_OK, 0o644)
+        self.tool(cand, "mutool", _KILLED)
+        found, _ = self.look()
+        self.assertEqual(self.phrase(found), "PdfPane could not start mutool "
+                         "(PermissionError: [Errno 13] Permission denied: "
+                         "'mutool')")
+
+    def test_f_js_a_check_that_did_not_complete(self):
+        """F-js: a found mutool whose JavaScript check returns rc -1:
+        FAILED, "PdfPane's JavaScript check of mutool failed to complete
+        (...)", no path, ever; stage "js"."""
+        self.tool(self.path_dir, "mutool", _MUTOOL_OK)
+        self.poppler()
+        with mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                               lambda *a, **k: (-1, "", "TIMED OUT after "
+                                                "20s")):
+            found, _ = self.look()
+        own = self.own(found)
+        self.assertEqual(own[2:], ("failed", "TIMED OUT after 20s", "", "",
+                                   "js"))
+        self.assertEqual(self.phrase(found), "PdfPane's JavaScript check of "
+                         "mutool failed to complete (TIMED OUT after 20s)")
+        self.assertEqual(renderer.verdict_short(own, "Linux"),
+                         "mutool did not answer")
+
+    def test_f_js_x_a_wsl_place_s_check_is_unchanged(self):
+        """F-js-x: win32, a PDF inside X whose mutool's check did not
+        complete: X's FAILED byte for byte as before (W-8: the new template
+        is the native place's only)."""
+        answers = [(_dd(_DEB, "mutool", "-v"), _OK)]
+        with _on("win32", answers) as (runs, lines, asked), \
+                mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                                  lambda *a, **k: (-1, "", "TIMED OUT after "
+                                                   "20s")):
+            found = renderer.resolve({"distro": _DEB, "own": {},
+                                      "cross": {}})
+            own = renderer._verdict(found.verdicts[0])
+            phrase = renderer.verdict_phrase(own, _DEB)
+        words = ("ignoring a mutool that failed its JavaScript check: TIMED "
+                 "OUT after 20s")
+        self.assertEqual(own, (_DEB, "mutool", "failed", words, "", "", ""))
+        self.assertEqual(phrase, "%s could not be asked: %s" % (_DEB, words))
+
+    def test_f_own_a_found_tool_s_failure_decides_nothing(self):
+        """F-own: a bare pdftoppm times out, the candidate's is found,
+        pdfinfo is missing: ABSENT, naming pdfinfo."""
+        cand = self.folder("pdfpane cand ")
+        self.cands = [cand]
+        self.tool(self.path_dir, "pdftoppm", _SLEEPER)
+        self.tool(cand, "pdftoppm", _POPPLER_SCRIPT % "pdftoppm")
+        found, _ = self.look({"distro": None, "own": {},
+                              "preference": "poppler"})
+        self.assertEqual(renderer._verdict(found.verdicts[0])[2:5],
+                         ("absent", "", "pdfinfo"))
+
+    def test_f_wslsaid_a_native_probe_answering_utf16(self):
+        """F-wslsaid: a native probe whose stdout is UTF-16 (a shim that
+        forwards to wsl.exe): FAILED with reason_words, as today."""
+        said = "Es gibt keine Distribution.".encode("utf-16-le")
+        with _on("linux", [(["mutool", "-v"], (1, said, b"", None))]) as \
+                (runs, lines, asked), \
+                mock.patch.object(renderer, "_candidate_dirs",
+                                  lambda p, n: []):
+            found = renderer.resolve({"distro": None, "own": {}})
+        own = renderer._verdict(found.verdicts[0])
+        self.assertEqual(own[2:4], ("failed", "Es gibt keine Distribution"))
+        self.assertEqual(renderer.verdict_phrase(own, "Linux"),
+                         "Linux could not be asked: Es gibt keine "
+                         "Distribution")
+
+    def test_f_sig_signal_names(self):
+        self.assertEqual(renderer._signal_name(9), "SIGKILL")
+        self.assertEqual(renderer._signal_name(6), "SIGABRT")
+        self.assertEqual(renderer._signal_name(999), "signal 999")
+
+    def test_f_x_win_127_on_windows_is_not_this_tool(self):
+        """F-x-win: win32, a native 127: ABSENT, as today."""
+        with _on("win32", [(["mutool", "-v"], (127, b"", b"x", None))]) as \
+                (runs, lines, asked):
+            found = renderer.resolve({"distro": None, "own": {},
+                                      "maps": {}})
+        self.assertEqual(renderer._verdict(found.verdicts[0])[2], "absent")
+
+    def test_f_x_wsl_127_through_wsl_exe(self):
+        """F-x-wsl: win32; D's wsl.exe probe exits 127 with a guest stderr:
+        today's verdict, byte for byte."""
+        answers = [(_sh("mutool"), _names(_UBU, "/usr/bin/mutool")),
+                   (_dd(_UBU, "/usr/bin/mutool", "-v"),
+                    (127, b"", b"/usr/bin/env: 'x': No such file", None))]
+        with _on("win32", answers) as (runs, lines, asked):
+            found = renderer.resolve({"distro": None, "own": {},
+                                      "maps": {}})
+        self.assertEqual(renderer._verdict(found.verdicts[1]),
+                         (_UBU, "mutool", "absent", "", "", "", ""))
+        # A negative rc through wsl.exe is never read as a native kill.
+        answers[1] = (_dd(_UBU, "/usr/bin/mutool", "-v"),
+                      (-9, b"", b"", None))
+        with _on("win32", answers) as (runs, lines, asked):
+            found = renderer.resolve({"distro": None, "own": {},
+                                      "maps": {}})
+        self.assertEqual(renderer._verdict(found.verdicts[1]),
+                         (_UBU, "mutool", "failed", "exited with code -9",
+                          "", "", ""))
+
+    def test_f_win_a_windows_mutool_that_did_not_answer(self):
+        """F-win: win32, the native mutool times out (the walk faked, taking
+        the name): a2's lead and bar name the Windows mutool; tool_trouble
+        too. F-win-wsl: D's wsl.exe timeout beside it keeps kind
+        "failed"."""
+        answers = [(["mutool", "-v"], (-1, b"", b"", "timed out")),
+                   (_sh("mutool"), _names(_UBUNTU, "/usr/bin/mutool")),
+                   (_dd(_UBUNTU, "/usr/bin/mutool", "-v"), _OK)]
+        with _on("win32", answers) as (runs, lines, asked), \
+                mock.patch.object(renderer, "_create_process_folders",
+                                  lambda name: []), \
+                mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                                  lambda *a, **k: (0, "ok\n", "")):
+            found = renderer.resolve({"distro": None, "own": {},
+                                      "maps": {}})
+            notice = renderer.tool_notice("Windows", found.backend,
+                                          found.verdicts)
+            box, bar = notice.box("a.pdf"), notice.bar("a.pdf")
+            short = renderer.tool_trouble(found.trouble)
+        self.assertTrue(box.startswith(
+            "a.pdf is on Windows. PdfPane stopped its probe of the Windows "
+            "mutool after 0.5 s, so PdfPane opened the PDF with %s's mutool "
+            "(1.23.10), WSL's default distribution." % _UBUNTU), box)
+        self.assertEqual(bar, "a.pdf: %s's mutool (the Windows mutool did "
+                              "not answer; slower saves of large PDFs)"
+                         % _UBUNTU)
+        self.assertEqual(short, "the Windows mutool did not answer")
+        # D's own ask (its `command -v`) timed out: master's search line,
+        # kind "failed".
+        answers = [(["mutool", "-v"], (-1, b"", b"", "timed out")),
+                   (_sh("mutool"), (-1, b"", b"", "timed out"))]
+        with _on("win32", answers) as (runs, lines, asked), \
+                mock.patch.object(renderer, "_create_process_folders",
+                                  lambda name: []):
+            found = renderer.resolve({"distro": None, "own": {},
+                                      "maps": {}, "preference": "mupdf"})
+            short = renderer.tool_trouble(found.trouble)
+        self.assertEqual(short, "the Windows mutool did not answer; mutool "
+                                "did not answer")
+        self.assertEqual([e[renderer.ENTRY_KIND] for e in found.trouble],
+                         ["own_failed", "failed"])
+
+    def test_f_set_tmo_a_set_path_that_did_not_answer(self):
+        """F-set-tmo: a native mutool_path whose -v sleeps: kind "failed",
+        today's line, tool_trouble "mutool_path did not answer"."""
+        path = self.tool(self.path_dir, "mutool", _SLEEPER)
+        self.poppler()
+        found, _ = self.look({"distro": None, "own": {
+            "mutool": renderer.ToolPath(path, "mutool_path")}})
+        self.assertEqual(found.trouble[0][renderer.ENTRY_KIND], "failed")
+        self.assertEqual(found.trouble[0][renderer.ENTRY_LINE],
+                         "PdfPane: mutool_path is set to %r, and PdfPane "
+                         "stopped its probe after 0.5 s." % path)
+        self.assertEqual(renderer.tool_trouble(found.trouble),
+                         "mutool_path did not answer")
+
+    def test_f_look_the_new_kinds_look_again(self):
+        """F-look: look_again_said over one entry of each new kind."""
+        for kind in ("own_failed", "broken"):
+            self.assertTrue(renderer.look_again_said(
+                [("mutool", None, None, "x", kind)]), kind)
+
+
+class TestTheRemedies(unittest.TestCase):
+    """F.2's _remedies: b′ says every verdict's remedy; UNAVAILABLE's
+    "Install mutool for Windows" goes only when the native mutool verdict
+    says one is there; b′'s layout is today's with one FAILED verdict. Rows
+    F-mix, F-mix-a, F-mix2 .. F-mix5, F-bprime-layout."""
+
+    UNAVAILABLE = ("WSL's default distribution", "mutool", "WSL unavailable",
+                   "no distribution", "", "")
+
+    def notice(self, verdicts, platform_name="win32", home="Windows"):
+        with on_platform(platform_name):
+            notice = renderer.tool_notice(home, _POPPLER_WIN, verdicts)
+            return notice, notice.box("a.pdf")
+
+    def test_f_mix_b_prime_says_every_remedy(self):
+        own = ("Windows", "mutool", renderer.UNSTARTABLE, _WIN_DENIED, "",
+               _WIN_DENIED, "start")
+        d = (_UBU, "mutool", renderer.FAILED, "PdfPane stopped its probe "
+             "after 20 s", "", "", "")
+        notice, box = self.notice([own, d])
+        self.assertEqual(notice.kind, "b′")
+        self.assertTrue(box.endswith(
+            "Fix what keeps the Windows mutool from starting, then restart "
+            "Sublime. Restart Sublime to ask again.\n\n"
+            + renderer.CHOOSE_UNFOUND), box)
+
+    def test_f_mix_a_a_palette_remedy_needs_no_choose_line(self):
+        own = ("Windows", "mutool", renderer.FAILED,
+               "PdfPane stopped its probe of the Windows mutool after 20 s",
+               "", "", "")
+        d = (_UBU, "mutool", renderer.ENTRY_WRONG, "wsl_mutool_paths' x "
+             "entry is set to '/x'", "wsl_mutool_paths' x entry", "/x", "")
+        _notice, box = self.notice([own, d])
+        self.assertNotIn(renderer.CHOOSE_UNFOUND, box)
+        self.assertIn("Restart Sublime to ask again. Fix or clear "
+                      "wsl_mutool_paths' x entry", box)
+
+    def test_f_mix2_failed_and_unavailable(self):
+        own = ("Windows", "mutool", renderer.FAILED,
+               "PdfPane stopped its probe of the Windows mutool after 20 s",
+               "", "", "")
+        _notice, box = self.notice([own, self.UNAVAILABLE])
+        self.assertTrue(box.endswith(
+            "Restart Sublime to ask again.\n\n" + renderer.CHOOSE_UNFOUND),
+            box)
+        self.assertNotIn("Install mutool for Windows", box)
+
+    def test_f_mix3_unstartable_and_unavailable(self):
+        own = ("Windows", "mutool", renderer.UNSTARTABLE, _WIN_DENIED, "",
+               _WIN_DENIED, "start")
+        notice, box = self.notice([own, self.UNAVAILABLE])
+        self.assertEqual(notice.kind, "b")
+        self.assertNotIn("Install mutool for Windows", box)
+
+    def test_f_mix4_entry_wrong_keeps_the_install_line(self):
+        own = ("Windows", "mutool", renderer.ENTRY_WRONG,
+               "mutool_path is set to 'C:\\x'", "mutool_path", "C:\\x", "")
+        _notice, box = self.notice([own, self.UNAVAILABLE])
+        self.assertIn("Install mutool for Windows", box)
+
+    def test_f_mix5_unusable_drops_it(self):
+        own = ("Windows", "mutool", renderer.UNUSABLE,
+               "ignoring a mutool that failed its JavaScript check: x",
+               "C:\\m\\mutool.exe", "C:\\m\\mutool.exe", "")
+        _notice, box = self.notice([own, self.UNAVAILABLE])
+        self.assertNotIn("Install mutool for Windows", box)
+
+    def test_f_mix_no_renderer_text_too(self):
+        """The no-renderer text takes _remedies as the boxes do."""
+        own = ("Windows", "mutool", renderer.UNSTARTABLE, _WIN_DENIED, "",
+               _WIN_DENIED, "start")
+        with on_platform("win32"):
+            _sentence, remedies = renderer.no_renderer_parts(
+                "auto", [own, self.UNAVAILABLE], "Windows")
+        self.assertNotIn("Install mutool for Windows", remedies)
+
+    def test_f_bprime_layout_one_failed_verdict(self):
+        """F-bprime-layout: b′'s last two paragraphs are today's."""
+        own = ("Linux", "mutool", renderer.FAILED,
+               "PdfPane stopped its probe of mutool after 20 s", "", "", "")
+        _notice, box = self.notice([own], "linux", "Linux")
+        self.assertTrue(box.endswith(" " + renderer.ASK_AGAIN + "\n\n"
+                                     + renderer.CHOOSE_UNFOUND), box)
+        self.assertEqual(box, "a.pdf opened view only, with Poppler, for now. "
+                         "PdfPane stopped its probe of mutool after 20 s. "
+                         "Restart Sublime to ask again.\n\n"
+                         + renderer.CHOOSE_UNFOUND)
+
+
+class TestTheWindowsWalk(unittest.TestCase):
+    """Section W of xplat-fix part 2: _create_process_folders(name) by the
+    OS's own rules, over a fake kernel32 (the real ctypes buffers): the
+    image's folder first (GetModuleFileNameW), the current folder only when
+    NeedCurrentDirectoryForExePathW(name) says so, the system folders from
+    GetSystemDirectoryW and GetWindowsDirectoryW, then the PATH. Rows
+    U-walk and U-walk-fallback."""
+
+    class Kernel32:
+        def __init__(self, image="C:\\img\\plugin_host.exe", need=False,
+                     system="C:\\sys", windows="C:\\win", fail=()):
+            self.image, self.need = image, need
+            self.system, self.windows, self.fail = system, windows, fail
+            self.asked = []
+
+        def _answer(self, call, buffer, value):
+            if call in self.fail:
+                raise OSError("faked failure of %s" % call)
+            buffer.value = value
+            return len(value)
+
+        def GetModuleFileNameW(self, module, buffer, size):
+            return self._answer("GetModuleFileNameW", buffer, self.image)
+
+        def NeedCurrentDirectoryForExePathW(self, name):
+            self.asked.append(name)
+            if "NeedCurrentDirectoryForExePathW" in self.fail:
+                raise OSError("faked")
+            return int(self.need)
+
+        def GetSystemDirectoryW(self, buffer, size):
+            return self._answer("GetSystemDirectoryW", buffer, self.system)
+
+        def GetWindowsDirectoryW(self, buffer, size):
+            return self._answer("GetWindowsDirectoryW", buffer, self.windows)
+
+    def walk(self, kernel32, name="mutool.exe"):
+        import ctypes
+        out = io.StringIO()
+        with mock.patch.object(renderer, "_walk_kernel32",
+                               lambda: (ctypes, kernel32)), \
+                mock.patch.dict(os.environ, {"PATH": "/p1", "SystemRoot":
+                                             "C:\\ROOT"}), \
+                contextlib.redirect_stdout(out):
+            return renderer._create_process_folders(name), out.getvalue()
+
+    def test_u_walk(self):
+        kernel = self.Kernel32()
+        folders, said = self.walk(kernel)
+        self.assertEqual(folders, ["C:\\img", "C:\\sys",
+                                   os.path.join("C:\\win", "System"),
+                                   "C:\\win", "/p1"])
+        self.assertEqual(kernel.asked, ["mutool.exe"])
+        self.assertEqual(said, "")
+        folders, _ = self.walk(self.Kernel32(need=True))
+        self.assertEqual(folders[:2], ["C:\\img", os.getcwd()])
+        self.assertNotIn(os.path.join("C:\\ROOT", "System32"), folders)
+
+    def test_u_walk_fallback(self):
+        """A failed read falls back, and says so once: the first walk one
+        console line naming the call, the second none."""
+        with mock.patch.object(renderer, "_walk_fell_back", []):
+            kernel = self.Kernel32(fail=("GetModuleFileNameW",))
+            folders, said = self.walk(kernel)
+            self.assertEqual(folders[0], os.path.dirname(sys.executable))
+            self.assertEqual(said.count("\n"), 1, said)
+            self.assertTrue(said.startswith(
+                "PdfPane: GetModuleFileNameW failed (OSError: faked failure "
+                "of GetModuleFileNameW); the Windows tool search falls back "
+                "to "), said)
+            _folders, said = self.walk(kernel)
+            self.assertEqual(said, "")
+        with mock.patch.object(renderer, "_walk_fell_back", [True]):
+            folders, _ = self.walk(self.Kernel32(
+                fail=("GetSystemDirectoryW", "GetWindowsDirectoryW",
+                      "NeedCurrentDirectoryForExePathW")))
+        self.assertEqual(folders, ["C:\\img", os.getcwd(),
+                                   os.path.join("C:\\ROOT", "System32"),
+                                   os.path.join("C:\\ROOT", "System"),
+                                   "C:\\ROOT", "/p1"])
 
 
 class TestPopplerName(unittest.TestCase):

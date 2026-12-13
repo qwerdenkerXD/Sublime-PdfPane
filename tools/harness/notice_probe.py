@@ -566,9 +566,10 @@ check("T50 (F8) a deferred box is dropped once the location answers another "
 B_PRIME = (
     "c-b.pdf opened view only, with Poppler, for now. No mutool on the PATH "
     "Sublime started with; WSL's default distribution could not be asked: "
-    "PdfPane stopped its probe after 10 s. Restart Sublime to ask again.\n\n"
-    "To choose a mutool PdfPane did not find: PdfPane: Choose the tools"
-    "\u2026.")
+    "PdfPane stopped its probe after 10 s. Install mutool for Windows (see "
+    "PdfPane's README), then restart Sublime. Restart Sublime to ask "
+    "again.\n\nTo choose a mutool PdfPane did not find: PdfPane: Choose the "
+    "tools\u2026.")
 FAILED_ROW = {None: (POPPLER, [ABSENT_WIN, TIMED_OUT, POPPLER_FOUND])}
 shown, view = landing_boxes(FAILED_ROW, note=True, name="c-b.pdf")
 with windows():                         # the bar is read at its read

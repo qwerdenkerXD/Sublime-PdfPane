@@ -200,15 +200,37 @@ def world(answers=None, platform=None, distro=""):
     R.spawn_sees = lambda exe: ("/fake/bin/" + exe) if answers.get(
         (exe, "-v"), FNF) is not FNF else None
     # And a candidate folder's tool file is there only when this world
-    # answers it (the host's /usr/bin/mutool is not this world's).
+    # answers it (the host's /usr/bin/mutool is not this world's). The
+    # host's search seams are this world's too (xplat-fix part 2, F-seam):
+    # the candidate folders the constant's, never expanded (no home's
+    # ~/.local/bin is read), the walk none; any other host file a lookup
+    # looks at raises.
     real_isfile = os.path.isfile
+    real_seams = (R._candidate_dirs, R._exec_path)
     candidates = {os.path.join(folder, name)
                   for folders in R._CANDIDATE_DIRS.values()
                   for folder in folders
                   for name in ("mutool", "pdftoppm", "pdfinfo", "pdftotext",
                                "pdftocairo", "synctex")}
-    os.path.isfile = lambda path: False if path in candidates and answers.get(
-        (path, "-v"), FNF) is FNF else real_isfile(path)
+    R._candidate_dirs = lambda platform_name, name: list(
+        R._CANDIDATE_DIRS.get(platform_name, []))
+    R._exec_path = lambda name: []
+
+    tools = ("mutool", "pdftoppm", "pdfinfo", "pdftotext", "pdftocairo",
+             "synctex")
+
+    def isfile(path):
+        # A tool file anywhere -- a candidate folder's, a set path's
+        # sibling -- is there only when this world answers it, and the
+        # host's is never read; any other host file raises.
+        if path in candidates or os.path.basename(str(path)) in tools:
+            return answers.get((path, "-v"), FNF) is not FNF
+        if not str(path).startswith("/") or os.path.realpath(path).startswith(
+                os.path.realpath(tempfile.gettempdir()) + "/"):
+            return real_isfile(path)
+        raise AssertionError("F-seam: the world looked at the host's %r"
+                             % (path,))
+    os.path.isfile = isfile
     if platform:
         sys.platform = platform
     try:
@@ -216,6 +238,7 @@ def world(answers=None, platform=None, distro=""):
     finally:
         sys.platform, R.run_raw = real
         R.spawn_sees = lambda exe: None
+        R._candidate_dirs, R._exec_path = real_seams
         os.path.isfile = real_isfile
 
 
@@ -401,7 +424,7 @@ def no_old_remedy(text, kind):
     text = R_TEXT_REMEDY.sub("", text)
     bad = ["NOT FOUND", "Searched", "killed by signal",
            "could not be started: timed out"]
-    if kind not in ("refused", "unstartable"):
+    if kind not in ("refused", "unstartable", "broken"):
         bad.append("Fix or clear")
     if kind in ("wsl_said", "file"):
         bad += ["did not answer", "may be installed", "estart",
@@ -770,6 +793,22 @@ SYNC_FOLDER = ("synctex_path is set to '/usr/bin', which could not be started "
                "(PermissionError: [Errno 13] Permission denied: '/usr/bin')."
                + fix("synctex"))
 WSL_BIN = WSL_NOPE[:-len("\\nope")]
+#: A native probe the OS killed (xplat-fix part 2, F.3): rc -9.
+KILL = (-9, b"", b"", None)
+#: A Windows launch error of the native synctex (PZ-win's twin).
+WIN_LAUNCH = (None, b"", b"", "could not be started: PermissionError: "
+              "[WinError 5] Access is denied")
+SYNC_BROKEN = ("synctex_path is set to '/opt/x/synctex', which could not be "
+               "used (it ended by SIGKILL before it answered)."
+               + fix("synctex"))
+#: L.5's tool-permanent row: a native synctex that could not start or could
+#: not work is asked again at each use, and a retry cannot help.
+SYNC_KILLED = ('  FAILED: PdfPane could not use synctex (it ended by SIGKILL '
+               'before it answered) -- asked again at each use; fix it, or '
+               'set "synctex_path".')
+SYNC_WIN_LAUNCH = ('  FAILED: PdfPane could not start the Windows synctex '
+                   '(PermissionError: [WinError 5] Access is denied) -- asked '
+                   'again at each use; fix it, or set "synctex_path".')
 SYNC_TWIN = ("synctex_path is set to %r, a path inside WSL, which "
              "could not be started (WSL: Permission denied)." % WSL_BIN
              + FIX_WIN)
@@ -826,6 +865,27 @@ SYNC_CASES = (
      ["  " + SYNC_TWIN, "  " + R.SYNCTEX_LOOK_AGAIN_WINDOWS], "unstartable",
      ('PdfPane: synctex_path could not be started -- see "PdfPane: Status"',
       modal(SYNC_TWIN))),
+    # xplat-fix part 2, F-broken-refusal: a set path that started and was
+    # killed is the set path's to fix: the unstartable branch's texts.
+    ("broken, native", dict(synctex_path="/opt/x/synctex"),
+     dict(answers={("/opt/x/synctex", "-v"): KILL}),
+     [failed("ended by SIGKILL before it answered"), "  " + SYNC_BROKEN,
+      AGAIN], "broken",
+     ("PdfPane: SyncTeX failed (ended by SIGKILL before it answered)",
+      None)),
+    # tt6-kill: a searched synctex that was killed (L.5's tool-permanent
+    # row): never "not kept; it is asked again next time" alone.
+    ("U failed, a kill", {}, dict(answers={("synctex", "-v"): KILL}),
+     [SYNC_KILLED], None,
+     ("PdfPane: SyncTeX failed (ended by SIGKILL before it answered)",
+      None)),
+    # F.5 item 6: a Windows synctex launch error takes the same row (a
+    # restart cannot help); WSL's default distribution has none.
+    ("U failed, a Windows launch error", {},
+     dict(platform="win32", answers={("synctex", "-v"): WIN_LAUNCH,
+                                     wsl("synctex"): wsl_absent("synctex")}),
+     [SYNC_WIN_LAUNCH], None,
+     ("PdfPane: SyncTeX failed (could not be started)", None)),
     ("U failed, a timeout", {},
      dict(platform="win32", answers={wsl("synctex"): TIMEOUT}),
      [failed("timed out")], None, ("PdfPane: SyncTeX failed (timed out)",
@@ -2072,6 +2132,48 @@ def _():
           first == second == ("absent", None, None)
           and V.synctex_known()[0] == "absent" and len(probes) == 1,
           repr((first, second, probes)))
+
+
+@row("F-pick")
+def _():
+    """xplat-fix part 2, F-pick: the real probe_tool_entry -- the palette's
+    check of a typed mutool -- reads _attempt's six fields by index: (1) a
+    working mutool is FOUND; (2) one that exits 127 off Windows is
+    ENTRY_WRONG, "which could not be used (...)". Revert: its five-name
+    unpack (a ValueError)."""
+    reset()
+    good = {("/opt/x/mutool", "-v"): banner("mutool", "1.24.0")}
+    with world(good, "linux"), contextlib.redirect_stdout(io.StringIO()):
+        found = V.probe_tool_entry(R.NATIVE, "", "mutool", "/opt/x/mutool")
+    check("F-pick (1) a working mutool: FOUND", found == (R.FOUND, ""),
+          repr(found))
+    broken = {("/opt/x/mutool", "-v"): (
+        127, b"", b"/usr/bin/env: 'python3': No such file or directory\n",
+        None)}
+    with world(broken, "linux"), contextlib.redirect_stdout(io.StringIO()):
+        found = V.probe_tool_entry(R.NATIVE, "", "mutool", "/opt/x/mutool")
+    check("F-pick (2) exit 127: ENTRY_WRONG, which could not be used",
+          found[0] == R.ENTRY_WRONG and found[1].startswith(
+              "mutool_path is set to '/opt/x/mutool', which could not be used "
+              "(it exited with code 127: /usr/bin/env: 'python3': No such "
+              "file or directory). Fix or clear"), repr(found))
+
+
+@row("F-note")
+def _():
+    """xplat-fix part 2, F-note: _note_path stays as it was -- a bare
+    name's note path is shutil.which's, on Windows too (the walk's change
+    is spawn_sees', never the note's)."""
+    real_which, real_platform = V.shutil.which, sys.platform
+    try:
+        V.shutil.which = lambda name: "C:\\x\\%s.exe" % name
+        sys.platform = "win32"
+        got = V._note_path(R.ToolSpec("mutool", ["mutool"], "native",
+                                      "mutool 1.28.5"))
+    finally:
+        V.shutil.which, sys.platform = real_which, real_platform
+    check("F-note a bare name's note path is shutil.which's",
+          got == "C:\\x\\mutool.exe", repr(got))
 
 
 if __name__ == "__main__":

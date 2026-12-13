@@ -173,7 +173,8 @@ long with nothing to explain why. When no mutool was found the bar also names
 why (`a.pdf: view only (Poppler) -- no mutool on the PATH Sublime started
 with; ...` on Windows, `-- no mutool found` elsewhere), and a small box says
 what PdfPane looked for and what to do, when the PDF's first page shows: once
-per place and Poppler, or once per session when something could not be asked.
+per place and Poppler, or once per session when a tool or a place could not be
+asked or did not answer.
 With `"backend": "poppler"` the bar says `view only (poppler)` and there is no
 box.
 
@@ -217,7 +218,7 @@ found changes: another mutool or mutool version for a box about the other
 side's mutool, another Poppler install for a box about Poppler (an upgrade in
 place is the same Poppler), another setting that does not work. A box
 about a place that could not be asked -- WSL, or a mutool that did not answer
--- is not noted: it shows once per session, until a restart asks again. Paths are translated across the boundary in
+in time -- is not noted: it shows once per session, until a restart asks again. Paths are translated across the boundary in
 both directions, so a TeX Live inside WSL and a PDF on the Windows side need
 no bridging of yours. Subprocesses run with `CREATE_NO_WINDOW`, so nothing
 flashes on screen.

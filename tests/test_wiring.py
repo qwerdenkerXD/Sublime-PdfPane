@@ -5692,6 +5692,9 @@ STATE = {
                  # R-TOOLGONE (b)'s launch observer: the generation's
                  # viewer sets it at its import.
                  "LAUNCH_OBSERVERS": "restart",
+                 # The Windows walk's fallback said once (xplat-fix part 2,
+                 # section W): a new generation says its first again.
+                 "_walk_fell_back": "restart",
                  # WSL's default distribution as last asked (F15): a
                  # cache, asked again after a reload.
                  },
@@ -7485,23 +7488,30 @@ class TestThePackageImportsOnPython38(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_the_job_api_is_behind_the_platform(self):
-        """renderer imports ctypes in _load_job_api only, and only after
-        its first statement has returned off Windows."""
+        """renderer imports ctypes in _load_job_api and in the Windows
+        walk's _walk_kernel32 (xplat-fix part 2, section W) only, each only
+        after its first statement has left off Windows."""
         tree = _core_trees()["core/renderer.py"]
         imports = [scope for node, scope in _scoped(tree)
                    if isinstance(node, (ast.Import, ast.ImportFrom))
                    and any((a.name if isinstance(node, ast.Import)
                             else node.module or "").split(".")[0] == "ctypes"
                            for a in node.names)]
-        self.assertEqual(imports, [("_load_job_api",)])
-        load = [node for node in tree.body
-                if isinstance(node, ast.FunctionDef)
-                and node.name == "_load_job_api"][0]
-        body = [s for s in load.body
-                if not (isinstance(s, ast.Expr)
-                        and isinstance(s.value, ast.Constant))]
-        self.assertEqual(ast.unparse(body[0]),
-                         "if sys.platform != 'win32':\n    return None")
+        self.assertEqual(sorted(imports), [("_load_job_api",),
+                                           ("_walk_kernel32",)])
+        for name, first in (
+                ("_load_job_api", "if sys.platform != 'win32':\n"
+                                  "    return None"),
+                ("_walk_kernel32", "if sys.platform != 'win32':\n"
+                                   "    raise OSError('kernel32 is Windows "
+                                   "only')")):
+            load = [node for node in tree.body
+                    if isinstance(node, ast.FunctionDef)
+                    and node.name == name][0]
+            body = [s for s in load.body
+                    if not (isinstance(s, ast.Expr)
+                            and isinstance(s.value, ast.Constant))]
+            self.assertEqual(ast.unparse(body[0]), first, name)
 
 
 class TestProbeRowsAreUnique(unittest.TestCase):

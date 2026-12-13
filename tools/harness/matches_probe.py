@@ -6584,6 +6584,108 @@ def _():
         s.close()
 
 
+def _pause_head(find, settings=None, platform_name=None):
+    """Find All's source-links line after a probe that ran through `find`
+    (the viewer's find_tool seam), with `settings` read: (probe, head)."""
+    real_settings = V.settings
+    s = Scene(sidecar=True, needles={p: 1 for p in range(4)}, n_pages=4)
+    real_platform = sys.platform
+    try:
+        if settings is not None:
+            V.settings = lambda: settings
+        V.find_tool = find
+        V.forget_synctex()
+        probe = V.synctex_probe()
+        answer = V._lookup_answer(("tool",))
+        lst = s.lst()
+        M.tick()
+        if platform_name:
+            sys.platform = platform_name
+        try:
+            s.look.pending.pop(0)(answer)
+        finally:
+            sys.platform = real_platform
+        return probe, lst._head_text()
+    finally:
+        V.settings = real_settings
+        V.find_tool = REAL_FIND_TOOL
+        V.forget_synctex()
+        s.close()
+
+
+def _killing_synctex(name):
+    """A native synctex that kills itself at its `-v`."""
+    path = os.path.join(TMP, name)
+    with open(path, "w") as f:
+        f.write("#!/bin/sh\nkill -KILL $$\n")
+    os.chmod(path, 0o755)
+    return path
+
+
+@row("PZ-kill")
+def _():
+    """xplat-fix part 2, L.5's tool rows: a searched native synctex that
+    was killed is a permanent failure -- Find All pauses on "probe_broken",
+    `<phrase> -- fix it or set "synctex_path", then Find All again`, never
+    "Find All again to look again". The Reason is a real one, from a real
+    probe. Revert: the tool-permanent row dropped (probe_failed)."""
+    killer = _killing_synctex("killed synctex")
+
+    def find(name, override=None, probe_login_shell=True, report=None,
+             **kw):
+        R._version_of("synctex", [killer], report=report)
+        return None
+    probe, head = _pause_head(find)
+    check("PZ-kill the probe failed with the kill, not cached",
+          probe[0] == "failed" and probe[2] == "ended by SIGKILL before it "
+          "answered" and R.permanent_failure(probe[2]), repr(probe))
+    check("PZ-kill Find All: probe_broken's words",
+          "source links: PdfPane could not use synctex (it ended by SIGKILL "
+          "before it answered) -- fix it or set \"synctex_path\", then Find "
+          "All again" in head and "to look again" not in head, head)
+
+
+@row("PZ-win")
+def _():
+    """F.5 item 6: on Windows a native synctex launch error takes the same
+    permanent row: "PdfPane could not start the Windows synctex (...) --
+    fix it or set "synctex_path", then Find All again". Revert: the
+    tool-permanent row dropped."""
+    launch = "PermissionError: [WinError 5] Access is denied"
+
+    def find(name, override=None, probe_login_shell=True, report=None,
+             **kw):
+        report.append(R._probe_failure(
+            None, b"", b"", "could not be started: " + launch,
+            name="synctex", native=True))
+        return None
+    probe, head = _pause_head(find, platform_name="win32")
+    check("PZ-win Find All: the permanent row, the Windows synctex named",
+          "source links: PdfPane could not start the Windows synctex (%s) -- "
+          "fix it or set \"synctex_path\", then Find All again" % launch
+          in head, head)
+
+
+@row("F-broken-refusal")
+def _():
+    """xplat-fix part 2: a set synctex_path that started and was killed
+    (kind "broken") is the setting's to fix, as "unstartable" is: Find All
+    pauses on `synctex_path does not work -- see "PdfPane: Status", then
+    Find All again`. Revert: "broken" not treated as "unstartable"
+    (setting_probe's `(<reason>)` form)."""
+    killer = _killing_synctex("killed synctex_path")
+
+    class Settings(dict):
+        def get(self, key, default=None):
+            return killer if key == "synctex_path" else dict.get(
+                self, key, default)
+    probe, head = _pause_head(REAL_FIND_TOOL, Settings())
+    check("F-broken-refusal Find All: the unstartable branch's words",
+          "source links: synctex_path does not work -- see \"PdfPane: "
+          "Status\", then Find All again" in head
+          and "(ended by" not in head, repr((probe, head)))
+
+
 WSL_DE = os.path.join(PKG, "tests", "fixtures", "wsl-nodistro.stdout")
 
 

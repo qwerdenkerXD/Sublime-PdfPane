@@ -3074,7 +3074,11 @@ box b and b′ show on every OS; a1 and a2 are WSL's, Windows only.
 - **R-TEXT** (renderer's "the tool map's texts" section). One phrase per verdict, naming only the places looked in:
   absent "no mutool on the PATH Sublime started with" / "on Debian's PATH (as `wsl -e` sees it)" / "on the PATH of
   Ubuntu, WSL's default distribution (...)"; WSL unavailable "WSL could not run it: <WSL's words>"; failed "<place>
-  could not be asked: <words>" (a timeout as "PdfPane stopped its probe after N s"); entry wrong the entry's own line
+  could not be asked: <words>" (a timeout as "PdfPane stopped its probe after N s"; since xplat-fix part 2 a WSL
+  place's only: the native place's failed names the tool, "PdfPane stopped its probe of the Windows mutool after
+  20 s", "PdfPane's JavaScript check of mutool failed to complete (<detail>)", and its permanent failures are
+  unstartable, "PdfPane could not start <tool> (<launch>)" or "PdfPane could not use <tool> (it ended by SIGKILL
+  before it answered)"); entry wrong the entry's own line
   without its remedy; unusable "<place> has a mutool (<path>) that failed its JavaScript check: <why>"; a network
   share's default distribution "WSL cannot reach a PDF on a network share"; no wsl.exe at all names nothing. Rev 9's
   remedy per verdict: install inside X / for Windows "(see PdfPane's README), then restart Sublime"; "Fix or clear
@@ -3220,7 +3224,11 @@ location is looked up on its own and every Viewer is made on its file's location
   a candidate folder's FileNotFoundError for a file `isfile` saw, its text naming the path.
   Its words are the launch text, its remedy "Fix what keeps <tool> from starting, then restart Sublime.", its box b
   noted once per launch text; it sets no `cross_failed`. Failed's words are the first failure that is not a launch
-  error. WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,
+  error. Since xplat-fix part 2 (F.2) the native place's verdict is decided over the missing tool's own reasons: a
+  timeout is retryable (FAILED, its words naming the tool); a launch error, a kill, exit 126/127 off Windows and a
+  version printed then a kill are permanent (UNSTARTABLE, stage "start" or "run"; "could not start" or "could not
+  use"); a native wsl_said stays FAILED with its words; the verdict carries a seventh field, `stage`. WSL places are
+  decided as before. WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,
   `WSL_E_DISTRO_NOT_FOUND`, `HCS_E_HYPERV_NOT_INSTALLED`, `aka.ms/wslinstall`), every other diagnostic of wsl.exe's
   is failed, and at X's own step every diagnostic is. A JavaScript check that timed out is failed, not unusable.
   `detect_backend` is the own side alone, as before. SyncTeX follows the same rule (H4, `resolve_synctex`),

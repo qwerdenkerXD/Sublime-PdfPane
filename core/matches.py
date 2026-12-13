@@ -145,6 +145,9 @@ PAUSED = {
     # could not start, WSL's ERROR line).
     "probe_failed": (R.DID_NOT_ANSWER % "synctex"
                      + " (%s) -- Find All again to look again"),
+    # synctex_path unset, and a native synctex that could not start or
+    # could not work: a retry cannot help (xplat-fix part 2, L.5).
+    "probe_broken": "%s -- fix it or set %s, then Find All again",
     "setting_probe": ("%s (%%s) -- " + R.SEE_STATUS
                       + ", then Find All again"),
     "failures": "lookups failed (%s) -- Find All again to retry",
@@ -1569,20 +1572,27 @@ class List(listing.Holder):
     def _pause_probe(self, reason):
         """The probe FAILED: on the set synctex_path when there is one
         (its short form, and the reason unless that already says it, C23),
-        else on what failed -- WSL's own diagnostic keeps "probe", anything
-        else did not answer (R3-7)."""
+        else on what failed -- WSL's own diagnostic keeps "probe", a native
+        synctex that could not start or could not work "probe_broken"
+        (xplat-fix part 2, L.5), anything else did not answer (R3-7)."""
         pdf = self._pdf()
         refusal = V.synctex_refusal(pdf)
         if refusal is not None:
             short = R.tool_trouble([refusal])
-            if refusal[R.ENTRY_KIND] == "unstartable":
+            if refusal[R.ENTRY_KIND] in ("unstartable", "broken"):
                 said = PAUSED["setting"] % short + ", then Find All again"
             else:
                 said = PAUSED["setting_probe"] % short
             return self._pause_for("setting_probe", reason, said)
-        if R.reason_kind(V.synctex_failure(pdf)) == "wsl_said":
+        failure = V.synctex_failure(pdf)
+        if R.reason_kind(failure) == "wsl_said":
             return self._pause_for(
                 "probe", reason, PAUSED["probe"] % V.synctex_setting(pdf))
+        if R.permanent_failure(failure):
+            return self._pause_for(
+                "probe_broken", reason, PAUSED["probe_broken"] % (
+                    R.permanent_phrase(failure, "synctex"),
+                    V.synctex_setting(pdf)))
         self._pause_for("probe_failed", reason)
 
     def _retry_all(self):
