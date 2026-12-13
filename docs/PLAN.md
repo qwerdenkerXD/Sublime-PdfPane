@@ -106,6 +106,80 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The no-renderer quick panel shows: Sublime refused its rows (v32-F1)  *(built 2026-12-13, branch `fix5`)*
+
+**The finding** (the dev rig's v32 batch, VERIFY §32 G6, 3/3 on 4215 ×2 + 4213, master 7874807; record
+`~/.claude-scratch/pdfpane/v32/answers.md`, F1; class 2, a user with no renderer gets no panel -- the coordinator's
+call). The no-renderer quick panel never showed, on any OS. `offer_disable_auto_open` built both rows with
+`_item(..., annotation=None)`. Sublime's `Window.show_quick_panel` (sublime.py 1865, identical in 4213 and 4215)
+sends a QuickPanelItem's annotation to the host whenever it is not `""`, and `sublime_api.window_show_quick_panel`
+raised `TypeError: String required`. The console said `PdfPane: deferred command failed: String required`
+(viewer.py's waiter guard); the status line and the console text still came. The headless fakes took any row, so
+no test saw it; the harness's `sublime` had no QuickPanelItem at all, so `_item` fell back to its plain-list rows
+there.
+
+**What the host refuses** (read in 4213's and 4215's `Lib/python314/sublime.py`, identical files).
+`show_quick_panel` (1856-1884) turns each item into what it sends: a str as is; a list or tuple into
+`(item[0], "\x1f".join(item[1:]))`; a QuickPanelItem into `(trigger, details, annotation, (kind id, kind letter,
+kind name))` when its annotation is not `""` or its kind is not `(KIND_ID_AMBIGUOUS, "", "")`, else `(trigger,
+details, True)` when it has details, else the bare trigger; a list of details is joined with `"\x1f"` (a non-str
+detail is Python's own TypeError there). Anything else raises "items must contain only str, list, tuple or
+QuickPanelItem objects". The placeholder is sent as `placeholder or ''`. The host's `String required` is measured
+only for an annotation of None (v32, both builds); for a non-str trigger, details, kind name or placeholder it is
+inferred from sublime.py. QuickPanelItem itself (4326-4356) checks nothing. The ListInputItem route
+(sublime_plugin.py 1344-1378) builds the same shape.
+
+**The fix.** `_item` passes `annotation or ""`: None, the "no annotation" its callers use, is `""`. The plain-list
+fallback is unchanged. Fixed in `_item` for every caller, not at the two call sites: the coordinator's call.
+
+**The sweep: every quick-panel row PdfPane builds** (core/; no other module builds one, host.py only forwards):
+- `offer_disable_auto_open` (pdfpane.py 84, 96): `_item(..., None)` twice -- the bug, fixed in `_item`; its
+  no-verdicts row 0 is a plain `[str, str]`.
+- `list_rows` (findpdf's list: 6985, 7010, 7013, 7016) and the palette's Forget row (7203): `_item` with `""` or a
+  str annotation, details lists of paths and notes; the placeholders (7065, 7215) are strs.
+- `choose_rows` (Choose the tools…, 1271): plain strs.
+- `_outline_item` (the outline panel, 8810; rows 8662, 8668): annotation `annotation or "p. %d" % page`, kind
+  `_OUTLINE_KIND` (an int, "▸", "Section"): always strs already.
+- `AppearanceInputHandler.list_items` (8492, a ListInputItem, not a quick panel): literal strs and a str kind.
+So the two rows of the offer were the only ones Sublime refused.
+
+**The fake** (`tools/harness/sublime.py`). The harness now has the real `QuickPanelItem` (it takes anything, as
+Sublime's does), `KIND_ID_AMBIGUOUS`, and `checked_quick_panel(items, on_select, flags, selected_index,
+on_highlight, placeholder)`: the real `show_quick_panel`'s conversion, copied with its `if len(items) > 0:` (a
+generator or map raises TypeError, as there), then `TypeError("String required")` for any text field that is not a
+str. That refusal beyond the annotation is inferred from sublime.py, measured only for annotation None (the
+coordinator's call). Every fake show_quick_panel in the harness calls it first (native, tool_trouble, findpdf,
+outline, section, jumps, forward_line, reopen_tool, boot probes); findpdf_probe's and tool_trouble_probe's own `Item`
+stand-ins are gone. `test_wiring` `TestHarnessPanelsRefuseAsSublime`:
+- a guard: any harness function or lambda put in place of show_quick_panel (a def, an attribute or class-body
+  assignment, a `setattr`) that does not call it fails, with planted cases of each kind;
+- a test of `checked_quick_panel` itself: annotation None and details None with an annotation -> 'String
+  required'; a generator, a map -> TypeError; str, list, tuple and QuickPanelItem rows taken and returned.
+
+Each was seen red on a planted case (`~/.claude-scratch/pdfpane/fix5/logs/guards-red.log`): forward_line_probe's
+call removed; a class-body lambda, and a `setattr` fake, planted there; the `len` line dropped, the refusal dropped,
+the annotation unchecked. What the strict fake turned red on the unfixed code, all the same bug (every traceback
+passes through `offer_disable_auto_open`): native_probe rows 2, 14 (g), 22 (b), 53, 101, 107, 118, 121;
+tool_trouble_probe tt2, XP-V6a, tt10. No other finding.
+
+**The row** (native_probe row 129): a PDF opened while discovery runs; the answer is no renderer with
+`mutool_path` `/no&<pe/mutool`; PdfPane's own route (the waiter, `attach_taken`, the offer) to the window's panel.
+It checks the panel is up and no "deferred command failed"; the two rows (Keep with two detail lines, the second
+ending in how the PDF comes back; Turn off with its line; annotation `""`); row 0's path escaped once
+(`&amp;&lt;`), so the panel shows `&<` literally. Revert (`_item` back to `annotation=annotation`, `__pycache__`
+purged, `PYTHONDONTWRITEBYTECODE=1`): all three checks red, the console's `deferred command failed: String
+required`, as on the rig.
+
+**Targeted runs.** On the first build (on de799aa, each under its own 2G cap, as the gate runs them): suite OK
+(2424); test_wiring OK (433); the probes that build quick panels each exit 0 -- native, tool_trouble, findpdf,
+outline, section, jumps, forward_line, reopen_tool, notice, toolmap, boot (386 of 386) and savenet; tmp left 0.
+After the review's follow-ups, on master 46beec0 (code eab9b76, harness and tests 41be6b1; the same code as on
+78a2938, whose later commits touch docs only): suite OK (2426), native (RESULT PASS) and tool_trouble (all passed),
+tmp left 0; test_wiring after the docs. The full gate runs before landing.
+
+**VERIFY.** §32 G6 stays an open [dev rig] box for a rerun on this fix (the coordinator's call); the clipping the
+v32 replay showed is his box *G6's panel, by your eye*. Open boxes, unchanged by this fix: 104, 6 of them [dev rig].
+
 ## Reload loses a clone-paired tab's place  *(route 1, the stale tick, built 2026-12-13, branch `stale-tick`)*
 
 Found by the removal's after-build rig job (2026-12-13, `~/.claude-scratch/pdfpane/remove-cleanup/after/`, runs
@@ -518,7 +592,8 @@ unreadable) went with the test. Each revert of the spec's tables turned its rows
 
 **On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's G6, still open, and G1w, answered in
 v33 below; `~/.claude-scratch/pdfpane/v32/answers.md`).**
-- **v32-F1, the no-renderer panel never shows, on any OS (open: being fixed; class 2 -- the coordinator's call).**
+- **v32-F1, the no-renderer panel never shows, on any OS (fixed: *The no-renderer quick panel shows*, above; class 2
+  -- the coordinator's call).**
   G6's setup: `"backend": "mupdf"`, `"mutool_path": "C:\\no&<pe\\mutool.exe"`, the default distribution's
   `wsl_mutool_paths` entry `/nope/mutool`, a fresh session. Discovery finds no renderer, and the status line
   ("PdfPane: no PDF renderer for verify.pdf -- see the console (ctrl+`)") and the console's no-renderer block are as
@@ -529,10 +604,10 @@ v33 below; `~/.claude-scratch/pdfpane/v32/answers.md`).**
     Sublime's `Window.show_quick_panel` sends any annotation other than `""`, so `None` reaches
     `sublime_api.window_show_quick_panel`, which raises `TypeError: String required`; the deferred-command guard in
     `core/viewer.py` prints it. Every other `_item` caller passes `""`. Introduced in 170dc08 (§E above).
-  - Not Windows-specific: the same code runs on macOS and Linux, so VERIFY's G2 shows no panel either. What the user
-    loses is the one-click "Turn off auto-open" and the panel's text; the status line and the console still say
+  - Not Windows-specific: the same code runs on macOS and Linux, so VERIFY's G2 showed no panel either before the fix. What the
+    user lost is the one-click "Turn off auto-open" and the panel's text; the status line and the console still say
     everything.
-  - **The fix:** `_item`'s annotation `None` -> `""` (branch `fix5`, being built). G6 runs again after it.
+  - **The fix:** `_item` passes `annotation or ""` (*The no-renderer quick panel shows*, above). G6 runs again on it.
   - **The replay** (in memory, not a build): `_item` patched to pass `""` for `None`, `_offered_disable` reset, and
     PdfPane's own `offer_disable_auto_open` run again. The panel shows with master's texts: `&<` literal, the path
     with doubled backslashes (the texts use `%r`), and both of row 0's detail lines clipped at the panel's right edge

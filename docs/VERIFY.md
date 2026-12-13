@@ -1041,9 +1041,9 @@ your display (PLAN): pp. 1-2 exact at 125 % and 150 % at full width, and a live 
 
 PLAN, *Cross-platform fixes, part 1*. Headless: test_keys, test_renderer `TestUnstartable`, `TestOffWindowsTexts`
 and `TestNativeSearch`, notice_probe T49′ and T38-nowait, tool_trouble_probe tt1-tt3 and XP-V6a, reopen_tool_probe
-XP-V1 and XP-T1, native_probe row 128. What only a real Mac or Linux can show is below, one box per system; the two
-Windows rows, G6 and G1w, are the dev rig's (G1w answered 2026-12-13, *Answered*; its look is yours: *G1w's box, by
-your eye*).
+XP-V1 and XP-T1, native_probe rows 128 and 129 (v32-F1). What only a real Mac or Linux can show is below, one box
+per system; the two Windows rows, G6 and G1w, are the dev rig's (G1w answered 2026-12-13, *Answered*; its look is
+yours: *G1w's box, by your eye*).
 
 Part 2's steps (a) and (b) (PLAN, *Cross-platform fixes, part 2*) add L8, F1, F3, W1 and W2 below. Headless:
 test_renderer `TestNativeFailed`, `TestTheRemedies`, `TestTheWindowsWalk`, `TestTheCandidateFolders` and
@@ -1057,7 +1057,8 @@ end in a carriage return").
 The dev rig answered W1 and W2 on master 7874807 (2026-12-13, 4215 ×2 + 4213, v32;
 `~/.claude-scratch/pdfpane/v32/answers.md`; *Answered*). W1's directory arm differs from `spawn_sees` (v32-W1E, PLAN
 *Cross-platform fixes, part 2*, open). G6 found that the no-renderer panel never shows (v32-F1, PLAN *Cross-platform
-fixes, part 1*: being fixed); the same code runs on macOS and Linux, so G2 shows no panel either until the fix lands.
+fixes, part 1*: fixed, PLAN *The no-renderer quick panel shows*); the same code runs on macOS and Linux, so G2
+showed no panel either before the fix.
 The dev rig answered G1w on master 4f8386b (2026-12-13, 4215 ×2 + 4213, v33; `~/.claude-scratch/pdfpane/v33/answers.md`;
 *Answered*): PASS 3/3, the restart 3/3; in the rig's German UI the WinError text is "PermissionError: [WinError 5]
 Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*).
@@ -1155,9 +1156,9 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       records and his eye judges.
       *Note, 2026-12-13:* run in the dev rig's v32 round on 7874807 (4215 ×2 + 4213): no panel came, 3/3. Sublime
       refuses its rows, and the console's next line is `PdfPane: deferred command failed: String required` (a run
-      with no probe hook gave the same). v32-F1, PLAN *Cross-platform fixes, part 1*: being fixed; this box runs
-      again after the fix. Part 2's longest phrase (exit 127, N2's `#!` hint) cannot come on Windows: both texts
-      are produced only off Windows.
+      with no probe hook gave the same). v32-F1, PLAN *Cross-platform fixes, part 1*: fixed (PLAN, *The
+      no-renderer quick panel shows*). **Rerun on the fix** (kept open for it: the coordinator's call). Part 2's
+      longest phrase (exit 127, N2's `#!` hint) cannot come on Windows: both texts are produced only off Windows.
 - [ ] **G6's panel, by your eye** (the rig's replay of the candidate fix, in memory, not a build: `""` for the rows'
       annotation, then PdfPane's own offer again; v32-F1). The crop
       `~/.claude-scratch/pdfpane/v32/shots/g6-replay-panel-crop-4215.png` (pixel-identical in all 3 runs, both
