@@ -391,7 +391,9 @@ message is always fixed); no timers, never over 2 s, no modes.
   0xC0000005 and 0xC0000409 "a crash"; any other bare; after a version "printed its version, then ended with status
   0xC0000005, a crash"): "PdfPane could not use the Windows mutool (…)", "Fix what keeps the Windows mutool from
   working, then restart Sublime.", noted; a set path "which could not be used (…)". It relies on Sublime's own error
-  mode 0x8001 (W2); PdfPane never sets an error mode. `PROBE_TIMEOUT = 20`, read at call time. The
+  mode 0x8001 (W2); PdfPane never sets an error mode. (The coordinator's calls: the range by NTSTATUS's own layout,
+  the status words, 0xC000007B shown bare, no win32 gate, no error mode set, option A's reading only, the F10 box;
+  spec rev 2 §11.) `PROBE_TIMEOUT = 20`, read at call time. The
   native verdict is decided over the missing tool's own reasons: FAILED for a timeout, its words naming the tool
   ("PdfPane stopped its probe of the Windows mutool after 20 s", short "the Windows mutool did not answer");
   UNSTARTABLE when every failure is permanent ("PdfPane could not start mutool (…)" / "PdfPane could not use
@@ -417,7 +419,7 @@ message is always fixed); no timers, never over 2 s, no modes.
   test_wiring's ctypes pin admits it); each read falls back (sys.executable's folder, the cwd, %SystemRoot%), the
   first fallback said once ("PdfPane: <call> failed (<error>); the Windows tool search falls back to <what>.").
   `spawn_sees` walks `_exec_path(name)`. VERIFY W1 confirmed it on the dev rig (2026-12-13); a folder named like the
-  tool earlier on the walk is declared X-WALK-DIR (v32-W1E, *On the dev rig* below).
+  tool earlier on the walk is declared X-WALK-DIR (v32-W1E, *On the dev rig* below; the coordinator's call).
 - **Step (b), §L.2b.** Linux's candidate folders gain `/home/linuxbrew/.linuxbrew/bin` and `~/.local/bin` (expanded
   at call time, spelled "~/.local/bin" by `_folder_said`); macOS's synctex search gains `/Library/TeX/texbin`
   (`_TEXBIN`). Linux asks no login shell (§L.2a). The settings comment's Linux half and README's Linux sentence say
@@ -446,8 +448,8 @@ form. Every row that could start a shell under a revert runs with HOME, ENV, BAS
 folder's.
 Step (e): test_renderer `TestNativeFailed` F-nt, F-nt-names, F-nt-edges, F-nt-set, F-nt-ver, F-nt-tail, F-nt-b,
 F-nt-wsl, F-nt-pop and F-nt-norend (a faked win32 world, no spawn), `TestUnstartable` U-walk-dir; tool_trouble_probe
-F-pick-nt and tt-nt; matches_probe PZ-nt. Rewritten by design: test_f3's status subtest (now rc 1; the status case is
-F-nt-norend). Its reverts ran the same way (evidence in `xplat-e/rev/`).
+F-pick-nt and tt-nt (tt-nt also pins forward and inverse search's line); matches_probe PZ-nt. Rewritten by design
+(the coordinator's call): test_f3's status subtest (now rc 1; the status case is F-nt-norend). Its reverts ran the same way (evidence in `xplat-e/rev/`).
 
 **Declared** (the design's, class 3): X-SEARCH-NO-PATH, X-TAIL-FIRST, X-WRAPPED-SIGNAL, X-MIXED-FAILED,
 X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (option A; and F.10's statuses other than 0xC0000135 (a crash, low memory, a
@@ -475,7 +477,7 @@ the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a
 folders; the "clipped?" boxes run once more with the longest new phrase. LX3, LA1/L1-L5, FQ1/FQ2 and the G4 arm
 wait for their steps. README says a user-prefix mutool is found only when none comes first, and that
 `"mutool_path"` is always preferred. Step (e) adds [dev rig] F10 (a mutool.exe missing a DLL first on the PATH, a
-set path to it, and a crashing one), run after landing.
+set path to it, and a crashing one; the coordinator's call), run after landing.
 
 **On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's W1 and W2, *Answered*;
 `~/.claude-scratch/pdfpane/v32/answers.md`).** Every run behind the rig's box watch; no box in any run.
@@ -3789,7 +3791,8 @@ location is looked up on its own and every Viewer is made on its file's location
   noted once per launch text; it sets no `cross_failed`. Failed's words are the first failure that is not a launch
   error. Since xplat-fix part 2 (F.2) the native place's verdict is decided over the missing tool's own reasons: a
   timeout is retryable (FAILED, its words naming the tool); a launch error, a kill, exit 126/127 off Windows, a
-  Windows exit status -- an NTSTATUS error, 0xC0000000–0xFFFFFFFF with bit 28 clear (F.10) -- and a version printed
+  Windows exit status -- an NTSTATUS error, 0xC0000000–0xFFFFFFFF with bit 28 clear (F.10; the range the coordinator's
+  call) -- and a version printed
   then a kill or a status are permanent (UNSTARTABLE, stage "start" or "run"; "could not start" or "could not
   use"); a native wsl_said stays FAILED with its words; the verdict carries a seventh field, `stage`. WSL places are
   decided as before. WSL unavailable is only the whitelist (`WSL_E_DEFAULT_DISTRO_NOT_FOUND`,

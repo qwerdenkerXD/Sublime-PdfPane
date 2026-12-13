@@ -2067,9 +2067,9 @@ def spawn_sees(exe):
     name without an extension. Both through _exec_path. On Windows a
     FOLDER of that name earlier on the walk stops CreateProcess (WinError
     5, Access is denied); this walk goes on to the next file and does not
-    mirror that (X-WALK-DIR, v32-W1E): the launch error is then still a
-    Windows mutool's that could not start, and with no later file the
-    tool is absent. Both are true; stopping at the folder would make one
+    mirror that (X-WALK-DIR, v32-W1E): the launch error is then still the
+    tool's, one that could not start, and with no later file the tool is
+    absent. Both are true; stopping at the folder would make one
     of them lie. Pure Python, a stat per folder, never a spawn.
 
     A bare-name launch error does not say a tool is there: a PATH folder

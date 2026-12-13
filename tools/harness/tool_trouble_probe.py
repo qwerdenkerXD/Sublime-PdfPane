@@ -936,14 +936,23 @@ def _():
 def _():
     """tt-nt (xplat-fix part 2, F.10; PZ-nt's twin): a native Windows
     synctex whose -v ends with a status (0xC0000135) is not absent:
-    Status's binary line is L.5's permanent row, "could not use".
-    Revert: F.10's branch removed (NOT FOUND)."""
-    with synctex_world({}, dict(platform="win32", answers={
-            ("synctex", "-v"): (0xC0000135, b"", b"", None),
-            wsl("synctex"): wsl_absent("synctex")})):
+    Status's binary line is L.5's permanent row, "could not use"; forward
+    and inverse search's line names the status (tt7's form), no modal.
+    Revert: F.10's branch removed (NOT FOUND; "synctex was not found")."""
+    env = dict(platform="win32", answers={
+        ("synctex", "-v"): (0xC0000135, b"", b"", None),
+        wsl("synctex"): wsl_absent("synctex")})
+    with synctex_world({}, env):
         got = status_tab()
     check("tt-nt a Windows synctex that ended with a status: could not use",
           got == [SYNC_WIN_STATUS], repr(got))
+    with synctex_world({}, env):
+        V.synctex_probe()
+        got = sync_missing()
+    want = ("PdfPane: SyncTeX failed (ended with status 0xC0000135, a missing "
+            "DLL, before it answered)", None)
+    check("tt-nt forward and inverse search: the status named",
+          got[:2] == want, repr((got[:2], want)))
 
 
 @row("tt7")
