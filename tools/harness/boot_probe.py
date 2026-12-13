@@ -206,6 +206,7 @@ ROWS = [
     ("rm-orphan", "pass"),
     ("rm-reinstall", "pass"),
     ("rm-reinstall-hidden", "pass"),
+    ("rm-reinstall-clone", "pass"),
     ("rm-savednote", "pass"),
     ("rm-stuck-copy", "pass"),
     ("rm-stuck-marks", "pass"),
@@ -5590,7 +5591,8 @@ elif ROUTE == "rm-clean-flip":
           and "held changes not yet saved in" in TAB1.text, TAB1.text[:80])
 
 elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
-               "rm-reinstall", "rm-reinstall-hidden", "rm-savednote",
+               "rm-reinstall", "rm-reinstall-hidden", "rm-reinstall-clone",
+               "rm-savednote",
                "rm-dirty-stalecopy", "rm-dirty-one", "rm-savednote-one"):
     # RM-DIRTY (2.1(b), speccheck 10): v.pdf with a pending mark and the
     # Viewer one mark ahead of its mirror. Kept: nameless, the removed
@@ -5621,6 +5623,10 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     #     and its first activation makes the note page lines. Reverts: the
     #     give-back's retarget skipped for a removed tab -> the note stays;
     #     the attach's buffer rebuild dropped -> the note stays.
+    #     rm-reinstall-clone (review A2): with an unkeyed Split View clone
+    #     in a second window, the clone's note wraps too and its wrap goes
+    #     at the give-back. Reverts: wrap the keyed view only; unwrap the
+    #     first view only -> red.
     #   rm-savednote-one: the same with one mark -> "1 mark was ... it is
     #     not" (revert: the plural always -> red).
     #   rm-savednote (data-4a): the kept tab saved as notes.txt, then a
@@ -5650,6 +5656,17 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
     if ROUTE == "rm-dirty-twin":
         TWIN = View(WIN, P1, buf=TAB1.buf)
         TWIN.settings().set("pdf_pane_pending", [dict(MIRROR_ITEM)])
+    CLONE = None
+    if ROUTE == "rm-reinstall-clone":
+        # The kept tab's Split View clone in a second window, unkeyed, as
+        # y_everywhere dressed it (once: pdf_pane_view) -- no attach ever
+        # dresses it again (the review's A2).
+        CLONE = View(Window(), None, buf=TAB1.buf)
+        CLONE._file = P1
+        CLONE.ro = True
+        for key, value in live().viewer.VIEW_SETTINGS.items():
+            CLONE.settings().set(key, value)
+        CLONE.settings().set("pdf_pane_view", True)
     TAB1.settings().set("color_scheme", OURS_SCHEME)
     check("the tab is read-only before", TAB1.is_read_only())
     remove_event()
@@ -5729,7 +5746,12 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
               TAB1.get_status("pdfpane"))
     check("%s: the console names the kept tab" % ROUTE,
           "kept the tab of v.pdf" in out, out.splitlines()[-3:])
-    if ROUTE in ("rm-reinstall", "rm-reinstall-hidden"):
+    if CLONE is not None:
+        check("rm-reinstall-clone: the clone kept with its tab, its note "
+              "wrapped too", in_a_window(CLONE)
+              and CLONE.settings().get("word_wrap") is True,
+              CLONE.settings().get("word_wrap"))
+    if ROUTE in ("rm-reinstall", "rm-reinstall-hidden", "rm-reinstall-clone"):
         if ROUTE == "rm-reinstall-hidden":
             # Not in sight: the next load leaves it asleep (#6, W1).
             real_selected = WIN.selected_sheets_in_group
@@ -5772,6 +5794,10 @@ elif ROUTE in ("rm-dirty", "rm-dirty-copy", "rm-dirty-twin", "rm-d7",
         check("%s: PdfPane's own word_wrap back (off)" % ROUTE,
               TAB1.settings().get("word_wrap") is False,
               TAB1.settings().get("word_wrap"))
+        if CLONE is not None:
+            check("rm-reinstall-clone: the clone's word_wrap back (off) too",
+                  CLONE.settings().get("word_wrap") is False,
+                  CLONE.settings().get("word_wrap"))
     if ROUTE in ("rm-savednote", "rm-savednote-one"):
         NOTES = os.path.join(FILES, "notes.txt")
         # His Save As of the nameless tab: Sublime writes its text there

@@ -214,14 +214,15 @@ plus the pass 60.09-78.18 ms against 2 s, Package Control's syntax reset +2.86 t
 crash; RC-9 3/3 (its `places.json` written by calling `save_places` through the API, so it covers the reading, not
 the natural write of a Viewer's close or an unload); RC-9b on 4215; Hand delete on 4215 (the unload 106.4 ms after the delete, route "nowhere", one
 status line, page 37 back after the restart); Disable every run, `places.json` equal. Enable, Upgrade and Upgrade
-place failed only on the older finding below (master the same), never on the removal.
+place failed only on the older finding below (master shows it too), never on the removal.
 
 ## Reload loses a clone-paired tab's place  *(OPEN, found 2026-12-13 by the removal's after-build rig job; being investigated separately)*
 
 A keyed tab whose buffer has a Split View clone in another group comes back at the wrong page after a reload of
-PdfPane: Enable after Disable and Upgrade Package both put pgfmanual's tab at 400 -> 7 and 7 -> 1, and Upgrade place
-put big20k's tab at 3000 -> 55 in one of two runs (there its clone kept 15000 and a hidden tab 250). Master f436492 does
-the same, so the removal did not cause it. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs
+PdfPane: Enable after Disable put pgfmanual's tab at 400 -> 7 (build 2/2, master 2/2), Upgrade Package at 7 -> 1
+(build 2/2, master 1/2: master's run `-012514-` kept 7), and Upgrade place put big20k's tab at 3000 -> 55 in one of
+two runs, build and master alike (there its clone kept 15000 and a hidden tab 250). Master f436492 shows it too, so
+the removal did not cause it. Record: `~/.claude-scratch/pdfpane/remove-cleanup/after/` (runs
 `*-rm-deup-*`, `*-rm-uplace-*`, their `-master-` twins). Nothing is changed for it here.
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
