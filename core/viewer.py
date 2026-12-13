@@ -18607,6 +18607,17 @@ def post_unless_shown(key, line):
     return False
 
 
+def shows_keys_of(window, viewer):
+    """Does `window`'s status bar show `viewer`'s keys: is its active
+    view one of the Viewer's live places (its tab or a live clone)?
+    Sublime's bar shows the active view's keys, and Viewer.say writes
+    on every live place (072; stale find line; v13-F1)."""
+    active = window.active_view()
+    return active is not None and any(
+        place.view.id() == active.id()
+        for place in viewer.live_places())
+
+
 # What a press that needs the document says on a PdfPane tab with no loaded
 # document when no line of the tab's own says more (L-1): reader_state's
 # states, in the words printing uses without its print verbs. One home:

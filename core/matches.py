@@ -932,13 +932,21 @@ class List(listing.Holder):
                 clear(self.window, NOT_IN_FRONT, self.token)
             self._say()
 
-    def _line(self, text):
-        """A one-shot line on the PDF tab's own find key, which the status
-        bar shows while the list has the keyboard (C25, L29); nothing is set
-        on the panel view (R3: never shown)."""
+    def _line(self, text, press=False):
+        """A one-shot line on the PDF tab's own find key (C25, L29); nothing
+        is set on the panel view (R3: never shown). The bar shows that key
+        only while one of the PDF's live places is its window's active view,
+        so a line answering the reader's own press (`press`: follow's
+        refusal, "keep in a tab" with no PDF, a gone source) is also posted
+        as the list's own status message in the list's window where the key
+        is unseen (072, v13-F1), decided once, as it is said. The re-list's
+        "nothing to list" is no press: it stays on the key alone."""
         viewer = self.viewer()
         if viewer is not None:
             viewer.set_find_status(text)
+            if press and self.window is not None \
+                    and not V.shows_keys_of(self.window, viewer):
+                post(self.window, text, REFUSED, self.token)
         else:
             sublime.status_message(text)
 
@@ -1070,7 +1078,7 @@ class List(listing.Holder):
             return
         why = self._usable()
         if why is not None:
-            self._line(why)
+            self._line(why, press=True)
             return
         view, viewer, place = self.live_viewer()
         if place is None:
@@ -1408,7 +1416,8 @@ class List(listing.Holder):
             return
         view = self.pdf_view()
         if view is None or view.window() is None:
-            self._line("PdfPane: the PDF of this list is not open")
+            self._line("PdfPane: the PDF of this list is not open",
+                       press=True)
             return
         tab = _new_tab(view)
         kept = TabList.kept(self, tab)
@@ -1852,7 +1861,7 @@ class List(listing.Holder):
             # Moved, deleted, another machine: no empty buffer named like
             # the source (TAB-13b, T21).
             self._line("PdfPane: %s is no longer at %s"
-                       % (listing._base(path), path))
+                       % (listing._base(path), path), press=True)
             return
         window = self.window
         if window is None:
@@ -2583,7 +2592,7 @@ class TabList(List):
             else:
                 view.set_status(TAB_STATUS, text)
 
-    def _line(self, text):
+    def _line(self, text, press=False):
         self._tab_status(text)
 
     # -- in sight, preview, follow, Escape (4.5.3)

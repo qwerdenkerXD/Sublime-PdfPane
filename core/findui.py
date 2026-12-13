@@ -2419,14 +2419,13 @@ def _post_if_key_unseen(window, viewer, message):
     the line the search returned, is posted; with one of the Viewer's live
     places in front the key shows it and nothing is posted (a copy doubled
     it, outlived escape, and could contradict it). A clone of the PDF with
-    no place carries no key, so it is posted there too. Declared class 3:
-    the copy is the step's line at the press, so a later answer (find as
-    you type's, also F3's after "searching...") is not posted."""
+    no place carries no key, so it is posted there too. The test is
+    V.shows_keys_of. Declared class 3: the copy is the step's line at the
+    press, so a later answer (find as you type's, also F3's after
+    "searching...") is not posted."""
     if not message:
         return
-    active = window.active_view()
-    if active is not None and any(place.view.id() == active.id()
-                                  for place in viewer.live_places()):
+    if V.shows_keys_of(window, viewer):
         return
     sublime.status_message(message)
 

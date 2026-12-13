@@ -5578,6 +5578,74 @@ def _():
             s.close()
 
 
+@row("P4d")
+def _():
+    """v13-F1, Rule W: a line answering the reader's own press (here an
+    inert panel's refused follow) is said on the PDF's find key, and also
+    posted in the list's window where that key is unseen -- another view in
+    front beside the PDF -- but not with the PDF or a live clone in front,
+    whose key shows it. The re-list's "nothing to list" is no press: the
+    key alone, even with the .tex in front. Reverts: no copy -> "beside"
+    told nothing; the copy always -> "pdf in front" and "clone in front"
+    told twice; `press` ignored -> "relist" told."""
+    for arm in ("beside", "pdf in front", "clone in front"):
+        s = Scene()
+        try:
+            panel = s.panel()
+            s.focus(panel)
+            at_row(s, 1)
+            lst = s.lst()
+            lst.inert = True
+            key_view = s.view
+            if arm == "beside":
+                other = PdfTab()
+                s.window.add(other, group=1)
+                s.focus(other)
+                s.focus(panel)
+            elif arm == "clone in front":
+                clone = clone_of(s.window, s.view, group=1)
+                s.v.place(clone)
+                s.focus(clone)
+                s.focus(panel)
+                key_view = clone
+            want = ('PdfPane: the PDF changed since this list read it -- '
+                    'search "needle" and Find All again')
+            mark = len(s.window.messages)
+            P.PdfPaneMatchesFollowCommand(panel).run(None)
+            said = told(s, mark)
+            key = key_view._st.get("pdfpane_find")
+            if arm == "beside":
+                check("P4d beside: the refused follow is posted in the "
+                      "list's window once, and on the PDF's key",
+                      said == [want] and key == want
+                      and M._TRANSIENTS[s.window.id()][::2]
+                      == (M.REFUSED, lst.token), repr((said, key)))
+            else:
+                check("P4d %s: nothing posted, the key says it" % arm,
+                      said == [] and key == want, repr((said, key)))
+        finally:
+            s.close()
+    s = Scene()
+    try:
+        panel = s.panel()
+        lst = s.lst()
+        other = PdfTab()
+        s.window.add(other, group=1)
+        s.focus(other)
+        s.focus(panel)
+        want = "PdfPane: the text of this document could not be read"
+        s.v.list_refusal = lambda: want
+        mark = len(s.window.messages)
+        lst.relist()
+        said = told(s, mark)
+        key = s.view._st.get("pdfpane_find")
+        check("P4d relist, .tex in front: nothing to list stays on the key "
+              "alone", said == [] and key == want and lst.inert,
+              repr((said, key, lst.inert)))
+    finally:
+        s.close()
+
+
 @row("P5")
 def _():
     """B4 (v3.12, v3.13): with a link column (a sidecar and the tool),
