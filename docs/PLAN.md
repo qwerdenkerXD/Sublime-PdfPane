@@ -278,6 +278,85 @@ the natural write of a Viewer's close or an unload); RC-9b on 4215; Hand delete 
 status line, page 37 back after the restart); Disable every run, `places.json` equal. Enable, Upgrade and Upgrade
 place failed only on the older finding below (master shows it too), never on the removal.
 
+## Cross-platform fixes, part 2, steps (a) and (b): what failed at the native place, the Windows walk, the Linux user folders  *(built 2026-12-13, branch `xplat-part2`)*
+
+**What and why.** The spec is `~/.claude-scratch/pdfpane/xplat-fix/part2.md` (rev 4.1: attacked three rounds,
+spec-checked; §S-§S4 settle every finding). Its build order's steps (a) and (b) are built, under every answer to
+his three questions; question 2 is built as option A (a kill at start is noted once; §F.11's option B is a later
+delta). Not built: (b-a)/(b-b) (macOS's login shell, his question 3, after VERIFY LX3 -- until then master's darwin
+`command -v` step ships as it is, and no text names the shell), (c) §K (his question 1), (d) §Q (after G6), (e)
+F.10 (after W2).
+
+**His rules it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "Generic + README"
+(no install command in any new text); box b / b′ at a PDF's first open on every OS; the severity rule (a lying
+message is always fixed); no timers, never over 2 s, no modes.
+
+**Built.**
+- **§0S, step (a)'s shared definitions.** `Reason` gains `stage` ("start", "run", "js"; None for a timeout and for
+  every wsl.exe run), `killed`, `exited`, `tail`, and `detail` the whole decoded stderr; `_permanent` (a launch,
+  a kill, exit 126/127) and `permanent_failure` (a native one). `_candidate_dirs(platform, name)` is the one writer
+  of the candidate folders; `_native_search`, `native_search_order(name)` and `native_absent(names, name)` read it.
+  `_probe_path` is the candidate loop's body with the one dedupe rule: a file is skipped only after a permanent
+  failure of its `(st_dev, st_ino)`, so a timeout keeps its second chance; the bare name is never deduped against.
+- **The login-shell guard** (first commit): `tools/harness/clipboard_guard.check`, the one `_Started` wrapper,
+  refuses any argv whose `[1:3]` is `["-l", "-c"]` unless `argv[0]`'s file name carries `pdfpane-fake-shell`, with
+  `ShellGuardRefused` (not an OSError), every refusal kept in `SHELL_REFUSED`. It lives in clipboard_guard itself
+  (the design's separate `shell_guard.py` folded in: one file, copied wherever the guard is copied). H9 is
+  retargeted to `_Started(session=True)`. No existing row was refused.
+- **§F, a native failure's class.** `_probe_failure` natively makes a kill (rc < 0) and, off Windows, exit 126/127
+  a permanent stage-"run" Reason ("ended by SIGKILL before it answered", "exited with code 127"; a version printed,
+  then a kill: "printed its version, then ended by SIGSEGV"); its tail is `_stderr_tail`'s (the first non-empty
+  line that is not the version, `_decode`d, control characters escaped, cut at a word to about 200). Any other
+  rc > 0 stays "not this tool"; through wsl.exe nothing changes. `PROBE_TIMEOUT = 20`, read at call time. The
+  native verdict is decided over the missing tool's own reasons: FAILED for a timeout, its words naming the tool
+  ("PdfPane stopped its probe of the Windows mutool after 20 s", short "the Windows mutool did not answer");
+  UNSTARTABLE when every failure is permanent ("PdfPane could not start mutool (…)" / "PdfPane could not use
+  mutool (it ended by SIGKILL before it answered)", remedy "Fix what keeps mutool from working, then restart
+  Sublime.", noted); a native wsl_said stays FAILED with `reason_words`. The JavaScript check that did not
+  complete at the native place: "PdfPane's JavaScript check of mutool failed to complete (<detail>)". N2's hint
+  ("; the file is there, but its #! interpreter or loader may be missing, or its #! line may end in a carriage
+  return") for a FileNotFoundError of a seen file off Windows, never in the note key. A search names no file
+  (X-SEARCH-NO-PATH). The verdict has 7 fields (`stage`); `_attempt` returns 6, `_from_default_distro` 7, and
+  `probe_tool_entry` reads by index. Entry kinds: "own_failed" (a native search's timeout, its line byte-identical
+  to before), "broken" (it started and could not work; a set path's line "which could not be used (…)",
+  ENTRY_WRONG); WSL places keep "failed". `_remedies`: b′ and the no-renderer text say every verdict's remedy;
+  UNAVAILABLE's "Install mutool for Windows" is dropped when the native mutool verdict says a mutool is there
+  (FAILED, UNSTARTABLE, UNUSABLE); with one FAILED verdict b′'s remedy paragraphs are as before. Status's synctex
+  line and Find All's new `probe_broken` pause take L.5's permanent row for a native synctex that could not start
+  or work (on Windows too, F.5 item 6); "broken" is treated as "unstartable" in matches and viewer.
+- **§W, the Windows walk.** `_create_process_folders(name)`: the image's folder (GetModuleFileNameW), the current
+  folder only when `NeedCurrentDirectoryForExePathW(name)` is true, GetSystemDirectoryW, the 16-bit System folder
+  and GetWindowsDirectoryW, then the PATH; through a private kernel32 (`_walk_kernel32`, behind the platform:
+  test_wiring's ctypes pin admits it); each read falls back (sys.executable's folder, the cwd, %SystemRoot%), the
+  first fallback said once ("PdfPane: <call> failed (<error>); the Windows tool search falls back to <what>.").
+  `spawn_sees` walks `_exec_path(name)`. VERIFY W1 confirms it on the rig.
+- **Step (b), §L.2b.** Linux's candidate folders gain `/home/linuxbrew/.linuxbrew/bin` and `~/.local/bin` (expanded
+  at call time, spelled "~/.local/bin" by `_folder_said`); macOS's synctex search gains `/Library/TeX/texbin`
+  (`_TEXBIN`). Linux asks no login shell (§L.2a). The settings comment's Linux half and README's Linux sentence say
+  so; macOS's texts keep master's wording until LX3.
+- **Docs in the same commits:** the docstrings of F.3 item 13, R-TEXT and R-VERDICT above, README's "once per
+  session when a tool or a place could not be asked or did not answer" and "a mutool that did not answer in time".
+
+**Rows.** test_renderer `TestNativeFailed` (F-a … F-set-tmo, F-look, F-js-x; real spawns under linux, LC_ALL=C,
+PROBE_TIMEOUT 0.5; F-x7 builds its ELF with gcc), `TestTheRemedies` (F-mix … F-bprime-layout), `TestTheWindowsWalk`
+(U-walk, U-walk-fallback), `TestTheCandidateFolders` (CD-lx, CD-mac, CD-lb, CD-tex), `TestNoShellAsked` (L-lx-none,
+L-lx-synctex, L-win, L-wsl); test_killable `TestTheShellGuard` (LS-guard) and H9; F-seam guards in `_on`,
+`TestUnstartable.faked`, `TestToolMap.resolve` and tool_trouble_probe's world; tool_trouble_probe tt6/tt7's kill,
+Windows launch and broken cases, F-pick, F-note; matches_probe PZ-kill, PZ-win, F-broken-refusal. Rewritten by
+design: tp12's linux arm, the 7-tuple asserts, U-mixed, U-trouble's control, b′ with every remedy (TestToolTexts,
+notice_probe T48), the Linux folder texts (S1, TestOffWindowsTexts, XP-PN, notice T49′, reopen_tool XP-V1,
+tool_trouble tt6, report). Every revert of the design's tables was run with bytecode purged and
+`PYTHONDONTWRITEBYTECODE=1`, each red as the table says (evidence in `xplat2/rev/`).
+
+**Declared** (the design's, class 3): X-SEARCH-NO-PATH, X-TAIL-FIRST, X-WRAPPED-SIGNAL, X-MIXED-FAILED,
+X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (option A), X-CRLF-ARG, X-WALK-SLOW. Put to him as a cost of the coordinator's
+rev 3.1 call: X-LINUX-PROFILE (a mutool only on a PATH `~/.profile` sets, in a session that did not read it,
+reads absent; the texts name only the places searched).
+
+**VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3 and [dev rig] W1; (Linux) G1 (a) and G5 name the five
+folders; the "clipped?" boxes run once more with the longest new phrase. W2, LX3, LA1/L1-L5, FQ1/FQ2 and the G4 arm
+wait for their steps.
+
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 
 **What and why.** PdfPane goes to Package Control for Windows, macOS and Linux; off Windows several texts were

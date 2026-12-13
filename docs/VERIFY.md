@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**115 boxes are open. The 29 marked [dev rig] are the dev rig's, not yours.** The
+**119 boxes are open. The 30 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 86 boxes** — 35 for your eye (or feel),
-11 for your hands or your own setup, 9 decisions, 13 on another platform
+*Answered* like any tick. **Yours: 89 boxes** — 35 for your eye (or feel),
+11 for your hands or your own setup, 9 decisions, 16 on another platform
 (marked *(macOS)* or *(Linux)*) and 18 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -1019,6 +1019,15 @@ and `TestNativeSearch`, notice_probe T49′ and T38-nowait, tool_trouble_probe t
 XP-V1 and XP-T1, native_probe row 128. What only a real Mac or Linux can show is below, one box per system; the two
 Windows rows are the dev rig's.
 
+Part 2's steps (a) and (b) (PLAN, *Cross-platform fixes, part 2*) add L8, F1, F3 and W1 below. Headless:
+test_renderer `TestNativeFailed`, `TestTheRemedies`, `TestTheWindowsWalk`, `TestTheCandidateFolders` and
+`TestNoShellAsked`, test_killable `TestTheShellGuard`, tool_trouble_probe tt6/tt7 (the kill rows), F-pick and
+F-note, matches_probe PZ-kill, PZ-win and F-broken-refusal. Every "clipped?" box of this section (G2, G5, G6)
+also runs once with part 2's longest phrase: a mutool whose shared library is gone ("PdfPane could not use mutool
+(it exited with code 127: mutool: error while loading shared libraries: …)") or one whose `#!` interpreter is
+missing (N2's hint, "…; the file is there, but its #! interpreter or loader may be missing, or its #! line may
+end in a carriage return").
+
 - [ ] **(macOS) G1, box b** (V5, D0). Setup: Poppler only (`brew install poppler`), no mutool, a fresh session.
       **Works:** (a) the first PDF: box b as soon as its page shows, naming the searched folders; the bar `a.pdf: view
       only (Poppler) -- no mutool found`. (b) A second PDF: no box; quit and reopen Sublime: no box. (c) `brew upgrade
@@ -1031,7 +1040,8 @@ Windows rows are the dev rig's.
       `brew install mupdf-tools`, then quit and reopen: PDFs open in full, no box. **Send:** the box text, and
       `notices.json` from the `PdfPane` folder inside the folder `sublime.cache_path()` prints in the console.
 - [ ] **(Linux) G1, box b** (V5, D0). Setup: Poppler only (`sudo apt install poppler-utils`), no mutool, a fresh
-      session. **Works:** (a) the first PDF: box b as soon as its page shows, naming the searched folders; the bar
+      session. **Works:** (a) the first PDF: box b as soon as its page shows, naming the searched folders
+      (/usr/local/bin, /usr/bin, /bin, /home/linuxbrew/.linuxbrew/bin or ~/.local/bin); the bar
       `a.pdf: view only (Poppler) -- no mutool found`. (b) A second PDF: no box; quit and reopen Sublime: no box.
       (d) `sudo mkdir -p /usr/local/bin && sudo touch /usr/local/bin/mutool` (mode 644, not executable), then quit and
       reopen: box b says "PdfPane could not start mutool (PermissionError: [Errno 13] Permission denied: 'mutool')"
@@ -1080,9 +1090,30 @@ Windows rows are the dev rig's.
       refused with its line; a wrong `mutool_path`'s console line names the palette; Reopen with the tool now set
       switches the tab.
 - [ ] **(Linux) G5, PdfPane: Choose the tools…** (V1, V2) on a PdfPane tab. **Works:** the Clear row and its line
-      after Clear read "-- search the PATH Sublime started with, then /usr/local/bin, /usr/bin and /bin" (send a
-      picture: clipped?); a typed path not starting with / is refused with its line; a wrong `mutool_path`'s console
-      line names the palette; Reopen with the tool now set switches the tab.
+      after Clear read "-- search the PATH Sublime started with, then /usr/local/bin, /usr/bin, /bin,
+      /home/linuxbrew/.linuxbrew/bin and ~/.local/bin" (send a picture: clipped?); a typed path not starting with / is
+      refused with its line; a wrong `mutool_path`'s console line names the palette; Reopen with the tool now set
+      switches the tab.
+- [ ] **(Linux) L8, the candidate folders, and what is not read** (part 2, L.2b; texts: L-lx-none, CD-lb). Start
+      Sublime from the desktop's application menu, never with `subl` in a terminal. (a) Poppler installed (`sudo apt
+      install poppler-utils`); no mutool on the system; a mutool copy in `~/pdfpane-l8/bin`; `export
+      PATH="$HOME/pdfpane-l8/bin:$PATH"` in `~/.bashrc` (or `~/.zshrc`); start Sublime from the menu. **Works:** box b
+      says "No mutool on the PATH Sublime started with or in /usr/local/bin, /usr/bin, /bin,
+      /home/linuxbrew/.linuxbrew/bin or ~/.local/bin." (b) Move the copy to `~/.local/bin/mutool`, quit and reopen.
+      **Works:** PDFs open in full, with no box; Status's argv prefix names `~/.local/bin/mutool` as a full path. (c)
+      With Homebrew on Linux installed and `brew install mupdf` done, quit and reopen. **Works:** PDFs open in full,
+      with no box; Status's argv prefix names `/home/linuxbrew/.linuxbrew/bin/mutool`. **Send:** Sublime's
+      `os.environ["PATH"]` from the console (it shows whether the session sourced `~/.profile`). Afterwards undo each
+      step.
+- [ ] **(Linux) F1, a wrapper with a missing interpreter** (part 2, F; texts: F-x). Setup: `printf '#!/usr/bin/env
+      nonexistent-xyz\n' | sudo tee /usr/local/bin/mutool >/dev/null && sudo chmod 755 /usr/local/bin/mutool`, with
+      Poppler installed. Quit and reopen. **Works:** box b says "PdfPane could not use mutool (it exited with code 127:
+      /usr/bin/env: 'nonexistent-xyz': No such file or directory)." and "Fix what keeps mutool from working, then
+      restart Sublime."; the bar "-- mutool could not be used". Quit and reopen: no box. Remove the file afterwards.
+- [ ] **(macOS) F3, an unsigned mutool** (part 2, F; texts: F-d2; the SIGKILL is inferred). Setup: Poppler installed
+      (`brew install poppler`); `cp "$(brew --prefix)/bin/mutool" /tmp/mt && codesign --remove-signature /tmp/mt`,
+      then `"mutool_path": "/tmp/mt"`. **Send:** the box's first paragraph, which shows the signal. Clear the setting
+      and remove the file afterwards.
 - [ ] [dev rig] **G6 (Windows): the no-renderer panel's long and escaped lines.** Setup: `"backend": "mupdf"`;
       `"mutool_path": "C:\\no&<pe\\mutool.exe"`; `"wsl_mutool_paths": {"<WSL's default distribution's name>":
       "/nope/mutool"}`, so the cross step's entry is wrong too and no renderer is found; a fresh session. **Works:**
@@ -1099,6 +1130,21 @@ Windows rows are the dev rig's.
       <D>'s mutool (the Windows mutool could not be started; slower saves of large PDFs)"; restart the rig's Sublime:
       no box (noted). The exact WinError text, in the rig's UI language, is recorded as the fixture's reference.
       Cleanup: `icacls <copy> /remove:d "%USERNAME%"`, then delete the copy.
+- [ ] [dev rig] **W1 (Windows): the walk by the OS's own rules** (part 2, section W; texts: U-walk), in the rig's own
+      Sublime copy, **behind boxwatch**. The probe program is self-contained: built with the static CRT, importing
+      from kernel32 only; before its first run the job reads its PE import table in Python and stops if anything else
+      is imported. (1) Record `sys.executable`, `GetModuleFileNameW(None)`, `os.getcwd()`,
+      `os.environ.get("NoDefaultCurrentDirectoryInExePath")`, `NeedCurrentDirectoryForExePathW("zzpdfpane1")` and
+      `R._create_process_folders("zzpdfpane1")`. (2) Each arm uses its own name (`zzpdfpane1.exe` …): a copy of a
+      tiny program that prints its own `GetModuleFileNameW`; before each run assert exactly one copy exists across
+      the walk's folders. (3) Cwd arms: `os.chdir` to a fresh temp folder the rig owns (restored in `finally`), copy
+      there, run `R.run_raw(["zzpdfpaneN"], timeout=5)` -- with the variable absent; then set by
+      `SetEnvironmentVariableW(X, "")` (proved present: `GetEnvironmentVariableW` returns 0 with `GetLastError() ==
+      0`); then deleted by `SetEnvironmentVariableW(X, None)`; never `os.environ[X] = ""`. (4) Image-folder arm, only
+      if `dirname(sys.executable)` differs from the image folder. (4a) Directory arm: a folder named
+      `zzpdfpaneN.exe` in the walk's first folder and the copy later on the walk; record `run_raw`'s error. (5)
+      Delete every copy and folder. **Works:** in every arm `run_raw` starts the copy whose printed image path
+      `spawn_sees` named, and only then. A difference is a finding for a fix round.
 
 ## 33. Removing PdfPane — new, 2026-12-12
 
