@@ -1,6 +1,6 @@
 """Finding the PDF of a .tex (design findpdf rev 3.1,
 ~/.claude-scratch/pdfpane/findpdf/design.md, section 16): rows FW1-FW5,
-FP1-FP6, FR1-FR2, FF1-FF8, FK1, FL1-FL3, FC1, FS1-FS4 and FG1 (FS5 went
+FP1-FP6, FR1-FR2, FF1-FF9, FK1, FL1-FL3, FC1, FS1-FS4 and FG1 (FS5 went
 with the SyncTeX check's deep dive, status-report rev 3.1).
 
 The REAL commands (PdfPaneForwardSearchCommand, PdfPaneChoosePdfCommand),
@@ -1345,6 +1345,96 @@ def ff8():
 
 
 guarded("FF8", ff8)
+
+
+def ff9():
+    """F-A: every opening is a press, a reopening at the same pixel with
+    no edit too (its description starts the look); the click starts none
+    of its own and is answered by its opening's look."""
+    # A rename in a terminal and a new build, no activation, then the
+    # same pixel again: the reopening's look sees thesis.pdf.
+    folder, ch1 = thesis("ff9 rename")
+    view = TexView(ch1)
+    keyname = F.respelled(ch1)
+    settle(view)
+    before = threads()
+    opening(view)
+    deliver(before)
+    n0 = looks_started(keyname)
+    os.rename(os.path.join(folder, "main.tex"),
+              os.path.join(folder, "thesis.tex"))
+    sidecar(os.path.join(folder, "build", "thesis.pdf"), [
+        dot(folder, "thesis.tex"), dot(folder, "chapters/ch1.tex")])
+    before = threads()
+    got = opening(view)
+    n1 = looks_started(keyname)
+    cmd = P.PdfPaneForwardSearchCommand(view)
+    if cmd.is_enabled(event=dict(MENU_AT), in_menu=True):
+        cmd.run(None, event=dict(MENU_AT), in_menu=True)
+    n2 = looks_started(keyname)
+    deliver(before)
+    panel = WIN.panels[-1] if WIN.panels else None
+    check("FF9 rename: the reopening starts one look, the list has "
+          "thesis.pdf first and preselected",
+          n1 == n0 + 1 and n2 == n1 and panel is not None
+          and panel.triggers()[0] == "../build/thesis.pdf"
+          and "../build/main.pdf" in panel.triggers()[1:]
+          and panel.selected == 0 and not JUMPS,
+          repr((n0, n1, n2, got, panel and panel.triggers(),
+                panel and panel.selected, JUMPS, MESSAGES)))
+    reset()
+    # A second build listing ch1.tex, made after the first opening's look
+    # was delivered: the reopening's look sees two builds.
+    folder, ch1 = thesis("ff9 build")
+    view = TexView(ch1)
+    keyname = F.respelled(ch1)
+    settle(view)
+    before = threads()
+    opening(view)
+    deliver(before)
+    n0 = looks_started(keyname)
+    write(os.path.join(folder, "thesis.tex"), DOC)
+    sidecar(os.path.join(folder, "out", "thesis.pdf"), [
+        dot(folder, "thesis.tex"), dot(folder, "chapters/ch1.tex")])
+    before = threads()
+    got = opening(view)
+    n1 = looks_started(keyname)
+    cmd = P.PdfPaneForwardSearchCommand(view)
+    if cmd.is_enabled(event=dict(MENU_AT), in_menu=True):
+        cmd.run(None, event=dict(MENU_AT), in_menu=True)
+    n2 = looks_started(keyname)
+    deliver(before)
+    check("FF9 second build: the reopening starts one look, the click none",
+          n1 == n0 + 1 and n2 == n1, repr((n0, n1, n2)))
+    check("FF9 second build: 'the menu showed X, but 2 builds list it -- "
+          "choose its PDF', then the list",
+          MESSAGES[:1] == ["PdfPane: the menu showed ../build/main.pdf, but "
+                           "2 builds list ch1.tex -- choose its PDF"]
+          and bool(WIN.panels) and not JUMPS,
+          repr((got, MESSAGES, JUMPS, len(WIN.panels))))
+    reset()
+    # The control: an opening whose look has finished, then its click.
+    folder, ch1 = thesis("ff9 inherit")
+    view = TexView(ch1)
+    keyname = F.respelled(ch1)
+    settle(view)
+    before = threads()
+    opening(view)
+    deliver(before)
+    n0 = looks_started(keyname)
+    before = threads()
+    cmd = P.PdfPaneForwardSearchCommand(view)
+    if cmd.is_enabled(event=dict(MENU_AT), in_menu=True):
+        cmd.run(None, event=dict(MENU_AT), in_menu=True)
+    deliver(before)
+    check("FF9 the click inherits: no look at the click, FF1's jump",
+          looks_started(keyname) == n0
+          and JUMPS == [(ch1, os.path.join(folder, "build", "main.pdf"), 5,
+                         6)],
+          repr((n0, looks_started(keyname), JUMPS, MESSAGES)))
+
+
+guarded("FF9", ff9)
 
 # ============================================================ FK: routes
 

@@ -6799,6 +6799,11 @@ class PdfPaneForwardSearchCommand(sublime_plugin.TextCommand):
             return None
         slot = _menu_slot(self.view, event, fresh=False)
         state = slot.state
+        # Every opening is a press (findpdf F1), a reopening at the same
+        # pixel too: description is asked at each opening and never at
+        # the click (RQ1), so the look starts here (or the one running
+        # counts), and the click is answered by it (F-A).
+        slot.token = _menu_look(state)
         if state.row == 9:
             slot.named = findpdf.CHOOSE_TOKEN
             return "Show this line in %s" % findpdf.A_PDF
