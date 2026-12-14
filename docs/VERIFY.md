@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**106 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
+**105 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1052,7 +1052,8 @@ built (PLAN *Cross-platform fixes, part 2*). The dev rig ran FQ-sp on master 998
 `~/.claude-scratch/pdfpane/v38/answers.md`; *Answered*): a run of spaces or a tab collapses to one space. Your
 decision, "Fix: non-breaking spaces (Recommended)", is built: a run of spaces is written as U+00A0 characters; a tab
 as one, and a single space kept plain, are the coordinator's call (PLAN *Cross-platform fixes, part 2*, *§Q's
-spaces*; headless: findpdf_probe FP-sp), and FQ-sp reruns on the fix.
+spaces*; headless: findpdf_probe FP-sp). The rerun on the fix (master fbeaaf2, 2026-12-14, 4215 ×2 + 4213, v39;
+*Answered*) works.
 
 Step (e) (F.10) adds [dev rig] F10. Headless: test_renderer F-nt rows and U-walk-dir, tool_trouble_probe F-pick-nt
 and tt-nt, matches_probe PZ-nt. The dev rig answered F10 on master 48d6f7e (2026-12-13/14, 4215 ×4 + 4213 ×2, v36;
@@ -1222,15 +1223,6 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       Ubuntu-24.04's mutool (the Windows mutool could not be used; slower saves of large PDFs)", in (3) "…
       (mutool_path does not work; slower saves of large PDFs)". **Tell me** whether the box reads whole and well, and
       whether (3)'s long path is all right.
-- [ ] [dev rig] **FQ-sp on the fix, a run of spaces in a quick panel's details** (part 2 §Q's spaces; Windows, 4215
-      and 4213). The first run (v38, *Answered*) found the collapse: a run of spaces or a tab showed as one space. Your
-      decision, "Fix: non-breaking spaces (Recommended)", is built: `_item` writes every space of a run of two or more
-      as the character U+00A0 (v38's form); a tab as one U+00A0, and a single space kept plain, are the coordinator's
-      call (PLAN, *§Q's spaces*). Rerun it on the fix: a probe plugin in the rig's own Sublime
-      shows one quick panel whose rows are made by PdfPane's own `_item`, details `"a b"` (one space, the control),
-      `"a  b"` (two spaces), `"a     b"` (five spaces) and `"a\tb"` (a tab). **Record:** the frame's crop and, per row,
-      the pixel gap between `a` and `b` against the control's. **Works:** two spaces show wider than one (v38's two
-      U+00A0 read 7 px against 4), five wider than two, and the tab as one space (the control's gap).
 - [ ] **G6's panel, by your eye** (the dev rig's rerun on the fixed build, master 523a927, its measured half
       *Answered*; v32-F1). The crop `~/.claude-scratch/pdfpane/v35/shots/g6-panel-crop.png` (pixel-identical in all
       8 panel shots, 4 runs × 2, both builds, with the probe's hook and without, and to v32's replay crop); the full
@@ -1682,6 +1674,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | The list's cut placeholder (§27): "../build/main.pdf was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as "… -- Show ch1.tex:101 ir" on 4215 and 4213 -- should the question come first, or the wording stay? | **"Drop the reason, that's too much text for a context menu entry"** (2026-12-13). Built: the placeholder is always "Show <name>:<line> in which PDF?"; the reason stays in the record's row, "chosen before -- <reason>". PLAN, *A long list placeholder is cut at the panel's width*. The palette's cut project line (`_source_line`) stays open in §27: the coordinator's call. |
 | The Remove arm's clip, `f-07.png` (§33, RC-7; `after/20261213-014818-rm-remove-4215/rc7/`): one 17 ms frame of the old caption with the note already in -- a blink you can ignore, or not? | **"not noticed the frame"** (2026-12-13): the one-frame old caption is declared, class 3. His answer covers `f-07.png` only: the clip's other looks and the wrapped note stay open in §33 (the coordinator's call). PLAN, *Removing PdfPane*, *His eye on RC-7's clip*. |
 | [dev rig] FQ-sp (§32, Windows): does a run of spaces in a quick panel's details collapse? Details made as `_item` made them (`html.escape(d, quote=False)`): `a b`, `a  b`, `a\tb`, and a control panel `ab`, `a b`, two NBSPs, five spaces (99878af, 2026-12-14, 4215 ×2 + 4213)? | **Yes, it collapses, 3/3, identical.** The gap between the `a` and `b` ink in PrintWindow shots: `a b` 4 px, `a  b` 4 px, `a\tb` 4 px; the control panel `ab` 1, `a b` 4, two NBSPs 7, five spaces 4. The instrument sees a space (1 → 4) and an extra NBSP (4 → 7), so the equal gaps are a collapse. The crops are pixel-identical across the runs and both builds. Your decision: "Fix: non-breaking spaces (Recommended)", built (PLAN *Cross-platform fixes, part 2*, *§Q's spaces*); the box reruns on the fix (§32, *FQ-sp on the fix*). Record: `~/.claude-scratch/pdfpane/v38/answers.md`, FQ-sp (runs `20261214-103708-`, `-103841-fqsp-4215`, `-103944-fqsp-4213`; crops `v38/shots/fq-{box,ctl}-crop-<run>.png`). |
+| [dev rig] FQ-sp on the fix (§32, Windows): does a run of spaces in a quick panel's details now show its width? Rows made by PdfPane's own loaded `_item` (checked first: two spaces → two U+00A0, five → five, a tab → one, one space plain): `a b`, `a  b`, `a     b`, `a\tb`, and v38's control panel (fbeaaf2, 2026-12-14, 4215 ×2 + 4213)? | **Yes, it works, 3/3, identical.** The gap between the `a` and `b` ink in PrintWindow shots: `a b` 4 px (the control), `a  b` 7 px, `a     b` 16 px (each extra U+00A0 adds 3 px), `a\tb` 4 px (one space, as decided); a second shot 400 ms later the same. The control panel's crop is pixel-identical to v38's (`ab` 1, `a b` 4, two NBSPs 7, five plain spaces 4), so the instrument is unchanged. The box panel's crops are pixel-identical across the runs and both builds. Record: `~/.claude-scratch/pdfpane/v39/answers.md` (runs `20261214-145707-`, `-145821-fqsp-4215`, `-145925-fqsp-4213`; crops `v39/shots/fq-{box,ctl}-crop-<run>.png`). |
 | [dev rig] K0 (§32, Windows; the premise of part 2 §K): is a plugin's context query asked for a key pressed in an input panel? A probe package (an EventListener and a User Windows keymap) in the rig's Sublime, a fresh session: (1) `ctrl+alt+shift+k` → `insert Z` on `zz_k0_widget`, True iff the view is the probe's input widget and `active_panel()` is "input"; (2) the same key in a tab; (3) two `ctrl+alt+shift+j` entries inserting `1` then `2`; (4) panel A replaced by panel B, then `focus_view(<a tab>)` 50 ms after B; (5) cleanup (99878af, 2026-12-14, 4215 ×2 + 4213)? | **Yes, GREEN, identical in all 3 runs.** One query per press; the widget's id 3, the tab's 14. (1) Queried for view 3 (the id `show_input_panel` returned), element `input:input`, `active_panel` 'input', answer True: the field reads `Z`. A forced-False control in the widget (1n) left it empty; a positive control in the tab (0) put `Z` there. (2) Queried for the tab (view 14, element None), False: no insert. (3) Sublime asked only the later entry's key (`zz_k0_j2`), never the earlier one's: the field reads `2`. (4) A's `on_cancel` ran after B's show returned (1.8-3.4 ms), `active_panel()` already 'input' inside it; B's widget id = A's; after Escape `active_panel()` None. With B up, `focus_view(tab)` took the keyboard to the tab (the key asked for the tab, a typed `q` in the tab) while B stayed drawn: B4 reachable on Windows. (5) The probe and keymap removed and checked gone. §K is built (PLAN *Cross-platform fixes, part 2*, §K); B4 fixed on your decision (PLAN *B4, the find prompt's late focus*); on a Mac, §32 G4. Record: `~/.claude-scratch/pdfpane/v38/answers.md`, K0 (runs `20261214-103148-`, `-103342-k0-4215`, `-103512-k0-4213`; frames `v38/shots/k0-<run>.png`, the 4213 clip of 4b). |
 
 ## Standing platform facts
