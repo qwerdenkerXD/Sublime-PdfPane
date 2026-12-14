@@ -214,13 +214,15 @@ was off showed a page line. The investigation's headless rows are `~/.claude-scr
    row-based y with its phantoms kept); both stay red on this build, as on master. Measured on the dev rig
    (2026-12-13, `~/.claude-scratch/pdfpane/clone-place/rig/`, Upgrade on 4215 and 4213): the reset moved both views
    to their row y 31-43 ms before `carry_out`, and the hand-over carried page 7. **Open, not addressed here;** the
-   fix (the pair from the place's last stored reading) is his call, asked 2026-12-13.
+   fix (the pair from the place's last stored reading) is the design's R2, which goes on (*Routes 2 and 3 on the dev
+   rig (v36), and his decision*, below).
 3. **The Enable case: Sublime snaps the view back.** Measured on the dev rig (same folder, 18 runs, 4215 and 4213):
    PdfPane's load writes the right place (tab 400, clone 900); then, with no write of ours, Sublime puts every view
    back on the exact pixel y it had while PdfPane was off, first seen after the first poll push that re-lays out
    (93-130 ms after it), in every run, a lone tab (400 -> 4) and a clone in the same group too. PdfPane's
    renderer-arm reload (`RENDERER_STAMP` is None for a `.sublime-package`) is what brings the clone back; without it
-   the tab ends at 448 and the clone at 15. **Open, not addressed here;** his call, asked 2026-12-13.
+   the tab ends at 448 and the clone at 15. **Open, not addressed here.** His decision 2026-12-14: "Drop the
+   re-place" (below); with it, a Package Control Enable's snap-back is declared as Sublime's own.
 
 **The fix (route 1 only).** `carry_out` sets `Viewer._handed_off` on each Viewer before it writes the pairs;
 `Viewer.writes_places()` is false once the Viewer is closed or handed off, and `Place.update_status` (the page
@@ -245,6 +247,60 @@ page key still lands the page). Reverts run with `__pycache__` purged and `PYTHO
 status, sleep, idle, disk, tab, boot, listing and savenet probes each exit 0, one at a time; tmp left 0. The
 investigator's `reload_place_probe.py`: `STALE_TICK=1` and `=2` 0 failing (master: 2 each); `ERASE_FIRST` and
 `JUMP_FIRST` 2 failing, as on master. The full gate runs before landing.
+
+**Routes 2 and 3 on the dev rig (v36), and his decision (2026-12-14).** The design for routes 2 and 3 is
+`~/.claude-scratch/pdfpane/clone-place/design.md`, rev 3 (2026-12-13): R1′ (a view's y is a reading only while its
+rows are the pages'; while armed, not on the place Sublime kept either), R2 (the unload hands on the stored reading,
+not one computed now) and the re-place RP (after a carried start, PdfPane writes the stored reading back once when
+Sublime's snap-back shows), on his first answer, "(a) Re-place once (Recommended)", 2026-12-13. Its behaviour attack
+(`clone-place/attack3-behaviour.md`) left rig questions: finding 2 (does Sublime clamp a write in the lines window,
+#8), finding 6 (P, the arm's premise, for a plain plugin reload, an asleep tab's wake, Disable → restart → Enable),
+with finding 5 (an arm that never fires lives the generation) and finding 4 (on a short document P is the top) riding
+on them, and the rig plan's O8 (does a write after the snap stick). The dev rig measured them on master 48d6f7e
+(2026-12-14, 4215 ×2 + 4213 per arm, v36; `~/.claude-scratch/pdfpane/v36/answers.md`, Part 2; per-cycle rows
+`v36/cp/o8table.md`; runs `v36/cp/2026121*-{o8,p,h,dre1,dre2}-*`). Master has no re-place: every move below is
+Sublime's own or PdfPane master's, seen through log-only hooks; the only other writes are the harness's own O8/#8
+writes. A move is Sublime's own when no `set_viewport_position`/`show` of any Python touched the view between two
+reads. The load:
+pgfmanual (1,321 pages) at page 400, its Split View clone in group 1 at page 900, the tab in front; the lines-only
+extent 23,779 px (1,321 × 18 + 1), the pages' 1,435,928.
+- **Enable (Package Control), 26 cycles × 2 views (o8-a/b/d on 4215, o8-c on 4213).** P = the view's y right before
+  `_loaded`'s first push (tab 7,192 / 7,204, clone 16,204: lines pixels). Sublime's first own move after `_loaded`
+  goes to **exactly P in 46 of the 48** cycle × view cases where no probe write came first (tab 21/22 at +128…+275
+  ms, clone 25/26 at +122…+260); the 2 others are one cycle (o8-d's first, 4215) with **no snap at all**, in which the
+  clone's layout read the pages' already 7 ms after `_loaded` (every snapping cycle read lines-only from +120 ms on;
+  that this decides it is inferred, one cycle). **The tab then moves a second time**, with no write, to line
+  400/401's top + the kept px in page rows, **page 448** (y 486,104 / 486,116), +228…+358 ms (seen as its own move in
+  15 of the 21; in the other 6 only in the probe write's read just before writing). The clone never moves twice.
+- **O8, does a write after the snap stick: it sticks exactly when Sublime serves it with the view's layout the
+  pages'.** 29/29 writes served with the pages' layout stuck (the y 2 s later the requested one, no Sublime move
+  through the cycle's 8-11 s of later pushes): tab UI-thread at +0/+60/+150 ms after the snap was seen, worker at
+  +0/+30/+60/+100, clone UI at +30…+1000. **12/12 writes served while the layout was still lines-only were clamped
+  and lost** (the clone's 5 writes at +0, UI and worker, and the 7 `lines` writes of #8). No write, UI or worker, was
+  served between the tab's P move and its page-448 move: a UI post at "+0" ran 79-108 ms after the snap on 4215 (4.2
+  ms once on 4213), when the tab was already at page 448. (`answers.md`'s text says 11/11; its own #8 table and
+  `o8table.md` give 12: on 4215 the tab's `lines` write ×3, the clone's ×2 and the clone's +0 ×3; on 4213 the tab's
+  `lines`, the clone's and the clone's +0 ×2.)
+- **#8, Sublime clamps a write made while the rows are plain lines:** to the lines' extent less the viewport, 22,775 =
+  23,779 − 1,004, whatever was asked (placed + 1,000 px), 12/12. When the rows came back, 11 kept that pixel (page
+  ≈ 21, computed from the page pitch, not read) until the job's goto; 1 (o8-a's tab) moved again at the next push to
+  1,391,095 = line 1266 + 5 px in page rows. Either way a third place (attack3 finding 2). PdfPane's own PgDn
+  (`pdf_pane_scroll` by page, by the API) at the clone's first lines-only read went to 15,153, page ≈ 15: its own
+  destination from the snapped y, inside the extent, not clamped.
+- **No snap without Enable, 0/24 views:** arm P (a plain plugin reload of the folder install, boot.py rewritten in
+  place: 6 reloads × 2 views, 0/12, 8.5-9 s each), arm H (an asleep tab woken after a Package Control Enable: 6 wakes,
+  0/6) and Disable → restart → Enable (3 × 2 views, 0/6; PdfPane's fresh start placed them from places.json and they
+  stayed). In P the tab read the page pixel at `_loaded`'s start (434,521 / 433,735) and the lines pixel by the first
+  push; in H the hidden tab read the page pixel 945,253 while asleep and 7,204 by the first push. So in P and H rev 3
+  would arm (P differs from the placed y) and never fire: finding 5's case, on his every landing.
+- **What it meant for rev 3 (the coordinator's reading, with which the question went to him).** RP's gate sits on
+  the right side of O8's line, but it would arm on every plain reload and never fire, so findings 4 and 5 (a fling to
+  a short document's top thrown back) would reach every landing; a third review round on the rule.
+- **His decision, 2026-12-14, in his words: "Drop the re-place".** So there is no re-place, and rev 3's declared
+  exception to his "no guard against Sublime behavior" goes with it. The design goes to R1 + R2 only (the next rev of
+  `clone-place/design.md`, then built and rig-checked; that it drops R1′'s armed leg with RP is the coordinator's
+  reading); a Package Control Enable's snap-back is declared as Sublime's own; Upgrade's post-load snap is unmeasured
+  (rev 3's O2): a rig check to add.
 
 ## Removing PdfPane: clean tabs closed, unsaved marks kept in a note, the generated files deleted  *(landed 516bfe5, 2026-12-13; follow-up branch `remove-followup`)*
 
@@ -364,7 +420,20 @@ the rest of the box stays open for his eye (VERIFY §33, narrowed; the coordinat
 clean tabs and the clone gone within ~0.25 s, `marks.pdf (PdfPane removed)` in front, the note legible, one bar line,
 no box, his scheme's colours) and the kept tab's **wrapped** note. The wrap is the coordinator's call, built in
 f6cee8a (02:20) after that clip's run (started 01:48); every remove-cleanup rig run is older (the last started 02:09),
-so no rig shot shows the wrapped note yet: it needs one before his eye can judge it.
+so no rig shot showed the wrapped note then.
+
+**The wrapped note on the dev rig (v36, 2026-12-14, master 48d6f7e, 4215; `~/.claude-scratch/pdfpane/v36/answers.md`,
+Part 3).** One Remove of the named load (places.json made first), installed from the 48d6f7e archive by the real
+Package Control (managed gate and member check passed), removed by Package Control: Remove Package from the palette;
+run `~/.claude-scratch/pdfpane/v36/cp/20261214-011321-rm36-4215/`, recorded. The Remove arm's gates
+(`remove_report`, recorded softly: the rig agent's call) held, 0 fails: Package Control's remove event 01:15:39.520,
+PdfPane's unload .571-.712 (141 ms; the detach 23 ms, the removal pass 64 ms; the pass's end 189 ms after the event);
+the 4 views expected to close (pgfmanual's tab and clone, verify.pdf, outline.pdf) closed; the kept tab `marks.pdf
+(PdfPane removed)`, dirty, read-only, its note 540 characters. What the frames show (the rig agent's reading): +37 ms
+every PDF view blank, +249 ms the clean tabs and the clone gone and the kept tab in front in the left pane, no box, the
+views in the rig's Mariana; **the note wraps inside the half-width pane, 6 lines, no horizontal scrollbar**, the path
+broken at the space in "Git Repos"; one bar line. The clip, the changed pictures (`rc7/`, `rc7-sheet.png`) and the
+note's crop are in VERIFY §33's eye box, which stays his.
 
 ## Cross-platform fixes, part 2, steps (a), (b) and (e): what failed at the native place, the Windows walk, the Linux user folders  *(built 2026-12-13, branches `xplat-part2` and `xplat-e`)*
 
@@ -488,10 +557,13 @@ the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a
 folders; the "clipped?" boxes run once more with the longest new phrase. LX3, LA1/L1-L5, FQ1/FQ2 and the G4 arm
 wait for their steps. README says a user-prefix mutool is found only when none comes first, and that
 `"mutool_path"` is always preferred. Step (e) adds [dev rig] F10 (a mutool.exe missing a DLL first on the PATH, a
-set path to it, and a crashing one; the coordinator's call), run after landing.
+set path to it, and a crashing one; the coordinator's call), run after landing; answered on the dev rig on 48d6f7e
+(2026-12-13/14, v36, below): PASS, all four arms 6/6; his eye box *F10's box, by your eye*.
 
 **On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's W1 and W2, *Answered*;
-`~/.claude-scratch/pdfpane/v32/answers.md`).** Every run behind the rig's box watch; no box in any run.
+`~/.claude-scratch/pdfpane/v32/answers.md`).** Every run behind the rig's box watch; no box in any run. *(v36 F-1,
+2026-12-14: that watch, `bw32.ps1`, never saw a box; W2's "no box" rests on the probe's own window reader around each
+spawn, `box` False in every arm; W1's runs had no other box reader during the spawns. *On the dev rig (v36)* below.)*
 - **W1, the walk, 3/3.** In the plugin host the image folder and the current folder are one folder: `sys.executable`
   = `GetModuleFileNameW(None)` = the Sublime folder's `plugin_host-3.14.exe`, and `os.getcwd()` is that folder.
   `NoDefaultCurrentDirectoryInExePath` (X) is absent; `_create_process_folders` = [the Sublime folder, the Sublime
@@ -537,6 +609,113 @@ set path to it, and a crashing one; the coordinator's call), run after landing.
     PATH-only control is the agent's addition.
   - W2's second plugin_host arm, with the cwd moved to the copy's folder: with the host's cwd as it is, the copy is
     missing nothing. `errmode.exe` is the agent's addition, so inheritance is read directly.
+
+**On the dev rig (v36, 2026-12-13/14, master 48d6f7e, 4215 ×4 + 4213 ×2; VERIFY §32's F10, *Answered*;
+`~/.claude-scratch/pdfpane/v36/answers.md`, Part 1).** 48d6f7e was pinned from the rig agent's own clone (`--repo
+v36/clone --commit 48d6f7e…`), his repo only read. The rig: PdfPane-DevRig on perf-jobs 0df50f4, left there, clean, the
+lock free. Every run: 96 dpi gated before it (`tools/dpi.ps1`, read only) and every rig window at 96 dpi in it, F11,
+recorded, devrig under `MemoryMax=2G`, behind the box watch, a process listing before and after; 24 runs (six sets of
+the four arms), all `done` on the first try, 0 new processes after each. The same round measured the reload's place
+(*Reload loses a clone-paired tab's place*, *Routes 2 and 3 on the dev rig (v36)*) and shot §33's wrapped note
+(*Removing PdfPane*).
+- **The programs** (`~/.claude-scratch/pdfpane/v36/fx/pe/`): `missing_dll.exe`, 1024 B, v32's printer program plus a
+  second import descriptor (`zzpdfpane-missing.dll`: `zzpdfpane_missing`), written by `tools/mkpe36.py` (v32's
+  `mkpe.py` extended: the rig agent's tool change; with no extra descriptor it reproduces v32's `printer.exe` byte for
+  byte); v32's `crash_av.exe`; v32's `printer.exe` as the direct-start control.
+- **Gates before each box run, all held:** before the set, the copy's import table = exactly `['KERNEL32.dll',
+  'zzpdfpane-missing.dll']` (crash arm `['KERNEL32.dll']`); in the launched Sublime the same table read again in the
+  plugin host; no `zzpdfpane-missing.dll` in the copy's folder, the host's cwd or any of the 32 folders
+  `_create_process_folders("mutool.exe")` returned (31 in arm 3, without the bin folder); `spawn_sees("mutool")` = the
+  copy and PATH's head = `runs\v36-f10-scratch\bin` (the `path_first` arms; the rig's environment check passed too);
+  arm 3: PATH's head not the bin folder, `mutool_path` the copy; no Windows key in the note file; a fresh session. The
+  host's error mode read 0x8001.
+- **(1) A missing DLL, `path_first`: PASS 6/6.** The box (`message_dialog`, "Sublime Text", one OK), the same text in
+  every run (by sha256), read by a log-only wrapper, the probe's window reader and the rig's own read:
+
+  > a.pdf is on Windows. PdfPane could not use the Windows mutool (it ended with status 0xC0000135, a missing DLL,
+  > before it answered), so PdfPane opened the PDF with Ubuntu-24.04's mutool (1.23.10), WSL's default distribution.
+  >
+  > Each save copies the PDF into WSL and back, and Sublime waits for it: about 1 s for a 50 MB PDF and 4 s for 200 MB
+  > (measured 2026-12-08). Short PDFs read quickly, but reading slows as the page count grows: very long ones (many
+  > thousands of pages) wait several seconds for each new page and word copy, longer for the first page, and a search
+  > can take many minutes while PdfPane reads the whole PDF's text.
+  >
+  > Fix what keeps the Windows mutool from working, then restart Sublime. To choose another mutool: PdfPane: Choose
+  > the tools….
+
+  The lead and the last paragraph exactly the box's; "Install mutool for Windows" nowhere. The bar (status key
+  `pdfpane`): `Page 1 / 70  100%  § Front matter (page labels i and ii)  a.pdf: Ubuntu-24.04's mutool (the Windows
+  mutool could not be used; slower saves of large PDFs)`. `notices.json` holds exactly one key, `["windows", "a2",
+  "Ubuntu-24.04:/usr/bin/mutool", "mutool 1.23.10", ["Windows", "unstartable", "", "ended with status 0xC0000135, a
+  missing DLL, before it answered"], ["Ubuntu-24.04", "found", "", ""]]`. The console: PdfPane printed nothing.
+  **Spawn to box** (the copy's `mutool -v` to the `message_dialog` call): 4215 1132, 1076, 1164, 1001 ms; 4213 1198,
+  1008 ms. Then `wsl.exe -e /bin/sh` (the distro probe) and `wsl.exe -d Ubuntu-24.04 …`, as in G1w. Started directly
+  in the plugin host, the copy's `-v` exited 0xC0000135 in 0.020-0.031 s with no output; the control printed its own
+  path. **No loader box:** the probe's window reader (every new visible top-level window of any process; its positive
+  control is PdfPane's own box, seen in every box run) saw only "Sublime Text" `#32770` of `sublime_text.exe`; the
+  fixed box watch (sets d 4215 and b 4213) logged exactly one new box a run, that one.
+- **(2) The restart, the same PATH: PASS 6/6.** The session brought `a.pdf` back, focused by the API; in a 25 s watch
+  `message_dialog` was never called (the wrapper installed before the tab's restore), the window reader saw no window,
+  the rig's `front` no box; the same bar line; the notice kind a2, noted and said; the same one key.
+- **(3) `mutool_path` = the copy, no `path_first`: PASS 6/6.** The console line, exactly: `PdfPane: mutool_path is set
+  to 'C:\\Users\\Franz-Eric Sill\\Documents\\Git Repos\\PdfPane-DevRig\\runs\\v36-f10-scratch\\bin\\mutool.exe',
+  which could not be used (it ended with status 0xC0000135, a missing DLL, before it answered). Fix or clear that
+  setting (PdfPane: Choose the tools…).` (no "will not fall back" clause). The box's lead "a.pdf is on Windows.
+  mutool_path is set to '<the copy, as %r shows it>', which could not be used (…), so PdfPane opened the PDF with
+  Ubuntu-24.04's mutool (1.23.10), WSL's default distribution."; its middle paragraph (1)'s; its last paragraph "Fix or
+  clear mutool_path (PdfPane: Choose the tools…)." (VERIFY's box named none for this arm: recorded). The bar ends
+  `a.pdf: Ubuntu-24.04's mutool (mutool_path does not work; slower saves of large PDFs)`; the note's Windows verdict
+  `["Windows", "entry wrong", "mutool_path", <the copy>]`. Spawn to box: 4215 1081, 1104, 987, 1003; 4213 1178, 1002
+  ms.
+- **(4) `crash_av.exe` as the copy, `path_first`: PASS 6/6.** The lead "(it ended with status 0xC0000005, a crash,
+  before it answered)", the rest and the bar (1)'s, the verdict `["Windows", "unstartable", "", "ended with status
+  0xC0000005, a crash, before it answered"]`. No WER dialog: the window reader saw only PdfPane's box, the fixed box
+  watch (3 runs) only that box. Spawn to box: 4215 2215, 2586, 2002, 2098; 4213 2329, 2155 ms, about 1 s more than
+  (1): the copy started directly took 1.008-1.136 s to exit 0xC0000005, W2's ~1 s of WER.
+- **Cleanup, every set:** both copies and the control deleted, `runs/v36-f10-scratch` removed, no setting left (each
+  run's Data/ deleted; the setting lived only in arm 3's), the kept `--keep-data` folder deleted after its restart.
+- **Rig method facts.**
+  - **v36 F-1: the box watch `bw32.ps1` never saw a box**, in v32, v33 and v35 alike (copied unchanged). Its class
+    test calls a function `Cls`, which PowerShell never runs: the built-in alias `cls` (Clear-Host) wins, so every
+    class read "" (shown: `function Cls($h) {…}; (Get-Command Cls).CommandType` gives `Alias`). In every v32, v33 and
+    v35 log it printed no new box, though Sublime's own box was up in v33's G1w runs. Those rounds' box and no-box
+    claims rest on their other readers: v32's W2 and v33's G1w on the probe's own window reader (which saw the G1w
+    box), v33 also on the log-only `message_dialog` wrapper; v35's on the rig's `front` reads at its steps (point
+    reads, not a watch, and no run of these rounds showed one seeing a box); v32's W1 had no other box reader during
+    its spawns. Fixed for v36 as `~/.claude-scratch/pdfpane/v36/tools/bw36.ps1` (the function is `ClassOf`); with
+    it each F10 box run logged exactly its one Sublime box and nothing else. find-all's `boxwatch.ps1` (v34 and
+    earlier) has no such function. The one-line notes: v32's W1/W2 paragraph above; *Cross-platform fixes, part 1*,
+    *On the dev rig (v33)* and *(v35)*; *§8 in the editor, and the round it started*, *The race half on the dev rig
+    (v35)*; VERIFY *Answered*, the W1 and W2 rows.
+  - **v36 F-6, the known reap gap, again:** a WinGet `mutool.exe` started by the rig's plugin host during the exit
+    survived the reap (`cp/20261214-010348-p-4213`, pid 55120, its parent gone): the run's steps had all run (54/54,
+    its readings counted), and the rig reported `CLEANUP FAILED … still running after the rig`. Ended by pid
+    (`relay/tools/killpid.ps1`: pid, creation time and the run's `files\pgfmanual.pdf` in its command line);
+    `devrig.py restore` then found nothing to do. The same gap as the dev-rig memory's run 095024.
+- **The rig agent's calls (12, the whole round's; not the boxes' text):**
+  1. The missing-DLL program is v32's printer program plus one import descriptor (`zzpdfpane-missing.dll`:
+     `zzpdfpane_missing` by name); v32's `printer.exe` the direct-start control.
+  2. The box watch fixed mid-batch (F-1), and two more 4215 sets and one more 4213 set run, so each build has sets
+     under a working watch (6 sets; the first three keep the probe's window reader as their box instrument).
+  3. Two read-only diagnostics on his desktop to find F-1 (`tools/boxdiag.ps1`, `tools/bw36dbg.ps1`; logs in
+     `logs/diag/`).
+  4. The O8 runs disarm PdfPane's renderer-arm reload after each Enable (clone-place's arm B), so only Sublime and the
+     probe move the views; the 1 s write is the control instead of the reload's restore.
+  5. Worker-thread writes added after O8's first run (the UI thread was busy ~80-110 ms after the tab's snap).
+  6. #8's write target is the placed y + 1,000 px; "a PgDn" is PdfPane's own `pdf_pane_scroll` page command run by
+     the API at the clone's first lines-only read (no key through the sender: a ~0.1 s window cannot be aimed at from
+     a job step).
+  7. Small loads: pgfmanual's tab and clone only (O8, P, DRE); H a copy of pgfmanual at 400 hidden behind verify.pdf,
+     no clone; `mutool_path` the WinGet mutool in the reload and Remove runs.
+  8. Arm P is the rig's folder (junction) install of the pin, reloaded by writing boot.py's own bytes back in place.
+  9. DRE's restart run carries the rig's `pdfpane-ignored` scaffolding (the rig rewrites `ignored_packages` at
+     `--reuse-data`, which would otherwise re-enable PdfPane before Package Control's Enable).
+  10. The Remove shot: one run, 4215, the Remove arm's gates recorded softly (a gate must not stop the eye shot); no
+      console shots, no reinstall.
+  11. Every run recorded, its `record.mkv` kept.
+  12. F-6's leftover mutool.exe ended by verified pid, then `devrig.py restore`.
+- **His eye:** VERIFY §32, *F10's box, by your eye* (the crops `v36/shots/f10{,s,c}-box-{4215,4213}.png`,
+  pixel-identical across builds; the box frames and clips in the set-d 4215 and set-b 4213 run folders).
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 
@@ -673,7 +852,9 @@ and G1w, answered in v33 below; `~/.claude-scratch/pdfpane/v32/answers.md`).**
 `~/.claude-scratch/pdfpane/v33/answers.md`).** 7874807..4f8386b changes only the docs, so the code under test is
 v32's. The rig: perf-jobs a290691, with `env-launch` (each run its own TEMP and TMP; the job key `path_first` puts a
 folder first on the launched Sublime's PATH). Every run at 96 dpi, behind the rig's box watch, recorded; all 6 runs
-done on the first try, 0 tracebacks.
+done on the first try, 0 tracebacks. *(v36 F-1, 2026-12-14: that watch, v32's `bw32.ps1`, never saw a box; the box
+and the restart's no box rest on the log-only wrapper and the probe's window reader, which saw the box in every box
+run. *Cross-platform fixes, part 2*, *On the dev rig (v36)*.)*
 - **G1w, D0's UNSTARTABLE on Windows: PASS, 3/3 (4215 ×2, 4213); the restart 3/3.**
   - **Setup, per pair:** the winget `mutool.exe` (1.28.5; only read, its sha256 the same before and after every pair)
     copied to `PdfPane-DevRig\runs\v33-g1w-scratch\bin\mutool.exe`; the copy started (rc 0), then
@@ -744,7 +925,9 @@ PdfPane-DevRig on perf-jobs 0df50f4 (= vfy-rig), left there, clean, the lock fre
 (the monitor and every rig window at every run's start and end), all input through the sender, no clipboard, no
 dialog, no browser, under the box watch (no box), a process listing before and after (0 new processes); no guard
 stop, no refused activation, no retry. The same round answered VERIFY §8d's race half (*§8 in the editor, and the
-round it started*, *The race half on the dev rig (v35)*).
+round it started*, *The race half on the dev rig (v35)*). *(v36 F-1, 2026-12-14: that watch, v32's `bw32.ps1`, never
+saw a box; v35's "no box" rests on the rig's `front` reads at its steps, "boxes up: none" each, point reads and not a
+watch. *Cross-platform fixes, part 2*, *On the dev rig (v36)*.)*
 - **G6 on the fix: PASS, 3/3 (4215 ×2, 4213), and a control on 4215 with no probe hook.** v32's job without its
   replay: `"backend": "mupdf"`, `"mutool_path": "C:\\no&<pe\\mutool.exe"` (the job file); `wsl_mutool_paths`
   `{"Ubuntu-24.04": "/nope/mutool"}` set in the rig's memory, D named by PdfPane's own `default_distro_tool` call; a
@@ -15410,7 +15593,9 @@ in VERIFY's *Answered*. Record: `~/.claude-scratch/pdfpane/v35/answers.md`, §8;
 the box was waiting for: one key and sideways wheel notches in one burst, the notch `gap_ms` (0-30) after the key.
 Every run: F11, recorded, 96 dpi, all input through the sender, no clipboard, no dialog, no browser, under the box
 watch (no box), a process listing before and after (0 new processes); no guard stop, no refused activation, no retry.
-The same round reran VERIFY §32 G6 (*Cross-platform fixes, part 1*, *On the dev rig (v35)*).
+The same round reran VERIFY §32 G6 (*Cross-platform fixes, part 1*, *On the dev rig (v35)*). *(v36 F-1, 2026-12-14:
+that watch, v32's `bw32.ps1`, never saw a box; the "no box" rests on the rig's `front` reads at its steps, "boxes up:
+none" each, point reads and not a watch. *Cross-platform fixes, part 2*, *On the dev rig (v36)*.)*
 
 **The method.**
 - **Setup:** verify.pdf (the repo's fixture) at zoom 2.0, page 3; ctrl+f, "orchard" typed (one hit in the document,
