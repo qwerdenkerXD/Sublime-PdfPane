@@ -25,16 +25,25 @@ probe's folder through its PdfPane link (the harness).
 
 The same wrapper refuses a login shell (xplat-fix part 2, section 0S 4):
 no test ever runs his real login shell, which would read his own profile.
-Any start whose argv[1:3] is ["-l", "-c"] -- the shape of a login shell's
-run (core/ starts none since part 2's §L.A; the guard stays so that no
-revert, fake or future code runs his profile) -- raises ShellGuardRefused,
-which is not an OSError (so a caller's `except OSError` can never take it
-for a launch error), unless argv[0]'s file name carries FAKE_SHELL_MARK: a
-test's own fake shell. Every refusal is kept in SHELL_REFUSED too, so a row
-can tell that none was swallowed on its way.
+core/ starts none since part 2's §L.A; the guard stays so that no revert,
+fake or future code runs his profile. Refused, with ShellGuardRefused:
+  * any argv element that names a shell (is_shell: sh, bash, zsh, dash,
+    ksh, fish, csh, tcsh, ... by its file name, a version or .exe allowed,
+    a leading "-" too) and is a login shell: its name starts with "-", or
+    the options it reads before its first operand carry a login flag in
+    any spelling (`-l`, `-lc`, `-il`, `-l -i -c`, `--login`, `-o login`);
+    so `wsl.exe -e bash -lc ...` and `env zsh -l` are refused too (the
+    review of xplat-rest, finding 2; the coordinator's call);
+  * any argv whose argv[1:3] is ["-l", "-c"] -- the shape of master's
+    login-shell run -- whatever argv[0] is named.
+ShellGuardRefused is not an OSError (so a caller's `except OSError` can
+never take it for a launch error). A file name carrying FAKE_SHELL_MARK is
+a test's own fake shell, and is let through. Every refusal is kept in
+SHELL_REFUSED too, so a row can tell that none was swallowed on its way.
 """
 import importlib.machinery
 import os
+import re
 import sys
 
 #: The names of the clipboard tools a route runs.
@@ -58,18 +67,81 @@ class ShellGuardRefused(RuntimeError):
     `except OSError` in core/ can take it for a launch error."""
 
 
+#: A shell's file name: a POSIX, fish or csh-family shell, a version or a
+#: Windows .exe allowed, a leading "-" (a login shell's argv[0]) too.
+_SHELL_NAME = re.compile(
+    r"-?(sh|bash|zsh|dash|ksh|ksh93|mksh|oksh|pdksh|yash|ash|posh|fish|csh"
+    r"|tcsh)([-.]?\d[\d.]*)?(\.exe)?$", re.IGNORECASE)
+
+
+def is_shell(arg):
+    """Whether `arg` (an argv element) names a shell by its file name."""
+    return isinstance(arg, str) and bool(
+        _SHELL_NAME.match(os.path.basename(arg.replace("\\", "/"))))
+
+
+def _logs_in(options):
+    """Whether a shell's leading option words carry a login flag in any
+    spelling: --login, a single-dash cluster holding l (-l, -lc, -il), or
+    -o login (zsh's option name, any case, underscores ignored)."""
+    for i, word in enumerate(options):
+        if word == "--login":
+            return True
+        if word in ("-o", "+o"):
+            value = options[i + 1] if i + 1 < len(options) else ""
+            if word == "-o" and value.replace("_", "").lower() == "login":
+                return True
+            continue
+        if word.startswith("-") and not word.startswith("--") \
+                and "l" in word[1:]:
+            return True
+    return False
+
+
+def _leading_options(args):
+    """The words a shell reads as options before its first operand (`-o`
+    and `+o` take the next word as their value)."""
+    options, taking = [], False
+    for arg in args:
+        if taking:
+            options.append(str(arg))
+            taking = False
+            continue
+        if not isinstance(arg, str) or arg in ("-", "--") \
+                or arg[:1] not in ("-", "+"):
+            break
+        options.append(arg)
+        taking = arg in ("-o", "+o")
+    return options
+
+
+def login_shell(argv):
+    """The argv element of `argv` that starts a login shell (see the module
+    docstring), or None; a test's fake shell (FAKE_SHELL_MARK) is none."""
+    argv = list(argv)
+    for i, arg in enumerate(argv):
+        if not is_shell(arg) or FAKE_SHELL_MARK in os.path.basename(arg):
+            continue
+        if os.path.basename(arg.replace("\\", "/")).startswith("-") \
+                or _logs_in(_leading_options(argv[i + 1:])):
+            return arg
+    if len(argv) >= 3 and argv[1:3] == ["-l", "-c"] \
+            and FAKE_SHELL_MARK not in os.path.basename(str(argv[0])):
+        return argv[0]
+    return None
+
+
 def check_shell(argv):
-    """Raise ShellGuardRefused if `argv` is a login shell's run (argv[1:3]
-    ["-l", "-c"]) whose argv[0] is not a test's fake shell."""
-    if len(argv) < 3 or list(argv[1:3]) != ["-l", "-c"]:
-        return
-    if FAKE_SHELL_MARK in os.path.basename(str(argv[0])):
+    """Raise ShellGuardRefused if `argv` starts a login shell (login_shell)
+    that is not a test's fake one."""
+    shell = login_shell(argv)
+    if shell is None:
         return
     SHELL_REFUSED.append(list(argv))
     raise ShellGuardRefused(
-        "PdfPane tests: refusing to run a login shell (%r): no test runs "
-        "his real login shell; a fake one carries %r in its file name"
-        % (list(argv[:3]), FAKE_SHELL_MARK))
+        "PdfPane tests: refusing to run a login shell (%r in %r): no test "
+        "runs his real login shell; a fake one carries %r in its file name"
+        % (shell, list(argv[:4]), FAKE_SHELL_MARK))
 
 
 def resolve(name, environ=None):

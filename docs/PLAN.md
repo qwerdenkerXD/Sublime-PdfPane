@@ -438,11 +438,11 @@ note's crop are in VERIFY §33's eye box, which stays his.
 ## Cross-platform fixes, part 2: what failed at the native place, the Windows walk, the Linux user folders, no login shell of PdfPane's own, findpdf's details  *(built 2026-12-13/14, branches `xplat-part2`, `xplat-e` and `xplat-rest`)*
 
 **What and why.** The spec is `~/.claude-scratch/pdfpane/xplat-fix/part2.md` (rev 4.1: attacked three rounds,
-spec-checked; §S-§S4 settle every finding). Its build order's steps (a), (b) and (e) are built, under every answer to
-his three questions; question 2: his answer 2026-12-13, "Once (as built) (Recommended)": a kill at start is noted
-once (option A); option B is dropped. Not built: (c) §K (his question 1). Step (e), F.10 and
-v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2). The rest -- §L.A (step (b-a); (b-b) is
-never built) and §Q (step (d)), with §F.11 settled (no code) -- is built from
+spec-checked; §S-§S4 settle every finding). Its build order's steps (a), (b) and (e) were built under every answer to
+his three questions, which are all answered now (*His answers* below); question 2: his answer 2026-12-13, "Once
+(as built) (Recommended)": a kill at start is noted once (option A); option B is dropped. Not built: (c) §K (his
+question 1). Step (e), F.10 and v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2). The
+rest -- §L.A (step (b-a); (b-b) is never built) and §Q (step (d)), with §F.11 settled (no code) -- is built from
 `~/.claude-scratch/pdfpane/xplat-rest/spec.md` (rev 2), commits (L), (Q) and (f); §K waits for [dev rig] K0.
 
 **His answers (2026-12-13, his words).** Question 3, macOS's login shell: "(a) Drop it (Recommended)" (§L.A below).
@@ -562,6 +562,16 @@ empty HOME, ENV, BASH_ENV and ZDOTDIR in place of their stubs, through test_rend
 test_killable `TestTheShellGuard` (a login shell's argv given to `_Started` itself) and H9's docstring, test_wiring
 `TestTheSessionPin` (one session site, the clipboard route). Its reverts ran the same way (evidence in
 `xplat-rest/rev/`).
+The review's fixes (`~/.claude-scratch/pdfpane/xplat-rest/review.md`, findings 2 and 3; the coordinator's calls):
+the guard's `check_shell` refuses any shell (by its file name, anywhere in the argv: `wsl.exe -e bash -lc` too)
+started with a login flag in any spelling (`-l`, `-lc`, `-il`, `-l -i -c`, `--login`, `-o login`, a `-` argv[0]),
+besides master's `["-l", "-c"]` shape; test_killable `TestTheShellGuard` gains the spellings row. LA-none and
+LA-synctex-none also record every `_Started` argv in the row and assert that none names a shell at all. FP-esc gains
+an arm: `list_rows(first=...)` with a path no row lists (`nowhere/p&<q>.pdf`, its details escaped once, its trigger
+raw) and an orphan's annotation naming its gone main `g&<o>ne.tex`, raw. Red on the review's W2 (the darwin step
+respelled `[shell, "-lc", cmd]` with no session: the guard refuses it, and with master's guard the LA rows' record
+sees the shell), W3 (the `first` row double-escaped) and W4 (the annotation escaped); evidence in
+`xplat-rest/rev/R-*`.
 
 **Declared** (the design's, class 3): X-SEARCH-NO-PATH, X-TAIL-FIRST, X-WRAPPED-SIGNAL, X-MIXED-FAILED,
 X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (his answer to question 2; and F.10's statuses other than 0xC0000135 (a crash,
@@ -632,6 +642,11 @@ PATH, a set path to it, and a crashing one; the coordinator's call), run after l
 - **C31.** FQ2's setup commands: pdflatex, then copies of the PDF and its sidecar.
 - **C32.** His words are only "(a) Drop it (Recommended)"; X-MAC-SLOW-PROFILE's wording is the coordinator's, from
   option (a)'s text.
+- **The review's fixes (2026-12-14).** Finding 2 (safety; it overrides C2's and spec §2.1's "the guard itself is
+  unchanged"): the guard refuses a login shell in any spelling, and the LA rows assert that no shell starts at all.
+  Finding 3: FP-esc's `first`/annotation arm. Finding 1: part 1's "Part 2 … is not built" gets a dated note that
+  claims only the login shell and findpdf's rows ("the full path in a launch line" not checked), and this entry
+  says his three questions are answered.
 
 **On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's W1 and W2, *Answered*;
 `~/.claude-scratch/pdfpane/v32/answers.md`).** Every run behind the rig's box watch; no box in any run. *(v36 F-1,
@@ -795,7 +810,9 @@ the four arms), all `done` on the first try, 0 new processes after each. The sam
 **What and why.** PdfPane goes to Package Control for Windows, macOS and Linux; off Windows several texts were
 false or missing. The spec is `~/.claude-scratch/pdfpane/xplat-fix/part1.md` (rev 2.1: attacked twice, the D0 rule
 attacked once more, spec-checked; its §I/§I2/§I3 tables settle every finding). Part 2 (`part2-deferred.md`: the
-macOS login shell's trust, the full path in a launch line, findpdf's escaped rows) is not built.
+macOS login shell's trust, the full path in a launch line, findpdf's escaped rows) is not built. (Part 2,
+2026-12-13/14: PdfPane's login shell dropped, his answer to question 3; findpdf's escaped rows built in its commit
+(Q); see *Cross-platform fixes, part 2*.)
 
 **His rules and decisions it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "the
 scaling is also Windows only, that's fine"; box b / b′ at a PDF's first open on every OS, once per place and tool

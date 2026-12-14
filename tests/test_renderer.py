@@ -10816,7 +10816,10 @@ class TestNoShellAsked(unittest.TestCase):
     reached _Started. Rows L-lx-none, L-lx-synctex, L-win, L-wsl, LA-none,
     LA-synctex-none. Reverts: a login shell asked on linux (L-lx-none,
     L-lx-synctex raise ShellGuardRefused); master's darwin step restored
-    (LA-none, LA-synctex-none raise ShellGuardRefused); the gate open on
+    (LA-none, LA-synctex-none raise ShellGuardRefused), also respelled
+    `[shell, "-lc", cmd]` with no session (the same, through the widened
+    guard; with master's guard, LA-none and LA-synctex-none's record of
+    every _Started argv); the gate open on
     win32 (L-win); the distro branch falling through to the shell
     (L-wsl)."""
 
@@ -10833,8 +10836,28 @@ class TestNoShellAsked(unittest.TestCase):
     def assertNoShell(self):
         self.assertEqual(self.guard.SHELL_REFUSED, self.refused)
 
+    def assertNoShellStarted(self):
+        """No _Started argv inside native() named a shell at all, login or
+        not (clipboard_guard.is_shell, any element); and the record saw the
+        row's runs, so an empty one cannot pass for none."""
+        self.assertTrue(self.started, "no _Started was recorded")
+        self.assertEqual([argv for argv in self.started
+                          if any(self.guard.is_shell(arg) for arg in argv)],
+                         [])
+
     def native(self, platform_name):
+        """`platform_name`, PATH the row's folder, the candidate folders
+        the empty one; every _Started argv inside recorded in self.started
+        (before the guard sees it)."""
+        self.started = []
+        guarded_init = renderer._Started.__init__
+
+        def recorded(started, argv, *args, **kwargs):
+            self.started.append(list(argv))
+            guarded_init(started, argv, *args, **kwargs)
         stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(renderer._Started, "__init__",
+                                              recorded))
         stack.enter_context(on_platform(platform_name))
         stack.enter_context(mock.patch.dict(os.environ,
                                             {"PATH": self.folder}))
@@ -10874,8 +10897,9 @@ class TestNoShellAsked(unittest.TestCase):
 
     def test_la_none(self):
         """LA-none: macOS, Poppler alone on the PATH, the candidate
-        folders empty: mutool absent with no login shell asked, and box b
-        names only the places searched."""
+        folders empty: mutool absent with no login shell asked (the guard
+        refused none) and no shell started at all, and box b names only the
+        places searched."""
         self.poppler()
         with self.native("darwin"):
             found = renderer.resolve({"distro": None, "own": {}})
@@ -10889,15 +10913,18 @@ class TestNoShellAsked(unittest.TestCase):
         self.assertNotIn("profile", box)
         self.assertNotIn("login", box)
         self.assertNoShell()
+        self.assertNoShellStarted()
+        self.assertIn("pdftoppm", [argv[0] for argv in self.started])
 
     def test_la_synctex_none(self):
         """LA-synctex-none: macOS, nothing named synctex anywhere: none,
-        with no login shell asked."""
+        with no login shell asked and no shell started at all."""
         with self.native("darwin"):
             spec, report, _t, _n = renderer.resolve_synctex(
                 {"distro": None, "own": None})
         self.assertEqual((spec, report), (None, []))
         self.assertNoShell()
+        self.assertNoShellStarted()
 
     def test_l_win(self):
         answers = [(_sh("mutool"), _names(_UBU, "/usr/bin/mutool")),

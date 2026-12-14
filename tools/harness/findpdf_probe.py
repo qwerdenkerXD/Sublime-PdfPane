@@ -2087,9 +2087,12 @@ def fp_esc():
     by _item, and every trigger is plain text, never escaped. A project
     folder `x<y&z>` holds main.tex and its main.pdf; the record,
     out/a<b&c.pdf (a sidecar of its own listing main.tex), is chosen and
-    then moved away (stale_list's way), so its line says it is gone.
-    Reverts: _item escaping only with a flag again; list_rows' row
-    escaping too (a double escape); the trigger escaped as well."""
+    then moved away (stale_list's way), so its line says it is gone. A
+    second arm: list_rows' `first` row for a PDF no row lists, and an
+    orphan's annotation naming its gone main `g&<o>ne.tex`. Reverts:
+    _item escaping only with a flag again; list_rows' row escaping too (a
+    double escape); the trigger escaped as well; the `first` fallback
+    escaping its path itself (a double escape); the annotation escaped."""
     folder = path("x<y&z>")
     tex = write(os.path.join(folder, "main.tex"), DOC)
     main_pdf = os.path.join(folder, "main.pdf")
@@ -2144,6 +2147,35 @@ def fp_esc():
           len(forget) == 1 and "(out/a<b&c.pdf)" in forget[0].trigger
           and "&lt;" not in forget[0].trigger and "&amp;" not in
           forget[0].trigger, repr(forget))
+    # The `first` row of a PDF no row lists, and an annotation holding
+    # & < >: an orphan whose main file, gone, is named so (the review of
+    # xplat-rest, finding 3; the coordinator's call).
+    reset()
+    folder = path("first<&>")
+    tex = write(os.path.join(folder, "main.tex"), DOC)
+    orphan = os.path.join(folder, "out", "old.pdf")
+    sidecar(orphan, [dot(folder, "g&<o>ne.tex"), dot(folder, "main.tex")])
+    view = TexView(tex)
+    facts = F.capture(view, anchor=F.anchor_of(
+        view, view.settings().get("pdf_pane_pdf")))
+    look = settle(view)
+    absent = os.path.join(folder, "nowhere", "p&<q>.pdf")
+    rows = P.list_rows(facts, look, None, first=absent)
+    item, action, pickable = rows[0]
+    check("FP-esc first: an absent PDF's row, first, pickable",
+          action == ("pdf", absent) and pickable
+          and ("pdf", absent) not in [a for _i, a, _p in rows[1:]],
+          repr(rows))
+    check("FP-esc first: its path escaped once in its details",
+          isinstance(item, Item) and item.details
+          == [html.escape(absent, quote=False)], repr(item))
+    check("FP-esc first: its trigger menu_name's, raw",
+          isinstance(item, Item) and item.trigger
+          == S.menu_name(absent, tex) and "&<q>" in item.trigger, repr(item))
+    gone = [i for i, a, _p in rows if a == ("pdf", orphan)]
+    check("FP-esc an annotation holding & < > stays raw",
+          len(gone) == 1 and gone[0].annotation
+          == "built from g&<o>ne.tex, which is gone", repr(gone))
 
 
 guarded("FP-esc", fp_esc)

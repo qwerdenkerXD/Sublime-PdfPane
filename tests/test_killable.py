@@ -1129,11 +1129,14 @@ class TestTheLoginShell(_Processes):
 class TestTheShellGuard(unittest.TestCase):
     """LS-guard (xplat-fix part 2, section 0S 4): no row ever runs his real
     login shell. clipboard_guard's one _Started wrapper refuses any argv
-    whose [1:3] is ["-l", "-c"] unless argv[0]'s file name carries the
-    fake shells' mark, with ShellGuardRefused -- not an OSError, so no
-    `except OSError` in core/ can take it for a launch error -- and it does so
-    in a renderer loaded again under a name of its own. Reverts: no guard
-    (red); a guard on this module's attribute only (the reload arm red)."""
+    whose [1:3] is ["-l", "-c"], and any shell (by its file name, anywhere
+    in the argv) started with a login flag in any spelling, unless the
+    file name carries the fake shells' mark, with ShellGuardRefused -- not
+    an OSError, so no `except OSError` in core/ can take it for a launch
+    error -- and it does so in a renderer loaded again under a name of its
+    own. Reverts: no guard (red); a guard on this module's attribute only
+    (the reload arm red); master's ["-l", "-c"] rule alone (the spellings
+    row red: the review of xplat-rest, finding 2)."""
 
     def setUp(self):
         import clipboard_guard
@@ -1170,6 +1173,31 @@ class TestTheShellGuard(unittest.TestCase):
         self.assertFalse(issubclass(self.guard.ShellGuardRefused, OSError))
         self.assertEqual(self.guard.SHELL_REFUSED[-1][:3],
                          ["/bin/sh", "-l", "-c"])
+
+    def test_every_login_spelling_is_refused(self):
+        """A login shell in any spelling is refused; a shell without a login
+        flag, a tool's own -l and a fake shell are not."""
+        for argv in (["/usr/bin/zsh", "-lc", "command -v mutool"],
+                     ["/bin/bash", "-l", "-i", "-c", "x"],
+                     ["bash", "--login", "-c", "x"],
+                     ["zsh", "-il"], ["zsh", "-o", "login", "-c", "x"],
+                     ["/bin/sh", "-c", "-l", "x"], ["-zsh"],
+                     ["wsl.exe", "-d", "D", "-e", "bash", "-lc", "x"],
+                     ["/usr/bin/env", "zsh", "-l"], ["C:\\b\\bash.exe", "-l"],
+                     ["/bin/bash5.2", "--login"], ["fish", "-l"]):
+            with self.subTest(argv=argv):
+                with self.assertRaises(self.guard.ShellGuardRefused):
+                    self.guard.check(argv)
+                self.assertEqual(self.guard.SHELL_REFUSED[-1], argv)
+        for argv in (["/bin/sh", "-c", "exec mutool -l"],
+                     ["wsl.exe", "-d", "D", "-e", "sh", "-c", "x"],
+                     ["pdftoppm", "-f", "1", "-l", "1", "a.pdf"],
+                     ["pdftotext", "-layout", "-enc", "UTF-8", "a.pdf"],
+                     ["mutool", "draw", "-l"], ["ssh", "-l", "u"],
+                     ["/x/" + self.guard.FAKE_SHELL_MARK + " zsh", "-lc",
+                      "x"]):
+            with self.subTest(argv=argv):
+                self.guard.check(argv)
 
     def test_an_unmarked_shell_is_refused_and_never_runs(self):
         path = self.shell("a shell")
