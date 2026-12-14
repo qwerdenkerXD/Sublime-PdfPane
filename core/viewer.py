@@ -4185,8 +4185,9 @@ class Place:
         """The view's viewport extent. Inside a poll its thread reads it
         once per place and shares it -- the refit check, read_visible, the
         drawn window's window_wanted (#4's C2) -- under R's memo; every
-        other caller asks Sublime. Only the extent: a position is never
-        shared past the notes loop (design 3.4 (b), AP-1)."""
+        other caller asks Sublime. Only the extent: the one position shared
+        past the notes loop is the notes' own read, to read_visible, and
+        only while no move of ours came since it (M)."""
         memo = self.viewer._memo_now()
         if memo is None:
             return self.view.viewport_extent()
@@ -4724,10 +4725,16 @@ class Place:
             # Inside a poll, the notes' own reading -- the one their rows
             # test came after -- never a second read of the viewport: a snap
             # between the two would put the lines' page on the bar and into
-            # the page key (M).
+            # the page key (M). But only while no move of ours came since
+            # that reading (`destinations` as the notes took it): after one
+            # the view sits at a y PdfPane wrote, a Layout y (_note), and the
+            # notes' reading is the place it left -- read now.
             memo = self.viewer._memo_now()
             read = memo.get(("read", id(self))) if memo is not None else None
-            top = read[1] if read is not None else self.reader_position()[1]
+            if read is not None and read[0] == self.destinations:
+                top = read[1][1]
+            else:
+                top = self.reader_position()[1]
             self.visible = layout.visible_range(top, height)
             self._read_point(top, height)
         else:
@@ -17177,7 +17184,8 @@ class Viewer:
             # read (reader_position's own): its rows -- the tab's as a
             # clone's (R1) -- asked once, AFTER it, so a re-layout under the
             # read drops the note whole; the poll's later readers take this
-            # answer and the tab's this read (M).
+            # answer and the tab's this read (M), with `moved`: a move of
+            # ours after it makes read_visible read again.
             moved = place.destinations
             if not (place.laid and place.owed is None
                     and self.buffer_is_ours()):
@@ -17189,7 +17197,7 @@ class Viewer:
                 continue
             memo = self._memo_now()
             if memo is not None:
-                memo[("read", id(place))] = position
+                memo[("read", id(place))] = (moved, position)
             # But not while a landing waits for its handler: Sublime's find
             # has scrolled the view away, and a reading taken now is what
             # the landing's restore would put back (review of 2026-09-13).

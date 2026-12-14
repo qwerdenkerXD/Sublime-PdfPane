@@ -39,8 +39,8 @@ Rows (each with its revert in docs/PLAN.md's reload-place entry):
   CP-8   PIN (3.1, folder half): no reload -> 7 / 14; sticky 448 / 960
   MEMO   the snap inside one poll after the notes -> key, page, bar 400
   MEMO-CLONE  a clone's rows lines between the notes and read_visible -> 900
-  X-MEMO-MOVE  PIN (declared): a move of ours inside a poll, after the notes'
-         read -> the old page named for one tick, healed by the next
+  X-MEMO-MOVE  a move of ours inside a poll, after the notes' read -> in that
+         same tick key, bar, page and shown page name the move's 401 (600)
   CP-15  PIN (F5): the UI thread's rows tests: PgDn, zoom, a wheel's redraw
 
     D=$(mktemp -d); ln -s "$PWD" "$D/PdfPane"; cp tools/harness/*.py "$D/"
@@ -650,14 +650,13 @@ def _():
 
 
 # =========================================================== X-MEMO-MOVE
-# Declared (class 3, the reload-place design's 8; the coordinator's call
-# under his severity rule): a move of ours on the UI thread that lands
-# between the poll's notes read and its sync_wanted leaves read_visible's
-# memo read on the page the notes read, for one tick: the bar, the page
-# key, the document's page and the shown range name the old page while
-# the anchor is the move's; the next tick (<= 120 ms) heals it. Master
-# re-read the viewport there. A PIN of today's one-tick behaviour (the
-# review's race_probe), not a pass row.
+# A move of ours on the UI thread that lands between the poll's notes read
+# and its sync_wanted: read_visible takes the notes' memo read only while
+# no move of ours came since it (M, his decision 2026-12-14), so in that
+# same tick the bar, the page key, the document's page and the shown range
+# name the move's page, with its anchor; and so does the next tick.
+# Revert (the memo read used unconditionally): the old page 400 for one
+# tick.
 for name, act, dest in (("PgDn", lambda v, p: p.step_page(1), TAB_PAGE + 1),
                         ("goto 600", lambda v, p: p.goto(600), 600)):
     @row("X-MEMO-MOVE %s" % name)
@@ -686,12 +685,11 @@ for name, act, dest in (("PgDn", lambda v, p: p.step_page(1), TAB_PAGE + 1),
         s2 = state(v, view)
         print("  X-MEMO-MOVE %s: after the poll %r, the next tick %r"
               % (name, s1, s2))
-        check("X-MEMO-MOVE PIN %s inside the poll: for one tick the key, bar, "
-              "document's page and shown page name %d, the anchor %d; the "
-              "next tick all %d" % (name, TAB_PAGE, dest, dest),
-              fired and s1["anchor"] == dest
-              and [s1[k] for k in ("key", "bar", "last", "visible")]
-              == [TAB_PAGE] * 4
+        check("X-MEMO-MOVE %s inside the poll: in that tick the key, bar, "
+              "document's page, shown page and anchor all %d; the next tick "
+              "all %d" % (name, dest, dest),
+              fired and [s1[k] for k in ("key", "bar", "last", "visible",
+                                         "anchor")] == [dest] * 5
               and [s2[k] for k in ("key", "bar", "last", "visible",
                                    "anchor")] == [dest] * 5,
               "%r, %r" % (s1, s2))
