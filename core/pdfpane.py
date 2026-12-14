@@ -10,6 +10,7 @@ import contextlib
 import html
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -6930,18 +6931,30 @@ ANNOTATIONS = {
 }
 
 
+def _detail(text):
+    """`text` as a quick panel's detail line shows it as written: escaped,
+    then every space in a run of two or more, and every tab, as &nbsp;.
+    minihtml shows a run of spaces or a tab as one space (VERIFY FQ-sp, the
+    dev rig v38: a gap of 4 px for one, two or five spaces and for a tab;
+    two non-breaking spaces 7 px), so a path with two spaces in a row
+    would read as one that is not the file's (his decision 2026-12-14).
+    A single space between other characters stays a plain space."""
+    return re.sub(r" {2,}|\t", lambda spaces: "&nbsp;" * len(spaces[0]),
+                  html.escape(text, quote=False))
+
+
 def _item(trigger, details, annotation):
     """A quick panel row: a QuickPanelItem, whose `details` are minihtml
-    (VERIFY G6 v35: an escaped `&<` shows literally), so they are escaped
-    here, for every caller -- a path or a set path may carry & or < --
-    while `trigger` and `annotation` are plain text, never escaped; else
-    the plain-text list, unescaped (a build before QuickPanelItem; not
-    reached at MIN_BUILD). No `annotation` (None) is "": Sublime sends any
-    other value to its host, which refuses a non-str with 'String
-    required' and shows no panel at all (v32-F1)."""
+    (VERIFY G6 v35: an escaped `&<` shows literally), so they are written
+    by _detail here, for every caller -- a path or a set path may carry &
+    or <, or a run of spaces -- while `trigger` and `annotation` are plain
+    text, never escaped; else the plain-text list, unescaped (a build
+    before QuickPanelItem; not reached at MIN_BUILD). No `annotation`
+    (None) is "": Sublime sends any other value to its host, which refuses
+    a non-str with 'String required' and shows no panel at all (v32-F1)."""
     try:
         return sublime.QuickPanelItem(
-            trigger, details=[html.escape(d, quote=False) for d in details],
+            trigger, details=[_detail(d) for d in details],
             annotation=annotation or "")
     except Exception:
         return [trigger, " -- ".join([d for d in details if d]

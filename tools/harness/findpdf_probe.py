@@ -2181,6 +2181,30 @@ def fp_esc():
 guarded("FP-esc", fp_esc)
 
 
+# ============================================================ FP-sp
+
+def fp_sp():
+    """FP-sp (VERIFY FQ-sp, the dev rig v38; his decision 2026-12-14): a
+    detail line's run of spaces and its tabs are &nbsp;, one per space and
+    one per tab, after the escape; a single space between other characters
+    stays a plain space. Reverts: no &nbsp; step (the runs and the tab
+    come back raw); the &nbsp; written before the escape (&amp;nbsp;); a
+    single space made &nbsp; too."""
+    item = P._item("t", ["a  b", "a     b", "a\tb", "a b", "x<  &y"], None)
+    check("FP-sp two spaces, five spaces, a tab, one space, a run beside "
+          "& and <", isinstance(item, Item) and item.details == [
+              "a&nbsp;&nbsp;b", "a&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b",
+              "a&nbsp;b", "a b", "x&lt;&nbsp;&nbsp;&amp;y"],
+          repr(getattr(item, "details", item)))
+    plain = P._item("a  b\tc", [], "d  e\tf")
+    check("FP-sp the trigger and the annotation stay as given",
+          isinstance(plain, Item) and plain.trigger == "a  b\tc"
+          and plain.annotation == "d  e\tf", repr(plain))
+
+
+guarded("FP-sp", fp_sp)
+
+
 shutil.rmtree(ROOT, ignore_errors=True)
 print()
 if FAIL:

@@ -524,10 +524,20 @@ message is always fixed); no timers, never over 2 s, no modes.
   *Cross-platform fixes, part 1*, *On the dev rig (v35)*), so `_item(trigger, details, annotation)` escapes them for
   every caller and its `escape` parameter is gone; `trigger` and `annotation` stay plain text, and the plain-list
   fallback stays unescaped. findpdf's list (its paths and its "chosen before -- …" lines) shows `<`, `>` and `&`
-  literally from now on; the no-renderer panel is byte-identical (it was escaped already). Whether a run of spaces
-  collapses is unmeasured and predates §Q ([dev rig] FQ-sp, FQ2). §Q does not wait on his eye box *G6's panel, by
+  literally from now on; the no-renderer panel is byte-identical (it was escaped already). A run of spaces or a tab
+  in a detail line showed as one space (predating §Q; [dev rig] FQ-sp, v38), and is written as `&nbsp;` since
+  (*§Q's spaces*, next). §Q does not wait on his eye box *G6's panel, by
   your eye*: if his eye reports `&amp;` or a missing `&<` there, this commit is reverted and details are treated as
   plain text (the coordinator's call).
+- **§Q's spaces** (his decision 2026-12-14, his words: "Fix: non-breaking spaces (Recommended)"; [dev rig] FQ-sp on
+  99878af, v38, *On the dev rig (v38)* below: a run of spaces or a tab in a detail line shows as one space). **The
+  rule:** `_item` writes every detail line through `_detail`: escaped, then every space that is part of a run of two
+  or more, and every tab, as `&nbsp;` (one per space, one per tab); a single space between other characters stays a
+  plain space. Trigger and annotation are plain text and unchanged; so is the plain-list fallback. Row: findpdf_probe
+  FP-sp (two spaces, five spaces, a tab, one space, a run beside `&` and `<`; the trigger and annotation as given).
+  Reverts, each red on FP-sp (evidence in `~/.claude-scratch/pdfpane/xplat-k/rev/`): no `&nbsp;` step; the `&nbsp;`
+  written before the escape (`&amp;nbsp;`); a single space made `&nbsp;` too (FP-esc red as well). VERIFY's [dev rig]
+  FQ-sp reruns on the fix.
 - **Docs in the same commits:** the docstrings of F.3 item 13, R-TEXT and R-VERDICT above, README's "once per
   session when a tool or a place could not be asked or did not answer" and "a mutool that did not answer in time".
 
@@ -624,7 +634,8 @@ coordinator's):
 **VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3, [dev rig] W1 and [dev rig] W2 (it gates F.10, which
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
 folders; the "clipped?" boxes run once more with the longest new phrase. LX3, FQ2 and FQ-sp are added; the G4 arm
-waits for §K, after K0. LX3 (Sublime's own read of the login profile) folds LA1 in and is a 1.0 gate: a red (a)
+waits for §K, after K0. FQ-sp found the collapse (v38); it reruns on §Q's spaces, and FQ2's two spaces should show
+as two. LX3 (Sublime's own read of the login profile) folds LA1 in and is a 1.0 gate: a red (a)
 sends question 3 back to him. The rest also adds [dev rig] K0 (the premise of §K) and rewrites (macOS) G1 (d)
 (either launch text, by the PATH he sends). README says a user-prefix mutool is found only when none comes first,
 and that `"mutool_path"` is always preferred. Step (e) adds [dev rig] F10 (a mutool.exe missing a DLL first on the
@@ -827,6 +838,16 @@ the four arms), all `done` on the first try, 0 new processes after each. The sam
   12. F-6's leftover mutool.exe ended by verified pid, then `devrig.py restore`.
 - **His eye:** VERIFY §32, *F10's box, by your eye* (the crops `v36/shots/f10{,s,c}-box-{4215,4213}.png`,
   pixel-identical across builds; the box frames and clips in the set-d 4215 and set-b 4213 run folders).
+
+**On the dev rig (v38, 2026-12-14, master 99878af, 4215 ×2 + 4213; VERIFY §32's [dev rig] FQ-sp, *Answered*;
+`~/.claude-scratch/pdfpane/v38/answers.md`).** Each box 3 runs, all `done` on the first try, no guard stop, 96 dpi
+before and after every run, no process left; the probe a throwaway package in the rig Sublime's Data/Packages, the
+rig repo clean.
+- **FQ-sp: a run of spaces collapses, 3/3, identical.** Details made as `_item` made them (`html.escape(d,
+  quote=False)`), the gap between the `a` and `b` ink in PrintWindow shots (1920×1080, 96 dpi): `a b` 4 px; `a  b`
+  (two spaces) 4 px; `a\tb` 4 px; a control panel: `ab` 1 px, `a b` 4, two NBSPs 7, five spaces 4. The instrument
+  sees a space (1 → 4) and an extra NBSP (4 → 7), so the equal gaps are a collapse. The crops are pixel-identical
+  across the runs and builds (`v38/shots/fq-{box,ctl}-crop-<run>.png`). His decision: *§Q's spaces* above.
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 

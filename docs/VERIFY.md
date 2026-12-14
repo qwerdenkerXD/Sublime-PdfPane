@@ -1046,7 +1046,10 @@ also runs once with part 2's longest phrase: a mutool whose shared library is go
 missing (N2's hint, "…; the file is there, but its #! interpreter or loader may be missing, or its #! line may
 end in a carriage return"). Part 2's last step adds LX3, FQ2, [dev rig] FQ-sp and [dev rig] K0 (the premise of §K,
 not built yet), and rewrites G1 (macOS) (d). Headless: test_renderer LA-none and LA-synctex-none, findpdf_probe
-FP-esc.
+FP-esc. The dev rig ran FQ-sp on master 99878af (2026-12-14, 4215 ×2 + 4213, v38;
+`~/.claude-scratch/pdfpane/v38/answers.md`; *Answered*): a run of spaces or a tab collapses to one space. Your
+decision, "Fix: non-breaking spaces (Recommended)", is built (PLAN *Cross-platform fixes, part 2*, *§Q's spaces*;
+headless: findpdf_probe FP-sp), and FQ-sp reruns on the fix.
 
 Step (e) (F.10) adds [dev rig] F10. Headless: test_renderer F-nt rows and U-walk-dir, tool_trouble_probe F-pick-nt
 and tt-nt, matches_probe PZ-nt. The dev rig answered F10 on master 48d6f7e (2026-12-13/14, 4215 ×4 + 4213 ×2, v36;
@@ -1172,8 +1175,9 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       `mkdir out && cp main.pdf 'out/a<b&c.pdf' && cp main.synctex.gz 'out/a<b&c.synctex.gz'` (the copy lists
       main.tex, as FP-esc's sidecar does). (a) With main.tex in front, run PdfPane: Choose the PDF for this file….
       **Works:** each detail line shows its path with `x<y&z>  two` literally: no `&amp;`, `&lt;` or `&gt;`, and
-      nothing missing after `x`. The row names show `main.pdf` and `out/a<b&c.pdf` literally. **Say** whether the two
-      spaces show as two or as one. (b) Choose `out/a<b&c.pdf`, delete that file, and run the command again.
+      nothing missing after `x`. The row names show `main.pdf` and `out/a<b&c.pdf` literally. The two spaces of the
+      detail lines show as two (PdfPane writes a run of spaces there as non-breaking spaces, FQ-sp). (b) Choose
+      `out/a<b&c.pdf`, delete that file, and run the command again.
       **Works:** its row's second line reads "chosen before -- out/a<b&c.pdf is gone". **Send:** a picture of each
       list (clipped?).
 - [ ] **F10's box, by your eye** (the dev rig's run on 48d6f7e, its measured half *Answered*: a copy of mutool.exe
@@ -1225,13 +1229,14 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       half decides whether the deferred focus item (B4) is reachable. **Red in arm 1** (no `Z`, no call): §K does not
       land, and it comes back to you with this result. **Red in arm 3** (the earlier entry wins): the binding moves
       before the find prompt's.
-- [ ] [dev rig] **FQ-sp, a run of spaces in a quick panel's details** (part 2 §Q; Windows, 4215 and 4213). A probe
-      plugin in the rig's own Sublime shows one quick panel with three QuickPanelItems, details made the way `_item`
-      makes them (`html.escape(d, quote=False)`): `"a b"` (one space, the control), `"a  b"` (two spaces) and `"a\tb"`
-      (a tab). **Record:** the frame's crop and, per row, the pixel gap between `a` and `b` against the control's.
-      **Works (no finding):** two spaces show wider than one. If the run collapses (the gap equals the control's), it
-      comes to you: declare it (a path with a run of spaces reads with one), or write details with non-breaking
-      spaces. Nothing is built before your answer.
+- [ ] [dev rig] **FQ-sp on the fix, a run of spaces in a quick panel's details** (part 2 §Q's spaces; Windows, 4215
+      and 4213). The first run (v38, *Answered*) found the collapse: a run of spaces or a tab showed as one space. Your
+      decision, "Fix: non-breaking spaces (Recommended)", is built: `_item` writes every space of a run of two or more,
+      and every tab, as `&nbsp;` (PLAN, *§Q's spaces*). Rerun it on the fix: a probe plugin in the rig's own Sublime
+      shows one quick panel whose rows are made by PdfPane's own `_item`, details `"a b"` (one space, the control),
+      `"a  b"` (two spaces), `"a     b"` (five spaces) and `"a\tb"` (a tab). **Record:** the frame's crop and, per row,
+      the pixel gap between `a` and `b` against the control's. **Works:** two spaces show wider than one (v38's two
+      NBSPs read 7 px against 4), five wider than two, and the tab as one space (the control's gap).
 - [ ] **G6's panel, by your eye** (the dev rig's rerun on the fixed build, master 523a927, its measured half
       *Answered*; v32-F1). The crop `~/.claude-scratch/pdfpane/v35/shots/g6-panel-crop.png` (pixel-identical in all
       8 panel shots, 4 runs × 2, both builds, with the probe's hook and without, and to v32's replay crop); the full
@@ -1682,6 +1687,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] F10 (§32, Windows): a Windows mutool that starts and cannot load a DLL, and one that crashes -- a 1024 B PE32+ copy importing `KERNEL32.dll` and `zzpdfpane-missing.dll` (no such DLL anywhere on the walk), first on the rig Sublime's PATH (1), the restart (2), the same copy as `mutool_path` (3), a crashing copy (4) (48d6f7e, 2026-12-13/14, 4215 ×4 + 4213 ×2)? | **Yes, all four arms 6/6.** Gated before each box run: the copy's import table read in the plugin host (exactly the two DLLs; the crash arm `KERNEL32.dll` only), no `zzpdfpane-missing.dll` in the copy's folder, the host's cwd or any of the 32 folders of `_create_process_folders("mutool.exe")` (31 in (3)), `spawn_sees("mutool")` the copy, a fresh session; the host's error mode 0x8001. **(1)** The box (Sublime's `message_dialog`, "Sublime Text", one OK), the same text in every run (by sha256), read by a log-only wrapper, the probe's window reader and the rig: lead "a.pdf is on Windows. PdfPane could not use the Windows mutool (it ended with status 0xC0000135, a missing DLL, before it answered), so PdfPane opened the PDF with Ubuntu-24.04's mutool (1.23.10), WSL's default distribution.", last paragraph "Fix what keeps the Windows mutool from working, then restart Sublime. To choose another mutool: PdfPane: Choose the tools….", "Install mutool for Windows" nowhere. The bar (key `pdfpane`): "Page 1 / 70  100%  § Front matter (page labels i and ii)  a.pdf: Ubuntu-24.04's mutool (the Windows mutool could not be used; slower saves of large PDFs)". `notices.json` holds exactly one key, its Windows verdict `["Windows", "unstartable", "", "ended with status 0xC0000135, a missing DLL, before it answered"]`. The console: PdfPane printed nothing. Spawn to box: 1001-1164 ms on 4215, 1008 and 1198 on 4213. No loader box: the probe's window reader saw only PdfPane's box; the fixed box watch (v36 F-1) logged exactly that one box in its runs. **(2)** The restart (the kept Data/, the same PATH): the tab back, a 25 s watch, `message_dialog` never called, no window seen, the same bar line, the note file the same one key. **(3)** The console line "PdfPane: mutool_path is set to '<the copy, as %r shows it>', which could not be used (it ended with status 0xC0000135, a missing DLL, before it answered). Fix or clear that setting (PdfPane: Choose the tools…)." (no "will not fall back" clause); the box's lead "a.pdf is on Windows. mutool_path is set to '<…>', which could not be used (…), so PdfPane opened the PDF with Ubuntu-24.04's mutool (1.23.10), WSL's default distribution.", its last paragraph "Fix or clear mutool_path (PdfPane: Choose the tools…)." (the box named none for this arm: recorded); the bar "… a.pdf: Ubuntu-24.04's mutool (mutool_path does not work; slower saves of large PDFs)"; the note's Windows verdict `["Windows", "entry wrong", "mutool_path", <the copy>]`. Spawn to box 987-1104 ms on 4215, 1002 and 1178 on 4213. **(4)** The lead names "(it ended with status 0xC0000005, a crash, before it answered)", the rest and the bar (1)'s, the verdict `["Windows", "unstartable", "", "ended with status 0xC0000005, a crash, before it answered"]`; no WER dialog (the window reader saw only PdfPane's box). Spawn to box 2002-2586 ms on 4215, 2155 and 2329 on 4213: about 1 s more than (1), W2's WER (the copy started directly took 1.008-1.136 s to exit 0xC0000005). Cleanup every set: the copies and the control deleted, the scratch folder removed, no setting left, the note files gone with their Data/, 0 new processes. Your eye: §32, *F10's box, by your eye*. PLAN, *Cross-platform fixes, part 2*, *On the dev rig (v36)*. Record: `~/.claude-scratch/pdfpane/v36/answers.md`, Part 1 (sets a, b, c, d on 4215 and two on 4213, e.g. `20261214-001305-f10-4215`, `-001412-f10r-4215`, `-001541-f10s-4215`, `-001649-f10c-4215`; the table there names all 24). |
 | The list's cut placeholder (§27): "../build/main.pdf was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as "… -- Show ch1.tex:101 ir" on 4215 and 4213 -- should the question come first, or the wording stay? | **"Drop the reason, that's too much text for a context menu entry"** (2026-12-13). Built: the placeholder is always "Show <name>:<line> in which PDF?"; the reason stays in the record's row, "chosen before -- <reason>". PLAN, *A long list placeholder is cut at the panel's width*. The palette's cut project line (`_source_line`) stays open in §27: the coordinator's call. |
 | The Remove arm's clip, `f-07.png` (§33, RC-7; `after/20261213-014818-rm-remove-4215/rc7/`): one 17 ms frame of the old caption with the note already in -- a blink you can ignore, or not? | **"not noticed the frame"** (2026-12-13): the one-frame old caption is declared, class 3. His answer covers `f-07.png` only: the clip's other looks and the wrapped note stay open in §33 (the coordinator's call). PLAN, *Removing PdfPane*, *His eye on RC-7's clip*. |
+| [dev rig] FQ-sp (§32, Windows): does a run of spaces in a quick panel's details collapse? Details made as `_item` made them (`html.escape(d, quote=False)`): `a b`, `a  b`, `a\tb`, and a control panel `ab`, `a b`, two NBSPs, five spaces (99878af, 2026-12-14, 4215 ×2 + 4213)? | **Yes, it collapses, 3/3, identical.** The gap between the `a` and `b` ink in PrintWindow shots: `a b` 4 px, `a  b` 4 px, `a\tb` 4 px; the control panel `ab` 1, `a b` 4, two NBSPs 7, five spaces 4. The instrument sees a space (1 → 4) and an extra NBSP (4 → 7), so the equal gaps are a collapse. The crops are pixel-identical across the runs and both builds. Your decision: "Fix: non-breaking spaces (Recommended)", built (PLAN *Cross-platform fixes, part 2*, *§Q's spaces*); the box reruns on the fix (§32, *FQ-sp on the fix*). Record: `~/.claude-scratch/pdfpane/v38/answers.md`, FQ-sp (runs `20261214-103708-`, `-103841-fqsp-4215`, `-103944-fqsp-4213`; crops `v38/shots/fq-{box,ctl}-crop-<run>.png`). |
 
 ## Standing platform facts
 
