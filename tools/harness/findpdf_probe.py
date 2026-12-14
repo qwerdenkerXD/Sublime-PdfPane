@@ -18,6 +18,7 @@ section.
 """
 import contextlib
 import gzip
+import html
 import io
 import json
 import ntpath
@@ -2076,6 +2077,76 @@ def r_stats():
 
 
 guarded("R-STATS", r_stats)
+
+
+# ============================================================ FP-esc
+
+def fp_esc():
+    """FP-esc (xplat-fix part 2 §Q): a quick panel's details are minihtml
+    (VERIFY G6 v35), so every PDF row's details are escaped exactly once,
+    by _item, and every trigger is plain text, never escaped. A project
+    folder `x<y&z>` holds main.tex and its main.pdf; the record,
+    out/a<b&c.pdf (a sidecar of its own listing main.tex), is chosen and
+    then moved away (stale_list's way), so its line says it is gone.
+    Reverts: _item escaping only with a flag again; list_rows' row
+    escaping too (a double escape); the trigger escaped as well."""
+    folder = path("x<y&z>")
+    tex = write(os.path.join(folder, "main.tex"), DOC)
+    main_pdf = os.path.join(folder, "main.pdf")
+    sidecar(main_pdf, [dot(folder, "main.tex")])
+    chosen = os.path.join(folder, "out", "a<b&c.pdf")
+    sidecar(chosen, [dot(folder, "main.tex")])
+    view = TexView(tex)
+    F.remember(F.respelled(tex), chosen, True, True)
+    settle(view)
+    os.rename(chosen, chosen + ".moved")
+    settle(view)
+    seen = []
+    real_choose = P.choose
+
+    def spy(view_, facts_, res_, *args, **kwargs):
+        seen.append((facts_, res_))
+        return real_choose(view_, facts_, res_, *args, **kwargs)
+    P.choose = spy
+    try:
+        key(view)
+    finally:
+        P.choose = real_choose
+    check("FP-esc the list opened on the stale record", len(seen) == 1
+          and seen[-1][1].tier == "record", repr(seen))
+    facts, res = seen[-1]
+    rows = P.list_rows(facts, F.last_look(facts.key), res, palette=True)
+    pdfs = [(item, action[1]) for item, action, _pick in rows
+            if action[0] == "pdf"]
+    check("FP-esc both PDFs are rows", sorted(pdf for _i, pdf in pdfs)
+          == sorted([main_pdf, chosen]), repr(rows))
+    for item, pdf in pdfs:
+        check("FP-esc %s: its path escaped once in details[0]"
+              % os.path.basename(pdf), isinstance(item, Item)
+              and item.details[0] == html.escape(pdf, quote=False)
+              and "x&lt;y&amp;z&gt;" in item.details[0],
+              repr(getattr(item, "details", item)))
+        check("FP-esc %s: the trigger is menu_name's, unescaped"
+              % os.path.basename(pdf), isinstance(item, Item)
+              and item.trigger == S.menu_name(pdf, tex), repr(item))
+    triggers = {pdf: item.trigger for item, pdf in pdfs}
+    check("FP-esc the triggers read main.pdf and out/a<b&c.pdf raw",
+          triggers.get(main_pdf) == "main.pdf"
+          and triggers.get(chosen) == "out/a<b&c.pdf", repr(triggers))
+    record = [item for item, pdf in pdfs if pdf == chosen]
+    check("FP-esc the record's row: its path and its reason, escaped once",
+          record and record[0].details == [
+              html.escape(chosen, quote=False),
+              "chosen before -- out/a&lt;b&amp;c.pdf is gone"],
+          repr(record and record[0].details))
+    forget = [item for item, action, _pick in rows if action == ("forget",)]
+    check("FP-esc the Forget row's trigger names out/a<b&c.pdf raw",
+          len(forget) == 1 and "(out/a<b&c.pdf)" in forget[0].trigger
+          and "&lt;" not in forget[0].trigger and "&amp;" not in
+          forget[0].trigger, repr(forget))
+
+
+guarded("FP-esc", fp_esc)
 
 
 shutil.rmtree(ROOT, ignore_errors=True)

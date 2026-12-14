@@ -440,8 +440,7 @@ note's crop are in VERIFY §33's eye box, which stays his.
 **What and why.** The spec is `~/.claude-scratch/pdfpane/xplat-fix/part2.md` (rev 4.1: attacked three rounds,
 spec-checked; §S-§S4 settle every finding). Its build order's steps (a), (b) and (e) are built, under every answer to
 his three questions; question 2 is built as option A (a kill at start is noted once; §F.11's option B is a later
-delta). Not built: (c) §K (his question 1) and (d) §Q (after G6; G6 answered 2026-12-13 on the fix, v35:
-*Cross-platform fixes, part 1*, *On the dev rig (v35)*). Step (e), F.10 and
+delta). Not built: (c) §K (his question 1). Step (e), F.10 and
 v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2).
 
 **His rules it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "Generic + README"
@@ -513,6 +512,15 @@ message is always fixed); no timers, never over 2 s, no modes.
   reads the login profile, and name no shell file. The login-shell guard stays, so the reverts run safely and no
   future code runs his profile (the coordinator's call). `_Started(session=True)` has one user left, the Linux
   clipboard route (`TestTheSessionPin`).
+- **§Q, findpdf's details escaped** (commit (Q) of the same spec). A quick panel's `details` are minihtml (G6 answered
+  2026-12-13 on the fix, v35: the no-renderer panel's once-escaped `&<` showed literally in all 8 panel shots;
+  *Cross-platform fixes, part 1*, *On the dev rig (v35)*), so `_item(trigger, details, annotation)` escapes them for
+  every caller and its `escape` parameter is gone; `trigger` and `annotation` stay plain text, and the plain-list
+  fallback stays unescaped. findpdf's list (its paths and its "chosen before -- …" lines) shows `<`, `>` and `&`
+  literally from now on; the no-renderer panel is byte-identical (it was escaped already). Whether a run of spaces
+  collapses is unmeasured and predates §Q ([dev rig] FQ-sp, FQ2). §Q does not wait on his eye box *G6's panel, by
+  your eye*: if his eye reports `&amp;` or a missing `&<` there, this commit is reverted and details are treated as
+  plain text (the coordinator's call).
 - **Docs in the same commits:** the docstrings of F.3 item 13, R-TEXT and R-VERDICT above, README's "once per
   session when a tool or a place could not be asked or did not answer" and "a mutool that did not answer in time".
 

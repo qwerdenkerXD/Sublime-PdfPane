@@ -78,12 +78,12 @@ def offer_disable_auto_open(window, path=None):
         # The first row names what is missing and where PdfPane looked,
         # what to do, and how the PDF comes back (xplat-fix part 1 §E, his
         # "Quick panel, better text"): the console's own parts. Its details
-        # are HTML, and a set path can reach them: escaped.
+        # are HTML, and a set path can reach them: `_item` escapes them.
         sentence, remedies = R.no_renderer_parts(
             V.settings().get("backend", "auto"), verdicts, home)
         keep = _item("Keep opening PDFs in PdfPane",
                      [sentence, "%s %s" % (remedies, R.REOPEN_DECLINED)],
-                     None, escape=True)
+                     None)
     else:
         # No verdicts (a lookup that raised): what kept a tool out, if
         # anything did, is what to fix, not an install (R3-9 row 5).
@@ -6930,17 +6930,19 @@ ANNOTATIONS = {
 }
 
 
-def _item(trigger, details, annotation, escape=False):
-    """A quick panel row: a QuickPanelItem, whose `details` Sublime reads
-    as HTML -- `escape` for details that may carry a set path's & or < --
-    else the plain-text list (a build before QuickPanelItem; not reached
-    at MIN_BUILD). No `annotation` (None) is "": Sublime sends any other
-    value to its host, which refuses a non-str with 'String required' and
-    shows no panel at all (v32-F1)."""
+def _item(trigger, details, annotation):
+    """A quick panel row: a QuickPanelItem, whose `details` are minihtml
+    (VERIFY G6 v35: an escaped `&<` shows literally), so they are escaped
+    here, for every caller -- a path or a set path may carry & or < --
+    while `trigger` and `annotation` are plain text, never escaped; else
+    the plain-text list, unescaped (a build before QuickPanelItem; not
+    reached at MIN_BUILD). No `annotation` (None) is "": Sublime sends any
+    other value to its host, which refuses a non-str with 'String
+    required' and shows no panel at all (v32-F1)."""
     try:
         return sublime.QuickPanelItem(
-            trigger, details=[html.escape(d, quote=False) for d in details]
-            if escape else details, annotation=annotation or "")
+            trigger, details=[html.escape(d, quote=False) for d in details],
+            annotation=annotation or "")
     except Exception:
         return [trigger, " -- ".join([d for d in details if d]
                                      + ([annotation] if annotation else []))]
