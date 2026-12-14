@@ -184,7 +184,7 @@ rig (v35)*; VERIFY *Answered*). The clipping the v32 replay showed is the build'
 to the replay's) and stays his box *G6's panel, by your eye*, now on v35's crop and clips. Open boxes, unchanged by
 this fix: 104, 6 of them [dev rig]; after v35: 102, 1 of them [dev rig].
 
-## Reload loses a clone-paired tab's place  *(route 1, the stale tick, built 2026-12-13, branch `stale-tick`)*
+## Reload loses a clone-paired tab's place  *(route 1, the stale tick, built 2026-12-13, branch `stale-tick`; routes 2 and 3, R1 + M + R2, built 2026-12-14, branch `reload-place`)*
 
 Found by the removal's after-build rig job (2026-12-13, `~/.claude-scratch/pdfpane/remove-cleanup/after/`, runs
 `*-rm-deup-*`, `*-rm-uplace-*` and their `-master-` twins): Enable after Disable put pgfmanual's tab at 400 -> 7 (build
@@ -213,16 +213,17 @@ was off showed a page line. The investigation's headless rows are `~/.claude-scr
    (the buffer's phantoms dropped before `carry_out`; phcount 2026-12-12) and `JUMP_FIRST` (the tab moved to its
    row-based y with its phantoms kept); both stay red on this build, as on master. Measured on the dev rig
    (2026-12-13, `~/.claude-scratch/pdfpane/clone-place/rig/`, Upgrade on 4215 and 4213): the reset moved both views
-   to their row y 31-43 ms before `carry_out`, and the hand-over carried page 7. **Open, not addressed here;** the
-   fix (the pair from the place's last stored reading) is the design's R2, which goes on (*Routes 2 and 3 on the dev
-   rig (v36), and his decision*, below).
+   to their row y 31-43 ms before `carry_out`, and the hand-over carried page 7. **Open on the stale-tick build;** the
+   fix (the pair from the place's last stored reading) is the design's R2, built on `reload-place` (*Routes 2 and 3,
+   built*, below).
 3. **The Enable case: Sublime snaps the view back.** Measured on the dev rig (same folder, 18 runs, 4215 and 4213):
    PdfPane's load writes the right place (tab 400, clone 900); then, with no write of ours, Sublime puts every view
    back on the exact pixel y it had while PdfPane was off, first seen after the first poll push that re-lays out
    (93-130 ms after it), in every run, a lone tab (400 -> 4) and a clone in the same group too. PdfPane's
    renderer-arm reload (`RENDERER_STAMP` is None for a `.sublime-package`) is what brings the clone back; without it
-   the tab ends at 448 and the clone at 15. **Open, not addressed here.** His decision 2026-12-14: "Drop the
-   re-place" (below); with it, a Package Control Enable's snap-back is declared as Sublime's own.
+   the tab ends at 448 and the clone at 15. **Open on the stale-tick build.** His decision 2026-12-14: "Drop the
+   re-place" (below); with it, a Package Control Enable's snap-back is declared as Sublime's own, and R1 keeps PdfPane
+   from storing the lines' page inside it (*Routes 2 and 3, built*, below).
 
 **The fix (route 1 only).** `carry_out` sets `Viewer._handed_off` on each Viewer before it writes the pairs;
 `Viewer.writes_places()` is false once the Viewer is closed or handed off, and `Place.update_status` (the page
@@ -301,6 +302,215 @@ extent 23,779 px (1,321 × 18 + 1), the pages' 1,435,928.
   `clone-place/design.md`, then built and rig-checked; that it drops R1′'s armed leg with RP is the coordinator's
   reading); a Package Control Enable's snap-back is declared as Sublime's own; Upgrade's post-load snap is unmeasured
   (rev 3's O2): a rig check to add.
+
+**Routes 2 and 3, built: R1, M and R2** *(design rev 4.1, 2026-12-14, branch `reload-place`)*. The design is
+`~/.claude-scratch/pdfpane/clone-place/design.md` rev 4.1 (its spec check `clone-place/speccheck4.md`, evidence in
+`clone-place/probe/check4/`). His decision it stands on, in his words (2026-12-14): **"Drop the re-place"**. His rule
+it applies: "no guard against Sublime behavior". Every other choice below is the coordinator's call, his to overrule.
+
+The rules, stated once:
+- **R1.** A view's viewport y is a reading of where the reader is only if its rows are the pages' (`rows_laid`: the
+  buffer one line per page now, the last page's row top at least half its Layout offset), tested *after* the y was
+  read, and asked of the tab as of a clone. Otherwise the place's stored reading is where the reader is
+  (`last_anchor`, `last_position`'s x). It governs everything read off a view and kept or acted on: the poll's notes,
+  the page key and the document's last page, the resume point and the bar, the drawn window's readers
+  (`_place_ys`), a reflow's or a reload's held anchor, the hand-offs' pair. A note whose test fails after its read is
+  dropped whole, tab and clone. The tab's two exemptions: the landing gate (`qualifies`, `settle`, `_waits`: a fresh
+  open, an adoption and a reload's load wait for the tab's extent as before) and PdfPane's own destinations (`_note`:
+  a y PdfPane writes into the tab is a Layout y).
+- **M (the memo rule).** Inside a poll, at most one fresh rows test per place, asked after the notes' viewport read;
+  later readers in the poll take that answer from the memo. The tab's readers that store or show take the notes'
+  own read (the notes; `read_visible`, and through it `remember_place` and the bar). A clone's after-tests that
+  follow a rows read are fresh (`reader_anchor`, `read_visible`'s clone branch: NO-CLONE3 F2). Outside a poll every
+  test is fresh.
+- **R2.** `carry_out` writes each live place's pair from its stored reading, `resume_point_of(last_anchor,
+  last_position[0])`; it computes the pair now (under R1) only when the place has none. `taken_place` and `carry_of`
+  keep "computed now".
+
+**Declared** (class 3, one line each; the design's §8):
+- **The Package Control Enable snap is Sublime's own** (his rule, his decision): after an Enable Sublime moves each
+  view back to its lines pixel P, and the tab once more to its kept line's top in page rows (page 448 / ≈ 15 on the
+  rig). PdfPane does not move it back; while the rows are lines it writes nothing (R1), and once they are back the
+  bar, page key and places.json follow the page shown. On a zip install the renderer-arm reload's restore brings
+  400 / 900 back when its hold falls in the lines window — a side effect, not kept on purpose (`RENDERER_STAMP`
+  unchanged, no comment, no row).
+- **Upgrade's post-load snap is unmeasured:** O2 is measured on this build (VERIFY §34); if the build's Upgrade
+  snaps, it goes back to him — no patch, no guard, no declaration written in advance.
+- **X-LINES-WHEEL:** a wheel inside the lines window (about half a second from an Enable's load) is not stored while
+  the rows are lines; whatever y Sublime leaves is read once they return (a zip install's restore writes over it).
+- **X-LINES-KEY:** a key or goto inside the lines window writes PdfPane's destination, which Sublime clamps to the
+  lines' extent less the viewport (rig #8: 22,775 on pgfmanual, 12/12); the rows return with the view there (page ≈
+  21, 11/12) or one line pair further (1/12), and that is read as true. Pinned by CP-6b.
+- **X-RELOAD-UNDO** (zip installs): when the reload's hold fell in the lines window, a wheel before its restore is
+  undone at the restore; a key makes the restore keep his place (N2).
+- **X-UNLOAD-LASTTICK** (R2's price): a wheel inside the last poll tick before any plugin reload's unload — a package
+  reload's and his every landing (≤ 120 ms) — is not carried. Pinned by RS-13b.
+- **X-MEMO-ADOPT** (M's gap): a re-layout landing inside one poll after the notes' test gives the adoption's anchors
+  (and `window_wanted`'s `_place_ys`) a reading of the lines; held and restored only if that adoption moves the rows.
+  Master reads them the same way.
+- **X-MEMO-MOVE** (M's second gap, the build review's F1; the coordinator's call under his severity rule): a move of
+  ours (PgDn, goto) on the UI thread that lands between the poll's notes read and its `sync_wanted` leaves
+  `read_visible`'s memo read on the old page for one tick (the bar, `pdf_pane_page`, places.json, the wanted range);
+  the next tick (≤ 120 ms) heals it. Master re-read the viewport there. Pinned by snap_probe's X-MEMO-MOVE.
+- **X-LINES-NEVER:** a view whose rows never become the pages' again keeps its stored place on the bar and writes no
+  page key, as a clone in that state does on master.
+- **X-PARTIAL:** R1 drops a correct reading while a whole layout is still partial in two cases (the wait's expired
+  exit, a re-layout outlasting `REGEOMETRY_S`); the stored place stands until the layout completes.
+
+**What changes in a normal session** (no package reload): a poll between `write_buffer`'s lines and the push (a
+reload from disk, every recompile, a rebuild) drops the tab's note, and the drawn window keeps the stored anchor, as
+for a clone on master — one tick's reading dropped in a window milliseconds wide. A zoom, restyle or refit begun over
+an incomplete layout holds the stored anchor (`keep_anchor`), unmeasured on the rig for the tab.
+
+**The code** (`core/viewer.py`):
+- `Place.rows_laid(fresh=False)`: the tab's `return True` gone; M's memo (`("rows", id)`), skipped when `fresh`.
+- `Place.qualifies`, `Place.settle`: `self.tab or self.rows_laid()` (the gate's exemption, behaviour unchanged).
+- `Place._note`: `self.tab or self.rows_laid()` (the destinations' exemption).
+- `Place.reader_anchor`: its after-test `rows_laid(fresh=not self.tab)`.
+- `Place.read_visible`: the tab's top from the notes' read (`("read", id)` in the memo) inside a poll; the clone's
+  after-test fresh.
+- `Viewer._poll_laid`'s notes: `reads()` split around the read — laid, owed and the buffer before it, the viewport
+  (or a pending restore's target) read, then `rows_laid(fresh=True)`, the read put in the memo.
+- `Place.handoff_pair(stored=False)`, `Place.write_handoff(stored=False)`; `carry_out` calls
+  `write_handoff(stored=True)`, its only caller that does.
+- Docstrings: `reads`, `rows_laid`, `qualifies`, `_note`, `shown_page` ("the tab's rows_laid() being True by
+  definition" is gone), `_place_ys`, `reader_position`'s comment, `handoff_pair`, `carry_out`'s comment.
+- Unchanged: `RENDERER_STAMP`, `_start_carried`, `decide`, `take_backend`, `_CARRY`, `_loaded`, the stale-tick fix,
+  the skip rule, `HANDOFF_FORMAT`.
+
+**Rows** (headless, each with its revert; reverts run one edit at a time on this build, `__pycache__` purged,
+`PYTHONDONTWRITEBYTECODE=1`, MemoryMax 2G). `snap_probe.py` is new: design §9's fixture moved into the harness —
+`LinesView` (Sublime laying a view out by its lines), `park` (a move of Sublime's), `sticky` (its second move, the
+kept line's top in page rows: the rig's 448), the orders `inside` / `after` / `after_tick`, MIDTICKS, and the clamp (a
+write while the rows are lines lands at the lines' extent less the viewport); restspot_probe's SView under it, never a
+fake that answers rows from the Viewer's own Layout; pgfmanual's shape, the tab at 400 and a clone at 900 of 1321.
+
+| Row | Expect | Revert → red |
+| --- | --- | --- |
+| CP-1 (ERASE_FIRST), alone and with a clone | pair and landing 400 / 900 | R1's tab exemption back **and** R2 out: 7 (with a clone 7 / 900); each alone stays green |
+| CP-1b (GAP_TICK) | pair and landing 400 / 900 | R2 out: 7 / 14 |
+| CP-2 (JUMP_FIRST) | the tab's pair 400 | R2 out: 7 (with a clone 7 / 900) |
+| CP-3 | a laid tab over lines rows: key, anchor, document's page, bar 400; the stored anchor's block 6 still drawn ([6] → [0, 6]) | the tab exemption back: key 7, [6] → [0] |
+| CP-4, sticky off and on, MIDTICKS 3 | the hold inside the window: nothing stored or shown from the lines; ends 400 / 900 (no tick counted) | the tab exemption back: 7 / 900 |
+| CP-4b (pin, the zip half of the declaration) | the hold after the rows' return: Sublime's place at the hold stands, keys and bar name it — 7 / 14; with `sticky` and `after_tick`, 448 / 960 | — |
+| CP-5, the tab and the clone | rows lines at the notes' read: the note dropped whole | the test before the read only: the parked position stored (both) |
+| CP-6 | lines on, PgDn and a goto: `last_anchor` the destination's (401, then 600) | `_note`'s exemption dropped: `last_anchor` stays 400 |
+| CP-6b (pin of X-LINES-KEY) | the goto clamped to 22,978; the rows back: the tab rests on page 20, key and bar 20 | — |
+| CP-7 (landing_probe whole) | green | the gate's exemption dropped: **no headless red** on a real-shaped fake (L-W7, L8c and fo8 stay green once their rows agree with their extents). Acceptable: the exemption keeps master's behaviour at the gate, so there is nothing new for a red to pin |
+| CP-8 (pin, the folder half) | no reload: nothing from the lines in the window; ends 7 / 14, `sticky` 448 / 960 (alone 7, 448) | — |
+| MEMO (+ A1) | a snap at a later read of the poll: key, document's page, bar 400 | `read_visible` reads the viewport again: "Page 7" |
+| MEMO-CLONE (+ A1c) | a clone's rows lines after the notes: key 900 | the clone's after-test from the memo: 901 |
+| native row 81 | green | `reader_anchor`'s after-test from the memo: the clone to p. 68 |
+| idle I2 | ≤ 15 API calls (15) | M dropped (the rows memo and the notes' read): 37; the rows memo only: 33 |
+| X-MEMO-MOVE (pin, declared) | a PgDn or a goto of ours inside a poll, after the notes' read: for one tick the key, bar, document's page and shown page name 400 while the anchor is 401 (600); the next tick all 401 (600) | — (master: 401 and 600 at once) |
+| CP-15 (pin) | the tab's rows tests: PgDn ≤ 8, zoom ≤ 10, a wheel's redraw ≤ 2, a poll ≤ 1 (8 / 10 / 2 / 1; master 0) | — |
+| RS-3, RS-3b | the hook on the notes' read, whoever makes it (shape-free) | the torn drop removed: both red |
+| RS-13 carry_out clones (pin) | a tick after the wheels: green | — (R2 out stays green; without its tick red, R2's price) |
+| RS-13b (new) | a wheel after the last tick: the stored reading carried (X-UNLOAD-LASTTICK) | R2 out: the wheel's carried |
+| boot_probe entry-save, offon-carried, boot-edited (pins) | a tick after the scroll: the scroll's place carried | — (R2 out stays green; without the tick red: the stored 1078.65 carried) |
+| fo8 "a layout that never settles" (master's check, real-shaped) | a whole layout at chrome 260 (Layout.settled refuses it), its rows the pages' at 260 and its extent their bottom: the window closes after REGEOMETRY_S, the readings resume (stored (299, 0.4) → (4, 0.288)) | no revert of R1, M or R2 turns it red (the tab exemption back, the gate's exemption dropped: green, as on master); its own revert, the REGEOMETRY_S close removed: red (the window never closes, (299, 0.4) kept) |
+
+**The fixture corrections** (design §9.1; each green on master, the whole sweep of master + them: 78 probes, 0
+failing): status_probe and nav_probe `FakeView.text_to_layout` by `laid_out.row_top`; `BufferView` the Layout's rows
+when its extent is None or LAID; matches_probe's `fake_tab` `row_tops = LAID`; findui_probe's `tab` a `row_tops`
+callable that follows the Layout; landing_probe `LView.refused_chrome`, L8b's own rows; boot_probe's `View` the
+pages' rows (search-carried). **Extended at the build** (b262d0f, the coordinator's call, on the instrumented sweep's
+finding below; each the smallest change that makes the rows the pages' while the Layout is laid out, green on master
+37b14f3 with these files): example, findui (its own `FakeView`), hits, synctex and ui `FakeView.text_to_layout` and
+forward_line's `PdfView` (none while `partial`) by `laid_out.row_top`; phantom_probe's `FakeView` the Layout's rows
+while its `extent` is the Layout's whole height; `BufferView` an explicit extent equal to the Layout's whole height
+counted as laid out whole (index_order, listing, reopen, focus_sel); savenet's `View` finds the Viewer whose tab it
+is first (in VIEWERS or not, newest, laid out, not closed), so a retired (row 84) or twin Viewer no longer leaves it
+the 90,000 px constant over line rows. **And in the review's fix round** (the coordinator's call): landing_probe fo8's
+"never settles" real-shaped (rows the pages' at chrome 260, the extent their bottom) with master's check back, and
+its "laid out in part" the pages' rows as far as the extent reaches; L8c's expired arm `refused_chrome` 260, as L8b;
+phantom_probe's short extent (a zoom's push before its re-layout) the pages' rows as far as it reaches, not 0.
+
+**The instrumented sweep** (design §9's acceptance, a build step): every probe on 700c518 with each fresh False
+answer of the tab's rows test logged with its callers, the probe's frames and the reason, classified by
+`clone-place/bin/classify.py`: the view's `lines` flag (not its class), the buffer not ours, our phantoms not
+pushed, then a **shape test** -- a real layout's extent ends at its last row's bottom (0 ≤ extent − last row top ≤
+the last page's span + 50 px); a hit that fails it is an unreal fake. **Met.** 9 probes reach the branch:
+
+| Probe | Answers, by what models the window |
+| --- | --- |
+| appearance, bands, status | the buffer not ours (a read-back): 9, 9, 1 |
+| landing | phantoms not pushed after `write_buffer` 45; a layout not finished (the fresh-open wait, X-PARTIAL) 25 |
+| native | not pushed 31; row 81's read-back under the poll 2 (below) |
+| picture_scan, savenet | not pushed: 4, 144 |
+| restspot | a layout not finished 8; not pushed 4 |
+| snap_probe | the Enable's lines window 125; CP-1b's syntax-reset gap (the phantoms erased, a lines-only extent) 6 |
+
+Unreal fakes: none. The 2 answers the shape test flags are native row 81's own plant ("the last row laid again over
+the bytes"): the buffer holds the read-back's bytes (the fake's extent is the bytes' 1,428 lines, 25,704 px) while
+the planted `buffer_is_ours` still answers the size read from before the bytes -- a real read-back window, the row's
+subject, not a fake to correct. Before this round the shape-blind classifier filed fo8's "never settles" (103),
+L8c's expired exit (5) and phantom's zoom push (2) as real; each was a fake with line or zero rows under its extent,
+corrected above. The "not pushed" answers of savenet (144), native (31) and picture_scan (4) keep the whole extent
+over line rows (savenet's model answers the Layout's height while the buffer is page lines, pushed or not): the
+write_buffer → push window as the model draws it, filed by its state, not by the shape test. Record:
+`~/.claude-scratch/pdfpane/clone-place/tabfalse2/`, `clone-place/blogs/instr6-700c518/`.
+
+**Runs.** Each probe as the gate runs it (its own TMPDIR, an empty HOME/ZDOTDIR, empty ENV/BASH_ENV,
+`PYTHONDONTWRITEBYTECODE=1`, `__pycache__` purged, `PDFPANE_MUTOOL_WIN` and `PDFPANE_SUBLIME_PLUGIN` set). Master
+37b14f3 + the fixture corrections (6b2d378): 78 probes, 0 failing, NOT RUN 0; the suite OK (2437). The build ce5f15b:
+79 probes, 1 failing — jumps_probe's S16 stub answered only a bare `rows_laid()` and raised at `read_visible`'s
+`rows_laid(fresh=True)` (fixed in c7cc455, `lambda fresh=False: True`; green) — and the suite 1 failure,
+test_clones_pin's inventory (the notes' two new reads, classified per view in e8b244d; green). On c7cc455: the
+suite OK (2437); the instrumented sweep 79 probes, 0 failing. The boot rows on both unload orders, snap, restspot,
+landing and idle on the build each exit 0.
+
+**The review's fix round** (20e1d03, swept as 700c518): fo8's "never settles" is green under every revert of R1,
+M and R2 tried (the tab exemption back, the gate's exemption dropped) and on master, and red only under its own revert
+(the REGEOMETRY_S close removed: the window never closes, (299, 0.4) kept); CP-7's revert (qualifies + settle) has
+no red on a real-shaped fake (L-W7, L8c, fo8 green).
+
+**Two savenet rows were harness races, master's alike** (an independent diagnosis,
+`~/.claude-scratch/pdfpane/clone-place/diag/`: forced timing fails both trees the same way):
+- row 270: the outline's section reaches the bar only at the next update_status after `_deliver_outline`, and a
+  delivery drained in `run_for(1500)`'s last drain put a later page line in the row's record; the row now waits for
+  the outline and a tick before it samples the page line, which must name its section;
+- row 252 (e2): the open's render batch still in flight ran `deliver`'s `unsay("pdfpane_err")` over the planted S-6
+  line; the row now lets the open's renders settle before it plants.
+Proof (`clone-place/prooflogs/`; each run row 270 or 252 alone, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`;
+master = 5db6971 with the same two row changes): with the diagnosis's DIAG270_FORCE (the outline delivered by a drain
+after the last tick) the fixed row 270 passes 3/3 on the build and on master, unfixed it fails 3/3 on both (rs1,
+rs2, rs4, rs7); with DIAG252_SLEEP=0.06 the fixed row 252 passes 3/3 on both, unfixed it fails on both. Reverts:
+the bar's section never written (`update_status`) turns row 270 red (rs1, rs2, rs7: the page line names no
+section); `_end_old_lines` erasing a stuck buffer's S-6 line turns row 252 (e2) red. Not fixed, and the same on
+both trees: under DIAG_SLOW (3 ms per timer) row 270 still fails, fixed or not -- the reload's own outline lands
+after the landing's page line and writes a second one (rs1, rs2, rs6s, rs7), rs6f's failure line is erased, rs10
+sees no failed hold: further timing races of the row, outside this change.
+
+**Rebased onto master 5db6971** (2026-12-14; the sweeps above name the trees they ran on): 6b2d378 → 5a0a08b,
+ce5f15b → 7da5ddb, e8b244d → a181896, c7cc455 → d4b44c4, b262d0f → a28257b, 20e1d03 → 2038084. The savenet rows' fix is 43c115b. The
+rebased tree with them (0c75c66, the gate's caps, through `after-others.sh`): the suite OK (2443), 79 probes, 0
+failing, NOT RUN 0; test_wiring's TestTheOpenList OK on the recounted VERIFY.
+
+**The coordinator's calls** (his to overrule; the design's §12 lists them with their reasons):
+- the lines window defined once (from before `_loaded`'s first push to the rows' return, about half a second from
+  the load, the blank panes); X-LINES-KEY and X-LINES-WHEEL stay class 3 with it;
+- M stated as the trial builds it and its gap declared (X-MEMO-ADOPT); M not extended;
+- `RENDERER_STAMP` and the renderer arm unchanged, with no comment and no row (the zip install's return to 400 / 900
+  is the reload's side effect, not kept on purpose; the stamp's thread is free);
+- R2 built now, ungated by O1; I2's bound 15; the UI-thread rows tests pinned (CP-15), not optimised; CP-9 dropped;
+- one predicate for every view; the tab's two exemptions; a note dropped whole;
+- CP-1 a pass row with the double revert; CP-4 the `inside` order only; CP-4b, CP-6b and CP-8 pins; the fixture
+  gains the clamp;
+- the instrumented sweep a build step;
+- O2 measured on this build, in U and U-B, each session with an Enable control; if the build's Upgrade snaps, it
+  comes back to him; every "no snap" reading needs an in-session Enable that snaps, and arm P is repeated with one;
+- §3.1's classification kept although the snap's trigger is PdfPane's own first push after `_loaded` (changing the
+  push to avoid it would be a guard against Sublime);
+- at the build: the rows live in one new probe, `snap_probe.py` (the design's fixture by its trial name); CP-4b pins
+  Sublime's place at the hold (with `sticky` and `after_tick` that place is 448 / 960, the design's "7 / 14
+  everywhere" being the trial's `after` cells only); CP-5 also runs on a clone; CP-6's PgDn is `step_page(1)`;
+  CP-7 has no headless red on a real-shaped fake (the exemption keeps master's behaviour); the snap rows wait for the reload worker up to 15 s more instead of a
+  fixed 1 s.
+
+**VERIFY.** §34 holds the rig arms of design §11 as [dev rig] boxes: A, B, C, D (R1 at an Enable), P (a plain plugin
+reload with an in-session Enable control) and U / U-B (Upgrade, and O2 on this build with an in-session Enable
+control). Open boxes: 108, 4 of them [dev rig] (105 and 1 before, on master 5db6971).
 
 ## Removing PdfPane: clean tabs closed, unsaved marks kept in a note, the generated files deleted  *(landed 516bfe5, 2026-12-13; follow-up branch `remove-followup`)*
 

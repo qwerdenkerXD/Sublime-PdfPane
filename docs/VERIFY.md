@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**105 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
+**108 boxes are open. The 4 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1293,6 +1293,50 @@ load: `pgfmanual.pdf` at page 400 with its Split View clone in a second group (t
       only until then.
 - [ ] **Your call: a Linux Sublime under WSLg** (its own config folder) for the Linux half of these checks
       (T3), or leave Linux unmeasured.
+
+## 34. A tab's place across a package reload — new, 2026-12-14
+
+PLAN, *Reload loses a clone-paired tab's place*, *Routes 2 and 3, built*. The headless half is snap_probe's rows,
+restspot's RS-13b and boot_probe's carried rows. The rig half is the design's §11 (`~/.claude-scratch/pdfpane/
+clone-place/design.md` rev 4.1), on the head of branch `reload-place` (its code commit 7da5ddb), 4215 and 4213, 2 runs per build each. **Setup (every arm):**
+v36's harness `~/.claude-scratch/pdfpane/v36/cp/probe/rm_harness.py` (its own-move detector; P at `_loaded`'s first
+push; the placed y), not clone-place's own `rig/probe/rm_harness.py`; the `rig/jobs/cp-{A,B,C,D}.json` jobs ported to
+it (as `v36/cp/tools/mk36.py` did); the build's archive in `pkg/`, installed with the real Package Control 4.2.8; v36's
+O8 controller and the probe's own writes dropped, so nothing but PdfPane and Sublime moves a view. The load:
+pgfmanual (1,321 pages) at page 400, its Split View clone in group 1 at page 900, the tab in front. **Log-only
+fields:** each place's R1 verdict at `carry_out`, at every hold and on each CP-S sample (O1); every own move of
+Sublime after `_loaded`, with P, the placed y and the push before it (O2, §3.1's check); any posted callback or push
+between the first SYNTAX→Plain and CP-CARRY-OUT (O7). **The control rule:** every arm that reads "no snap" (P, U,
+U-B) runs an Enable in the same session, and a run whose control did not snap is not counted (v37: the snap was
+absent in 7 consecutive cycles, cause not found).
+
+- [ ] [dev rig] **A, B, C, D: R1 at an Enable.** A: tab 400 + clone in group 1 at 900, Disable, Enable (zip). B: A
+      with the renderer reload suppressed (`_renderer_stale` False after `_start_carried`): his folder install's
+      proxy. C: A without the clone. D: the clone in the same group (Split View's own placement). **Pass:**
+      CP-CARRY-OUT at the Disable carries 400 / 900 (R2); no `pdf_pane_page`, `pdf_pane_anchor`, places.json write
+      or page line from a sample whose R1 verdict is "no reading" (status.txt against the CP-S fields); once the rows
+      are back the bar names the page the screen shows. Record A, C, D's end place with the hold's time against the
+      lines window, and B's moves (expected: the tab to P, then page 448; the clone to P, ≈ 15). **If a view ends
+      somewhere design §3.1 does not name, it goes back to him.** **Looks like:** B — about half a second of blank
+      panes after the Enable, then the tab at page 448 and the clone at page ≈ 15, at once, and they stay; the bar
+      keeps "Page 400 / 1321" until then, then names the page shown; a frame showing page 400 or page 7 before that
+      is new: report it. A, C, D — as B, then about 1 s later page 400 / 900 come back and stay, when the log shows
+      the hold inside the lines window (with the hold after it, B's end is correct too).
+- [ ] [dev rig] **P: a plain plugin reload, his every landing, with an in-session Enable control** (v36's
+      `v36/cp/jobs/p.json` with a Disable / Enable added before its reload). v36's 0/12 stood on interleaved controls
+      only. **Pass:** the control Enable snaps; the reload lands 400 / 900; no own move of Sublime after `_loaded`;
+      the bar "Page 400 / 1321" throughout. **Looks like:** the PDF shows page 400 (and 900 in the clone) before and
+      after the reload; the sheets go white for about half a second while they are redrawn, on the same pages
+      (v36's frames, `~/.claude-scratch/pdfpane/clone-place/probe/check4/p-g2-sheet.png`).
+- [ ] [dev rig] **U and U-B: Upgrade, and O2 on this build, with an in-session Enable control** (v37's jobs
+      `~/.claude-scratch/pdfpane/v37/jobs/u.json` and `ub.json`, harness `v37/probe/rm_harness.py`; each session a
+      control Enable, the Upgrade 1.0.0 → 1.0.1 of the build's archive, a second Enable; U-B with the renderer reload
+      suppressed). **Pass:** the control snaps; CP-CARRY-OUT carries 400 / 900 (R2); `_loaded` places 400 / 900.
+      **O2:** does Sublime move either view after the Upgrade's `_loaded`? Log the first push after `_loaded` and
+      whether it retires a block over a lines-only layout (design §1.2's trigger). **If any own move comes, the
+      design goes back to him** (§3.2: no patch, no guard, no declaration in advance). Also O7 (a push or posted
+      callback inside the SYNTAX → CARRY-OUT gap) and O1. **Looks like:** page 400 / 900 throughout, the bar "Page
+      400 / 1321" throughout; a jump is O2.
 
 ## 7. Before release (M5), and only then
 
