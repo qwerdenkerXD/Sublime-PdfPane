@@ -356,7 +356,10 @@ The rules, stated once:
   `destinations` (`_loaded`'s remembered-page placements via `set_viewport_y`) or counts just after its write
   (`put_back`, `restore_resume_point`), landing mid-poll, still leaves `read_visible` the memo's pre-move read for one
   tick — as the notes' F6 drop misses it, unchanged by the fix; a Sublime snap after a move of ours and before
-  `read_visible`'s fresh read puts the lines' page on the bar for one tick — master read the same.
+  `read_visible`'s fresh read (a package reload's Enable or a syntax reset inside the same tick) puts the lines'
+  page on the bar for one tick, and into `pdf_pane_page` and the document's page for as long as the rows stay lines
+  (the review's scratch row: key and page 20, the bar 20 then 401) — master (always a fresh read) the same; a
+  reload's carry_out still hands on the stored 401 (R2).
 - **X-LINES-NEVER:** a view whose rows never become the pages' again keeps its stored place on the bar and writes no
   page key, as a clone in that state does on master.
 - **X-PARTIAL:** R1 drops a correct reading while a whole layout is still partial in two cases (the wait's expired
