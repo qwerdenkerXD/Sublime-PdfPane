@@ -1127,16 +1127,17 @@ class TestTheLoginShell(_Processes):
 
 
 class TestTheShellGuard(unittest.TestCase):
-    """LS-guard (xplat-fix part 2, section 0S 4): no row ever runs his real
-    login shell. clipboard_guard's one _Started wrapper refuses any argv
-    whose [1:3] is ["-l", "-c"], and any shell (by its file name, anywhere
-    in the argv) started with a login flag in any spelling, unless the
-    file name carries the fake shells' mark, with ShellGuardRefused -- not
-    an OSError, so no `except OSError` in core/ can take it for a launch
-    error -- and it does so in a renderer loaded again under a name of its
-    own. Reverts: no guard (red); a guard on this module's attribute only
-    (the reload arm red); master's ["-l", "-c"] rule alone (the spellings
-    row red: the review of xplat-rest, finding 2)."""
+    """LS-guard (xplat-fix part 2, section 0S 4): clipboard_guard's one
+    _Started wrapper refuses any argv whose [1:3] is ["-l", "-c"], and any
+    shell (by its file name, anywhere in the argv) started with one of the
+    login spellings it knows (its module docstring lists them, and the ones
+    it lets through), unless the file name carries the fake shells' mark,
+    with ShellGuardRefused -- not an OSError, so no `except OSError` in
+    core/ can take it for a launch error -- and it does so in a renderer
+    loaded again under a name of its own. Reverts: no guard (red); a
+    guard on this module's attribute only (the reload arm red); master's
+    ["-l", "-c"] rule alone (the spellings row red: the review of
+    xplat-rest, finding 2)."""
 
     def setUp(self):
         import clipboard_guard
@@ -1175,8 +1176,8 @@ class TestTheShellGuard(unittest.TestCase):
                          ["/bin/sh", "-l", "-c"])
 
     def test_every_login_spelling_is_refused(self):
-        """A login shell in any spelling is refused; a shell without a login
-        flag, a tool's own -l and a fake shell are not."""
+        """The login spellings the guard knows are refused; a shell without
+        a login flag, a tool's own -l and a fake shell are not."""
         for argv in (["/usr/bin/zsh", "-lc", "command -v mutool"],
                      ["/bin/bash", "-l", "-i", "-c", "x"],
                      ["bash", "--login", "-c", "x"],

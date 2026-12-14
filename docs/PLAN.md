@@ -515,8 +515,9 @@ message is always fixed); no timers, never over 2 s, no modes.
   Sublime itself reads the login shell's environment when it starts (SublimeHQ's changelog, builds 3143/3170/4180;
   fetched, not measured on a Mac: VERIFY LX3, a 1.0 gate). The candidate folders and PdfPane: Choose the tools… stay.
   No text PdfPane's code shows changes; README (a macOS paragraph), install.txt and the settings comment say Sublime
-  reads the login profile, and name no shell file. The login-shell guard stays, so the reverts run safely and no
-  future code runs his profile (the coordinator's call). `_Started(session=True)` has one user left, the Linux
+  reads the login profile, and name no shell file. The login-shell guard stays (the coordinator's call); it refuses
+  the login spellings it knows, not every one (*the review's fixes* below), and the LA rows' record is what catches
+  a lookup coming back. `_Started(session=True)` has one user left, the Linux
   clipboard route (`TestTheSessionPin`).
 - **§Q, findpdf's details escaped** (commit (Q) of the same spec). A quick panel's `details` are minihtml (G6 answered
   2026-12-13 on the fix, v35: the no-renderer panel's once-escaped `&<` showed literally in all 8 panel shots;
@@ -563,15 +564,33 @@ test_killable `TestTheShellGuard` (a login shell's argv given to `_Started` itse
 `TestTheSessionPin` (one session site, the clipboard route). Its reverts ran the same way (evidence in
 `xplat-rest/rev/`).
 The review's fixes (`~/.claude-scratch/pdfpane/xplat-rest/review.md`, findings 2 and 3; the coordinator's calls):
-the guard's `check_shell` refuses any shell (by its file name, anywhere in the argv: `wsl.exe -e bash -lc` too)
-started with a login flag in any spelling (`-l`, `-lc`, `-il`, `-l -i -c`, `--login`, `-o login`, a `-` argv[0]),
-besides master's `["-l", "-c"]` shape; test_killable `TestTheShellGuard` gains the spellings row. LA-none and
-LA-synctex-none also record every `_Started` argv in the row and assert that none names a shell at all. FP-esc gains
-an arm: `list_rows(first=...)` with a path no row lists (`nowhere/p&<q>.pdf`, its details escaped once, its trigger
-raw) and an orphan's annotation naming its gone main `g&<o>ne.tex`, raw. Red on the review's W2 (the darwin step
-respelled `[shell, "-lc", cmd]` with no session: the guard refuses it, and with master's guard the LA rows' record
-sees the shell), W3 (the `first` row double-escaped) and W4 (the annotation escaped); evidence in
-`xplat-rest/rev/R-*`.
+- **The LA rows' record** is the check that catches a native lookup coming back: LA-none and LA-synctex-none record
+  every `_Started` argv in the row and fail if any names a shell at all, in whatever spelling.
+- **The guard is a name check, not a barrier** (the coordinator's call, under his rule "Don't overcomplicate things
+  if there is working machinery that covers the case."). Besides master's `["-l", "-c"]` shape, `check_shell`
+  refuses an argv element whose file name is a shell's (sh, bash, zsh, dash, the ksh family, yash, ash, posh, fish,
+  csh, tcsh; a version, `.exe` or leading `-` allowed), anywhere in the argv (`wsl.exe -e bash -lc` too), when its
+  name starts with `-` or its leading option words hold `--login`, a single-dash cluster with `l` (`-l`, `-lc`,
+  `-il`, `-l -i -c`) or `-o login`, each as an argv word of its own. test_killable `TestTheShellGuard` gains the
+  spellings row.
+- **What the guard does not catch** (the review's round 2, R2-1, measured with the real shells):
+  - zsh's `+o nologin`, `--LOGIN` and `--log_in`;
+  - bash's `-O extglob -l` and `--rcfile F -l` (`--init-file` likewise);
+  - a login shell inside a `-c` string;
+  - a shell under another name (a symlink, `rbash`);
+  - by design, `su -l`, `sudo -i`, `script -qc`, `env -S` and `wsl.exe -d D` with no command.
+  The LA rows' record caught every one of the review's reverts, its `sh -c 'exec "$0" -l -c "$1"'` form (R6)
+  included. No empty-home barrier is added.
+- **FP-esc gains an arm:** `list_rows(first=...)` with a path no row lists (`nowhere/p&<q>.pdf`, its details escaped
+  once, its trigger raw), and an orphan's annotation naming its gone main `g&<o>ne.tex`, raw.
+- **Red:**
+  - the review's W2 (the darwin step respelled `[shell, "-lc", cmd]` with no session): the guard refuses it
+    (`xplat-rest/rev/R-W2.*`);
+  - W2 with only `check_shell` reverted to master's rule and `is_shell` kept (the review's faithful arm,
+    `xplat-rest/rv/rev2/R2b-W2-masterrule.SUITE.log`): LA-none and LA-synctex-none FAIL on the record
+    (`[['/usr/bin/zsh', '-lc', …]] != []`);
+  - W3 (the `first` row double-escaped) and W4 (the annotation escaped): FP-esc's new arm
+    (`xplat-rest/rev/R-W3.findpdf.log`, `R-W4.findpdf.log`).
 
 **Declared** (the design's, class 3): X-SEARCH-NO-PATH, X-TAIL-FIRST, X-WRAPPED-SIGNAL, X-MIXED-FAILED,
 X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (his answer to question 2; and F.10's statuses other than 0xC0000135 (a crash,
@@ -618,7 +637,8 @@ PATH, a set path to it, and a crashing one; the coordinator's call), run after l
   red LX3 sends question 3 back to him. Premise checked: his answer was given knowing LX3 was open. Keeping master's
   darwin step meanwhile kept its known faults, and there are no users before 1.0.
 - **C2.** The login-shell guard (clipboard_guard `check_shell`) stays, though core/ starts no shell: it makes the
-  reverts safe to run, and it keeps any future code from running his profile.
+  reverts safe to run, and it keeps any future code from running his profile. (Narrowed by the review's fixes: it
+  refuses the spellings it knows, not every one; the LA rows' record catches a lookup coming back.)
 - **C3.** The harness fakes drop `probe_login_shell=True`: no stale parameter names.
 - **C4.** `TestToolMap.resolve`, `TestUnstartable.faked` and tool_trouble_probe's tt6 macOS arm get an empty HOME,
   ENV, BASH_ENV and ZDOTDIR in place of their stubs, in every arm.
@@ -643,7 +663,10 @@ PATH, a set path to it, and a crashing one; the coordinator's call), run after l
 - **C32.** His words are only "(a) Drop it (Recommended)"; X-MAC-SLOW-PROFILE's wording is the coordinator's, from
   option (a)'s text.
 - **The review's fixes (2026-12-14).** Finding 2 (safety; it overrides C2's and spec §2.1's "the guard itself is
-  unchanged"): the guard refuses a login shell in any spelling, and the LA rows assert that no shell starts at all.
+  unchanged"): the LA rows assert that no shell starts at all, which is the check that catches a lookup coming
+  back. The guard refuses the login spellings listed above and not the ones the review's round 2 names; under his
+  rule "Don't overcomplicate things if there is working machinery that covers the case." no further patterns and
+  no empty-home barrier are added (the coordinator's call, under his rule).
   Finding 3: FP-esc's `first`/annotation arm. Finding 1: part 1's "Part 2 … is not built" gets a dated note that
   claims only the login shell and findpdf's rows ("the full path in a launch line" not checked), and this entry
   says his three questions are answered.

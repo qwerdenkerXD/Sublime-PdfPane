@@ -25,17 +25,32 @@ probe's folder through its PdfPane link (the harness).
 
 The same wrapper refuses a login shell (xplat-fix part 2, section 0S 4):
 no test ever runs his real login shell, which would read his own profile.
-core/ starts none since part 2's §L.A; the guard stays so that no revert,
-fake or future code runs his profile. Refused, with ShellGuardRefused:
-  * any argv element that names a shell (is_shell: sh, bash, zsh, dash,
-    ksh, fish, csh, tcsh, ... by its file name, a version or .exe allowed,
-    a leading "-" too) and is a login shell: its name starts with "-", or
-    the options it reads before its first operand carry a login flag in
-    any spelling (`-l`, `-lc`, `-il`, `-l -i -c`, `--login`, `-o login`);
-    so `wsl.exe -e bash -lc ...` and `env zsh -l` are refused too (the
-    review of xplat-rest, finding 2; the coordinator's call);
-  * any argv whose argv[1:3] is ["-l", "-c"] -- the shape of master's
-    login-shell run -- whatever argv[0] is named.
+core/ starts none since part 2's §L.A. The guard is a name check, not a
+barrier: it catches the common spellings below and no others. Refused,
+with ShellGuardRefused:
+  * an argv element whose file name is a shell's (is_shell: sh, bash, zsh,
+    dash, ksh, ksh93, mksh, oksh, pdksh, yash, ash, posh, fish, csh, tcsh;
+    a version, a .exe or a leading "-" allowed), anywhere in the argv
+    (`wsl.exe -e bash -lc ...`, `env zsh -l`), when its name starts with
+    "-" or the option words it reads before its first operand hold one of
+    these, each as an argv word of its own: `--login`, a single-dash
+    cluster holding l (`-l`, `-lc`, `-il`, `-l -i -c`, `-c -l`), or
+    `-o login` (any case, underscores ignored);
+  * any argv whose argv[1:3] is ["-l", "-c"] (master's login-shell run),
+    whatever argv[0] is named.
+Not caught (measured by the review of xplat-rest, round 2): zsh's
+`+o nologin` and `--LOGIN` or `--log_in`; bash's `-O extglob -l` and
+`--rcfile F -l` (`--init-file` likewise: the scan stops at the value); a
+login shell inside a `-c` string (`sh -c 'bash -l -c ...'`, `bash -c
+'exec -l bash'`, `sh -c 'exec "$0" -l -c "$1"' zsh ...`); a shell under
+another name (a symlink `mysh -lc`, `rbash -l`); and by design su -l,
+sudo -i, `script -qc 'bash -l'`, `env -S 'zsh -l'`, a Python os.system,
+and `wsl.exe -d D` with no command or `--shell-type login`. The check
+that catches a native lookup coming back, in whatever spelling, is
+test_renderer's LA-none and LA-synctex-none: they record every _Started
+argv of the macOS search and fail if any names a shell at all.
+(The coordinator's call, under his rule "Don't overcomplicate things if
+there is working machinery that covers the case.")
 ShellGuardRefused is not an OSError (so a caller's `except OSError` can
 never take it for a launch error). A file name carrying FAKE_SHELL_MARK is
 a test's own fake shell, and is let through. Every refusal is kept in
@@ -81,9 +96,10 @@ def is_shell(arg):
 
 
 def _logs_in(options):
-    """Whether a shell's leading option words carry a login flag in any
-    spelling: --login, a single-dash cluster holding l (-l, -lc, -il), or
-    -o login (zsh's option name, any case, underscores ignored)."""
+    """Whether a shell's leading option words hold one of the login flags
+    this guard knows: --login, a single-dash cluster holding l (-l, -lc,
+    -il), or -o login (any case, underscores ignored). Not every spelling:
+    see the module docstring."""
     for i, word in enumerate(options):
         if word == "--login":
             return True
