@@ -213,6 +213,12 @@ class PdfView(_Keys, sublime.ViewPhantoms):
         return (900.0, laid_out.height(self, 300000.0))
     def set_viewport_position(self, p, a=True): self.y = p[1]
     def text_point(self, r, c): return r * 12
+    # Its rows those of the extent above (the reload-place design's fixture
+    # class, 9.1): the pages' once laid out whole, none while `partial`.
+    def text_to_layout(self, pt):
+        if self.partial is not None:
+            return (0.0, 0.0)
+        return (0.0, laid_out.row_top(self, pt // 12, 0.0))
     def settings(self): return self._s
     def style(self): return {"background": "#303841"}
     _text = ""

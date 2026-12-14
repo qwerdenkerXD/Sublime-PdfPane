@@ -45,6 +45,7 @@ import sublime
 import PdfPane.core.viewer as V
 from PdfPane.core.layout import Layout
 from buffer_view import API, Phantoms, RealPhantom, RealPhantomSet
+import laid_out
 
 FAIL = []
 
@@ -102,6 +103,15 @@ class FakeView(Phantoms):
     def text_point(self, row, col):
         API["text_point"] += 1
         return row * 12
+
+    def text_to_layout(self, point):
+        """Its rows those of `extent` (the reload-place design's fixture
+        class, 9.1): the Layout's pages while the extent is the Layout's
+        whole height, laid out whole; else every point at 0, as before."""
+        whole = laid_out.height(self)
+        if self.extent is None or not whole or self.extent[1] < whole - 0.5:
+            return (0.0, 0.0)
+        return (0.0, laid_out.row_top(self, point // 12, 0.0))
 
 
 class FakeBackend:

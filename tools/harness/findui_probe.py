@@ -4657,6 +4657,9 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def layout_extent(self): return (900.0, laid_out.height(self, 9000.0))
     def set_viewport_position(self, p, a): self.y = p[1]
     def text_point(self, r, c): return r
+    # Its rows those of the extent above, laid out whole (the reload-place
+    # design's fixture class, 9.1): not every point at 0.
+    def text_to_layout(self, pt): return (0.0, laid_out.row_top(self, pt, 0.0))
     def style(self): return {"background": "#303841"}
     def run_command(self, name, args=None):
         if name == "pdf_pane_replace":

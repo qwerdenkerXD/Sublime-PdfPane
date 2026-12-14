@@ -698,13 +698,34 @@ class View(sublime.View):
         or their images are not up (write_buffer's replace before its push):
         then a line is one row, the phantoms all at one point past them, and
         a far view's y lies below every line (FINDING 2's reading)."""
-        for viewer in list(V.VIEWERS.values()):
+        for viewer in self._viewers():
             if viewer.view.buf is self.buf and viewer.layout is not None:
                 if viewer._pushed is None or self.buf.text.count(
                         "\n") != viewer.n_pages() - 1:
                     return None
                 return viewer.layout
         return None
+
+    def _viewers(self):
+        """The Viewers that may draw into this view's buffer: first the
+        ones whose tab IS this view, newest first, laid out and not closed
+        -- in VIEWERS or not, as a row may retire one from VIEWERS (84) or
+        hold a twin on the buffer -- then VIEWERS' others. The reload-place
+        design's fixture class (9.1): a laid-out extent over rows that are
+        not the pages' is no view Sublime makes."""
+        import laid_out
+        me = laid_out._raw(self)
+        mine = []
+        for ref in reversed(laid_out._MADE):
+            viewer = ref()
+            if viewer is None or getattr(viewer, "_closed", False) \
+                    or viewer.layout is None:
+                continue
+            if laid_out._raw(viewer.view) is me \
+                    and all(viewer is not m for m in mine):
+                mine.append(viewer)
+        return mine + [viewer for viewer in list(V.VIEWERS.values())
+                       if all(viewer is not m for m in mine)]
 
     def text_to_layout(self, point):
         layout = self._laid()
@@ -726,7 +747,7 @@ class View(sublime.View):
             # rows, which no Layout takes for pages: the old constant did,
             # at a chrome of 154, and a poll a row plants over the bytes
             # recalibrated by it.
-            for viewer in list(V.VIEWERS.values()):
+            for viewer in self._viewers():
                 if viewer.view.buf is self.buf and viewer.layout is not None:
                     if self.buf.text.count("\n") == viewer.n_pages() - 1:
                         return (800.0, viewer.layout.total_height())

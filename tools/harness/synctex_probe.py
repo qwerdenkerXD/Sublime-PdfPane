@@ -58,6 +58,9 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
     def layout_extent(self): return (float(WIDTH), laid_out.height(self))
     def set_viewport_position(self, pos, animate): self.scroll = pos[1]
     def text_point(self, row, col): return row
+    # Its rows those of the extent above, laid out whole (the reload-place
+    # design's fixture class, 9.1): not every point at 0.
+    def text_to_layout(self, pt): return (0.0, laid_out.row_top(self, pt, 0.0))
     def set_status(self, k, v): self._status[k] = v
     def erase_status(self, k): self._status.pop(k, None)
     def settings(self): return self._settings
