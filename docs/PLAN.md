@@ -565,8 +565,8 @@ message is always fixed); no timers, never over 2 s, no modes.
   -> `focus_view(the PDF tab)`. The dev rig measured both halves (K0 arm 4, v38, *On the dev rig (v38)* below): the
   replaced panel's `on_cancel` 1.8-3.4 ms after the new show returned, with `active_panel()` already "input"; and a
   `focus_view` with an input panel up takes the keyboard to the tab while the panel stays drawn, so typing went to the
-  read-only tab. Fix (`core/findui.py` `Prompt.cancelled`): no focus is handed back while `window.active_panel()` is
-  "input"; the search is still cleared and the mark released. An Escape reads `active_panel()` None there (K0 arm 4),
+  read-only tab. Fix (`core/findui.py` `Prompt.cancelled`; the condition and its scope the coordinator's call): no
+  focus is handed back while `window.active_panel()` is "input"; the search is still cleared and the mark released. An Escape reads `active_panel()` None there (K0 arm 4),
   so it hands the focus back as before. Row: findui_probe B4 (a panel up when the late cancel arrives: no
   `focus_view`, the keyboard stays in the panel, the search cleared); revert (the test dropped) red on B4 alone
   (`~/.claude-scratch/pdfpane/xplat-k/rev/F1.findui.log`). On a Mac, VERIFY G4 (c′) checks it.
@@ -688,6 +688,10 @@ coordinator's):
 - **X-NOTE-RELOAD:** if PdfPane reloads (an upgrade) while a note panel is open, the record is gone. Shift+enter in
   that panel is then Sublime's own, unmeasured on macOS: nothing, or Enter, whose late line puts the text in the
   console (K-8).
+B4's neighbour (class 3, one line; the coordinator's call):
+- **X-PROMPT-OTHER-PANEL:** a non-input panel (Find in Files, Replace, the console) opened over the fallback find
+  prompt still gets `hand_focus_back` from the prompt's late cancel, since `active_panel()` is not "input" there;
+  whether that cancel comes after the panel's show is unmeasured, and no row tells `!= "input"` from `is None`.
 
 **VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3, [dev rig] W1 and [dev rig] W2 (it gates F.10, which
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
@@ -762,6 +766,10 @@ after C32):
   single space between other characters stays plain; the character U+00A0 is written, the form v38 measured, not the
   `&nbsp;` entity (the review's finding 3); FQ-sp gets a rerun box on the fix in place of spec §6's "FQ-sp leaves for
   *Answered* once run"; FQ2's Works says the two spaces "show as two".
+- **B4** (his words only "Fix it (Recommended)"): the condition is `active_panel() != "input"`, the late cancel under
+  an input panel only, and it lives in `Prompt.cancelled` alone (the one core on_cancel that hands focus back;
+  `done()` is unchanged, `active_panel()` inside on_done after Enter being unmeasured). A non-input panel over the
+  prompt is declared, X-PROMPT-OTHER-PANEL.
 - **The review's fixes (2026-12-14).** Finding 2 (safety; it overrides C2's and spec §2.1's "the guard itself is
   unchanged"): the LA rows assert that no shell starts at all, which is the check that catches a lookup coming
   back. The guard refuses the login spellings listed above and not the ones the review's round 2 names; under his
