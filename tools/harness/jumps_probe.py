@@ -574,7 +574,7 @@ check("L9 a link pressed in a clone moves only the clone, to its spot",
       repr((tab_before, top(v), cp.last_position)))
 cp.landed = v.tab_place.landed = None
 cp.owed, cp.laid = None, True             # the clone laid out, as Sublime does
-cp.rows_laid = lambda: True               # its rows the pages': a reading
+cp.rows_laid = lambda fresh=False: True   # its rows the pages': a reading
 cp.reading = None
 view.y = 0.0
 clone.y = v.layout.page_top(2) + 400.0
