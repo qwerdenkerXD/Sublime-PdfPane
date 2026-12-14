@@ -537,7 +537,8 @@ core/viewer.py:13920	Viewer._poll_laid	field.on.other	place.last_anchor	P	the pl
 core/viewer.py:7038	Viewer.poll	field.on.other	place.anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:7038	Viewer.poll	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
 core/viewer.py:13923	Viewer._poll_laid	timer.any	self._follow_rewrite	B	the poll's own deferred work
-core/viewer.py:13980	Viewer._poll_laid	field.on.other	place.reader_position	P	the place of the view acted in (or each live place)
+core/viewer.py:17185	Viewer._poll_laid	field.on.other	place.restore	P	the place of the view acted in (or each live place)
+core/viewer.py:17187	Viewer._poll_laid	x.view	place.view.viewport_position	P	each live place's own view: the notes' read, then its rows test (R1, the reload-place design)
 core/viewer.py:13984	Viewer._poll_laid	field.on.other	place.landing_waits	P	the place of the view acted in (or each live place)
 core/viewer.py:13946	Viewer._poll_laid	field.on.other	place.last_position	P	the place of the view acted in (or each live place)
 core/viewer.py:7056	Viewer.poll	field.on.other	place.last_anchor	P	the place of the view acted in (or each live place)
