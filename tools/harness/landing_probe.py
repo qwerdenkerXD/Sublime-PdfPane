@@ -96,6 +96,7 @@ class LView(BufferView):
         self.partial = 2460.0
         self.bytes_h = 2000000.0        # the bytes' extent (fig's: longer)
         self.refused = None             # a whole extent settled refuses
+        self.refused_chrome = None      # ... and its rows, when they agree
         self.on_set = None
         self.layout = None              # the Viewer's, for clone rows
         self.writes = 0
@@ -144,7 +145,16 @@ class LView(BufferView):
         picture and the chrome Sublime really draws (`laid_chrome`), never
         the Viewer's Layout (attack-f3c's lesson) -- rows of line_px over
         the bytes, before its layout came, or while it is laid out only in
-        part (`refused`)."""
+        part (`refused`) -- unless the refused extent is a whole one whose
+        chrome the Layout refuses (`refused_chrome`, L8b): then its rows
+        are that extent's, the pages' at that chrome (the reload-place
+        design's fixture class, 9.1: an extent and rows that agree)."""
+        if self.refused is not None and self.layout is not None \
+                and self.refused_chrome is not None \
+                and not self.bytes_in():
+            heights = self.layout._page_heights()
+            row = min(row, len(heights) - 1)
+            return sum(heights[:row]) + row * self.refused_chrome
         if self.bytes_in() or self.whole is None or self.layout is None \
                 or self.refused is not None:
             return row * self.line_px
@@ -704,6 +714,7 @@ fresh_store(50)
 v, view = scene()
 p = v.tab_place
 view.refused = sum(v.layout._page_heights()) + N * 260.0   # chrome > 200
+view.refused_chrome = 260.0             # and its rows: that chrome's
 forward(v, 40)
 start = CLOCK[0]
 tick(v)

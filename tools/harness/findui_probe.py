@@ -604,6 +604,11 @@ def tab(window, clone_of=None):
     # would; the view's real bottom a few px above the estimate from it.
     view.extent = (800.0, v.layout.total_height())
     view.bottom_margin = 3.0
+    # And the rows that extent is the sum of: the Layout's, followed as it
+    # changes (the reload-place design's fixture class, 9.1). A callable,
+    # as Scene._apply centres by view.row_tops.
+    view.row_tops = (lambda row, v=v: v.layout.offsets()[
+        min(row, len(v.layout.offsets()) - 1)])
     v.tab_place.visible = (0, 3)                  # current_page() is 0: not the reader's
     v._ranges = [v.tab_place.visible]
     # No reload from poll(), whatever lies at the path: it reloads on ANY

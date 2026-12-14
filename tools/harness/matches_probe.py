@@ -54,7 +54,7 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sublime
-from buffer_view import BufferView, RealPhantom, BAR
+from buffer_view import BufferView, RealPhantom, BAR, LAID
 import PdfPane.core.viewer as V
 import PdfPane.core.pdfpane as P
 import PdfPane.core.findui as F
@@ -667,6 +667,9 @@ def fake_tab(window, n_pages, backend, name="fake doc.pdf", group=0,
     v.layout.set_width(800)
     v.width = 800
     view.extent = (800.0, v.layout.total_height())
+    # And the rows that extent is the sum of (the reload-place design's
+    # fixture class, 9.1): the Layout's, as laid_out reads them.
+    view.row_tops = LAID
     v.write_buffer()
     v._claim(os.stat(path))
     window.add(view, group, select)

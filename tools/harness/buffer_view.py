@@ -442,7 +442,11 @@ class BufferView(Phantoms):
 
     # A line's top in this view's layout: `row_tops(row)` where a probe says
     # how its lines lay out (a clone's rows, the tab's Layout), `LAID` for a
-    # clone laid out as the tab is (laid_out.py), else rows of line_px.
+    # clone laid out as the tab is (laid_out.py), else -- a view laid out
+    # whole (`extent` None or LAID) -- its Layout's rows too, and only a
+    # view with a constant extent of its own has rows of line_px. A fake
+    # that claims a laid-out extent over line-height rows is no view
+    # Sublime makes (the reload-place design's fixture class, its 9.1).
     row_tops = None
 
     def text_to_layout(self, point):
@@ -450,7 +454,9 @@ class BufferView(Phantoms):
         row = 0
         while row + 1 < len(starts) and starts[row + 1] <= point:
             row += 1
-        if self.row_tops is LAID:       # a clone laid out as the tab is
+        if self.row_tops is LAID or (self.row_tops is None and (
+                self.extent is None or self.extent is LAID)):
+            # Laid out whole: the pages' rows, as the extent says.
             return (0.0, laid_out.row_top(self, row, row * self.line_px))
         if self.row_tops is not None:
             return (0.0, self.row_tops(row))
