@@ -928,9 +928,10 @@ def failure_reason(rc, err, wsl=False, refusals=(1,)):
     which subprocess reports as rc < 0 and nothing else can, or an exit
     status of 128 and up, which is how Windows reports a crash (an NTSTATUS
     error, 0xC0000005 and kin, worded by status_ending) and how a shell
-    wrapper set as the tool's path reports a child killed by signal N. A lower status with a line beside it is the tool
-    failing on purpose -- mutool exits 1 for every refused page -- and the
-    line says more than the 1.
+    wrapper set as the tool's path reports a child killed by signal N. A
+    lower status with a line beside it is the tool failing on purpose --
+    mutool exits 1 for every refused page -- and the line says more than
+    the 1.
 
     Through wsl.exe (`wsl`), rc says nothing reliable about a signal.
     Measured: wsl.exe returns N itself for SIGKILL (9) and SIGTERM (15) --
