@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**105 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
+**106 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 104 boxes** — 44 for your eye (or feel),
-11 for your hands or your own setup, 9 decisions, 18 on another platform
+*Answered* like any tick. **Yours: 105 boxes** — 44 for your eye (or feel),
+12 for your hands or your own setup, 9 decisions, 18 on another platform
 (marked *(macOS)* or *(Linux)*) and 22 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -1060,6 +1060,9 @@ and tt-nt, matches_probe PZ-nt. The dev rig answered F10 on master 48d6f7e (2026
 `~/.claude-scratch/pdfpane/v36/answers.md`; *Answered*): PASS, all four arms 6/6; its look is yours, *F10's box, by
 your eye* (PLAN *Cross-platform fixes, part 2*, *On the dev rig (v36)*).
 
+The Windows-status wording (PLAN *The Windows-status wording*, branch `winstatus`) adds *A missing DLL in a Command
+Prompt*, for your hands: it checks README's new sentence, which is unmeasured. Headless: test_renderer WS-a and WS-b.
+
 The dev rig answered W1 and W2 on master 7874807 (2026-12-13, 4215 ×2 + 4213, v32;
 `~/.claude-scratch/pdfpane/v32/answers.md`; *Answered*). W1's directory arm differs from `spawn_sees` (v32-W1E, PLAN
 *Cross-platform fixes, part 2*: class 3, declared X-WALK-DIR). G6 found that the no-renderer panel never shows (v32-F1, PLAN *Cross-platform
@@ -1223,6 +1226,15 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       Ubuntu-24.04's mutool (the Windows mutool could not be used; slower saves of large PDFs)", in (3) "…
       (mutool_path does not work; slower saves of large PDFs)". **Tell me** whether the box reads whole and well, and
       whether (3)'s long path is all right.
+- [ ] **A missing DLL in a Command Prompt** (winstatus, F7; README's sentence "When PdfPane says a Windows tool
+      ended with "a missing DLL", running that tool by its full path with `-v` in a Command Prompt shows Windows'
+      own message naming the DLL", unmeasured). A copy of v36's F10 fake lies on WSL's side: a 1 KB mutool.exe that
+      imports `zzpdfpane-missing.dll`, a DLL that exists nowhere. Open a Command Prompt (Win+R, `cmd`, Enter) and
+      run, with the quotes:
+      `"\\wsl.localhost\Ubuntu-24.04\home\franz\.claude-scratch\pdfpane\winstatus\missing-dll\mutool.exe" -v`.
+      **Works:** Windows' own message, a box or a line in the Command Prompt, names `zzpdfpane-missing.dll`. Close
+      the box with OK. **Send:** the message's title and text (a picture is fine), or that nothing named the DLL.
+      README's sentence rests on your answer.
 - [ ] **G6's panel, by your eye** (the dev rig's rerun on the fixed build, master 523a927, its measured half
       *Answered*; v32-F1). The crop `~/.claude-scratch/pdfpane/v35/shots/g6-panel-crop.png` (pixel-identical in all
       8 panel shots, 4 runs × 2, both builds, with the probe's hook and without, and to v32's replay crop); the full

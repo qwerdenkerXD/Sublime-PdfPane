@@ -106,6 +106,101 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The Windows-status wording: a native status in hex wherever a run ends, and in the JavaScript check (winstatus)  *(built 2026-12-14, branch `winstatus`)*
+
+**What and why.** His decision 2026-12-14: "as recommended". The spec is `~/.claude-scratch/pdfpane/winstatus/spec.md`.
+It comes from the open threads' deferred item of 2026-12-13, *Windows-status wording outside step (e)*, and from
+`~/.claude-scratch/pdfpane/xplat-e/attack-truth.md` F5-F7 and the side note in `xplat-e/speccheck.md` (the decimal).
+Step (e) (F.10, *Cross-platform fixes, part 2*) taught the `-v` probe to say a Windows exit status in hex with its
+name. A run that ended the same way still said "exited with status 3221225477", and a JavaScript check that ended
+the same way said "no output".
+
+**Built.**
+- **(a) A native Windows status in hex.** `run_ending` words a native rc that `is_windows_status` matches (an NTSTATUS
+  error, 0xC0000000-0xFFFFFFFF with bit 28 clear) as `status_ending`'s "ended with status 0xC0000005, a crash". It
+  uses the probe's hex and name: 0xC0000135 "a missing DLL", 0xC0000005 and 0xC0000409 "a crash", any other status
+  bare ("ended with status 0xC000007B"). `failure_reason` still puts it first ("ended with status 0xC0000005, a
+  crash | <line>"). Every text built from those two follows: a render's page reason (both backends, the batch and
+  the page-by-page fallback), a tint page the script never named, `_redraw_missing`'s print pages, a print's
+  PRINT_WRITE reason (`_print_run` and the MuPDF JPEG step), and the links and marks reads' RendererError. Every
+  other ending is unchanged byte for byte: signals, statuses below the range or with bit 28 set, a timeout, a
+  launch failure, and any run through wsl.exe, whose status is wsl.exe's own (X-WSL-STATUS). There is no OS check,
+  because only Windows produces such an rc.
+- **(b) F6, the JavaScript check's status.** `MuPdfBackend.usable`: a native check (`mode != "wsl"`) ending with a
+  Windows status says it in place of "no output". With a line beside it, the status comes first, then the first
+  line, joined by REASON_SEP: "PdfPane: ignoring a mutool that failed its JavaScript check: ended with status
+  0xC0000005, a crash" or "...: ended with status 0xC0000409, a crash | error: boom". The texts built from
+  `unusable_line` follow with no edit of their own: the trouble entry, the tool map's UNUSABLE phrase ("Windows has
+  a mutool that failed its JavaScript check: ended with status 0xC0000005, a crash"), ENTRY_WRONG's line and
+  Status' part. tool_trouble's short form "mutool failed its JavaScript check" and the remedy "Replace …" are
+  unchanged, and so are `js_ran` (True) and the UNUSABLE verdict.
+- **One writer.** `is_windows_status(rc)` is the predicate `_probe_failure` had inline, and `_probe_failure` calls
+  it now. `_status_said(rc)` writes the hex (0x and eight upper-case digits) and the name, and `_status_words`,
+  `status_ending` and therefore every text read it. `ENDED_STATUS` = "ended with status %s", and `STATUS` and
+  `STATUS_AFTER_VERSION` are built from it. `_status_words`' texts are byte-identical to master's: 144 texts
+  compared, none different (`~/.claude-scratch/pdfpane/winstatus/logs/status-words-identical.log`).
+
+**Rows.** test_renderer `TestFailureReason`: WS-a `test_ws_a_a_native_windows_status_reads_in_hex` (0xC0000005,
+0xC0000135, 0xC0000409, unnamed 0xC000007B, the edges 0xC0000000 and 0xE0434352), WS-a
+`test_ws_a_every_other_ending_is_unchanged` (-9, -11, 1, 3, 255, bit 28 set, below and above the range, a timeout, a
+launch failure, wsl runs in decimal and "(exit N)"), WS-a `test_ws_a_the_routes_built_from_it_say_it_too` (a native
+render's page, the wsl render's decimal, a native tint page, `_print_run`'s PRINT_WRITE detail natively and through
+wsl). The one old decimal assertion (`test_a_death_is_said_first_whatever_else_was_said`) now reads "ended with
+status 0xC0000005, a crash | a". `TestNativeFailed`: WS-b `test_ws_b_a_native_check_that_ends_with_a_status`, WS-b
+`test_ws_b_every_other_check_is_unchanged` (wsl's "no output" and line, rc 1, bit 28 set, a timeout with `js_ran`
+False), WS-b `test_ws_b_the_tool_map_says_the_status` (win32: the native UNUSABLE phrase, remedy and trouble, with
+WSL's default distribution's check through wsl.exe still "no output"). **Red:** under each revert, with pycache
+purged and PYTHONDONTWRITEBYTECODE=1 (`~/.claude-scratch/pdfpane/winstatus/logs/reverts.log`):
+- run_ending without its status branch reddens WS-a hex, WS-a routes and the updated death row;
+- without `not wsl` reddens WS-a unchanged and WS-a routes;
+- the hex as `%#x` reddens every hex row, F-nt-names and F-nt-ver;
+- usable() without its branch reddens WS-b status and WS-b map;
+- without `mode != "wsl"` reddens WS-b unchanged and WS-b map;
+- the line before the status reddens WS-b status.
+
+Master's whole renderer.py fails the five new-text rows and passes the two "unchanged" rows, F-nt-names and F-nt-ver.
+
+**F5, measured: no code.** The real WinGet mutool.exe 1.28.5 was run from WSL by interop
+(`~/.claude-scratch/pdfpane/winstatus/f5/measure_nul.py`, `logs/f5-measure.log`, 2026-12-14). Its `-v` wrote 0 bytes
+to stdout and `mutool version 1.28.5\r\n` to stderr. Its `run` of `print("ok")` wrote `ok\r\n`. There was no NUL in
+either, three times each. No Windows synctex exists here. No Windows Poppler is installed through WinGet either:
+WinGet's Packages folder holds only mutool and FFmpeg. Other places were not searched.
+
+**Declared** (class 3, one line each; the coordinator's wording):
+- **X-NUL-STDOUT** (F5, model-only): a native tool whose `-v` writes a NUL in its first 64 bytes of stdout reads
+  as WSL's own diagnostic (FAILED, "Windows could not be asked: …"), as before. No real tool is known to do it:
+  the WinGet mutool.exe 1.28.5 writes no NUL for `-v` or a `run` (measured above).
+- **X-DECIMAL-ELSEWHERE:** two more native texts still put a Windows status in decimal, under the spec's "no other
+  wording". One is a native synctex's SyncProblem "exited with code 3221225477" (viewer.py, `run_synctex`), shown
+  in Status' SyncTeX part. The other is the save's "mutool did not report saving the annotations (rc=3221225477)".
+  The other "rc=%s" texts are wsl.exe runs (the W1 working copy and Save As's scratch folder).
+- **X-WSL-JS-STATUS:** through wsl.exe a JavaScript check's status is wsl.exe's own and reads "no output" or the
+  line, as before (X-WSL-STATUS's reasoning).
+
+**VERIFY.** §32 gains *A missing DLL in a Command Prompt*, a box for his hands. It checks README's new sentence,
+which is unmeasured: F7 found that a Command Prompt's default error mode was never measured, and v32/v36 measured
+only Sublime's error mode 0x8001, with no box. The fake is v36's F10 `missing_dll.exe` (1024 B, PE32+, imports
+`zzpdfpane-missing.dll`; sha256 9fdc444e…6618). Its copy is `~/.claude-scratch/pdfpane/winstatus/missing-dll/mutool.exe`,
+on WSL's side only, and must stay there until he answers.
+
+**README.** One sentence, in the paragraph on tool paths that do not run ("on Windows one that does not run counts
+as none there"). It tells him to run the tool by its full path with `-v` in a Command Prompt, which shows Windows'
+own message naming the DLL. It names no install command.
+
+**Calls** (the implementer's, under the spec; his to overrule):
+- **W1.** (b) is native only (`mode != "wsl"`), as (a) is. Premise: the spec checker found that a WSL mutool cannot
+  return an rc above 255, so a status there is wsl.exe's crash and would be blamed on mutool.
+- **W2.** The separator is REASON_SEP (" | "), as `failure_reason` uses, and the line kept is the first, as before.
+- **W3.** The predicate is pulled out as `is_windows_status`, and `ENDED_STATUS` is shared by the three status
+  texts (DRY).
+- **W4.** The non-render routes (print, links, marks, `_redraw_missing`) change with (a), because they are built
+  from it. A print row pins one of them.
+- **W5.** The other decimal sites are declared (X-DECIMAL-ELSEWHERE), not changed.
+- **W6.** The fake is kept as `mutool.exe`, so the box's command reads like the README's sentence. The README says
+  "by its full path", because a Command Prompt's PATH may find another copy (F7).
+- **W7.** The box is his and not [dev rig], as the spec says. The dev rig's read-only box tooling (v36's
+  `boxdiag.ps1`) could read a Command Prompt's loader box, but the spec gives it to him.
+
 ## The no-renderer quick panel shows: Sublime refused its rows (v32-F1)  *(built 2026-12-13, branch `fix5`)*
 
 **The finding** (the dev rig's v32 batch, VERIFY §32 G6, 3/3 on 4215 ×2 + 4213, master 7874807; record

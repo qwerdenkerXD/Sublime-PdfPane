@@ -255,7 +255,9 @@ keyed by the distribution's name (`{"Debian": "/opt/mupdf/bin/mutool"}`).
 same side. A path that does not run is said in the console, in
 **PdfPane: Status**, and wherever the missing tool is reported. Off Windows PdfPane does not fall back to another copy of
 the tool; on Windows one that does not run counts as none there, and the
-other side's is used. PdfPane looks for mutool and Poppler again when
+other side's is used. When PdfPane says a Windows tool ended with "a
+missing DLL", running that tool by its full path with `-v` in a Command
+Prompt shows Windows' own message naming the DLL. PdfPane looks for mutool and Poppler again when
 `"backend"` or a tool path it reads changes, and for synctex at its next use
 after `"synctex"` or a synctex path changes; a restart looks again for all.
 A tab keeps the tool it opened with. Once another is set or found for its
