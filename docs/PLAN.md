@@ -320,7 +320,10 @@ The rules, stated once:
   a y PdfPane writes into the tab is a Layout y).
 - **M (the memo rule).** Inside a poll, at most one fresh rows test per place, asked after the notes' viewport read;
   later readers in the poll take that answer from the memo. The tab's readers that store or show take the notes'
-  own read (the notes; `read_visible`, and through it `remember_place` and the bar). A clone's after-tests that
+  own read (the notes; `read_visible`, and through it `remember_place` and the bar) — `read_visible` only while no
+  move of ours came since it (the place's `destinations` as the notes took it, before their read; it counts every
+  `_scroll_to`, `put_back` and `restore_resume_point`); after one it reads the viewport now, a y PdfPane wrote. Fixed
+  so by his decision, 2026-12-14 ("as recommended"; it was X-MEMO-MOVE, declared). A clone's after-tests that
   follow a rows read are fresh (`reader_anchor`, `read_visible`'s clone branch: NO-CLONE3 F2). Outside a poll every
   test is fresh.
 - **R2.** `carry_out` writes each live place's pair from its stored reading, `resume_point_of(last_anchor,
@@ -349,10 +352,11 @@ The rules, stated once:
 - **X-MEMO-ADOPT** (M's gap): a re-layout landing inside one poll after the notes' test gives the adoption's anchors
   (and `window_wanted`'s `_place_ys`) a reading of the lines; held and restored only if that adoption moves the rows.
   Master reads them the same way.
-- **X-MEMO-MOVE** (M's second gap, the build review's F1; the coordinator's call under his severity rule): a move of
-  ours (PgDn, goto) on the UI thread that lands between the poll's notes read and its `sync_wanted` leaves
-  `read_visible`'s memo read on the old page for one tick (the bar, `pdf_pane_page`, places.json, the wanted range);
-  the next tick (≤ 120 ms) heals it. Master re-read the viewport there. Pinned by snap_probe's X-MEMO-MOVE.
+- **X-MEMO-MOVE's rest** (M's fresh read after a move of ours): writes that count no `destinations` (`_loaded`'s
+  remembered-page placements via `set_viewport_y`) or count just after their write (`put_back`,
+  `restore_resume_point`), and a Sublime snap between our move and that fresh read in the same tick, still give
+  `read_visible` one tick's stale or lines reading; each needs two events inside one 120 ms tick, as for the notes' F6
+  drop; master did the same.
 - **X-LINES-NEVER:** a view whose rows never become the pages' again keeps its stored place on the bar and writes no
   page key, as a clone in that state does on master.
 - **X-PARTIAL:** R1 drops a correct reading while a whole layout is still partial in two cases (the wait's expired
@@ -385,10 +389,11 @@ an incomplete layout holds the stored anchor (`keep_anchor`), unmeasured on the 
 - `Place.qualifies`, `Place.settle`: `self.tab or self.rows_laid()` (the gate's exemption, behaviour unchanged).
 - `Place._note`: `self.tab or self.rows_laid()` (the destinations' exemption).
 - `Place.reader_anchor`: its after-test `rows_laid(fresh=not self.tab)`.
-- `Place.read_visible`: the tab's top from the notes' read (`("read", id)` in the memo) inside a poll; the clone's
-  after-test fresh.
+- `Place.read_visible`: the tab's top from the notes' read (`("read", id)` in the memo, `(moved, position)`) inside
+  a poll while `destinations == moved`, otherwise read now; the clone's after-test fresh.
 - `Viewer._poll_laid`'s notes: `reads()` split around the read — laid, owed and the buffer before it, the viewport
-  (or a pending restore's target) read, then `rows_laid(fresh=True)`, the read put in the memo.
+  (or a pending restore's target) read, then `rows_laid(fresh=True)`, the read put in the memo with the
+  `destinations` count taken before it.
 - `Place.handoff_pair(stored=False)`, `Place.write_handoff(stored=False)`; `carry_out` calls
   `write_handoff(stored=True)`, its only caller that does.
 - Docstrings: `reads`, `rows_laid`, `qualifies`, `_note`, `shown_page` ("the tab's rows_laid() being True by
@@ -420,7 +425,7 @@ fake that answers rows from the Viewer's own Layout; pgfmanual's shape, the tab 
 | MEMO-CLONE (+ A1c) | a clone's rows lines after the notes: key 900 | the clone's after-test from the memo: 901 |
 | native row 81 | green | `reader_anchor`'s after-test from the memo: the clone to p. 68 |
 | idle I2 | ≤ 15 API calls (15) | M dropped (the rows memo and the notes' read): 37; the rows memo only: 33 |
-| X-MEMO-MOVE (pin, declared) | a PgDn or a goto of ours inside a poll, after the notes' read: for one tick the key, bar, document's page and shown page name 400 while the anchor is 401 (600); the next tick all 401 (600) | — (master: 401 and 600 at once) |
+| X-MEMO-MOVE | a PgDn or a goto of ours inside a poll, after the notes' read: in that same tick the key, bar, document's page, shown page and anchor all 401 (600); the next tick too | the memo read used unconditionally: 400 for one tick, the anchor 401 (600) |
 | CP-15 (pin) | the tab's rows tests: PgDn ≤ 8, zoom ≤ 10, a wheel's redraw ≤ 2, a poll ≤ 1 (8 / 10 / 2 / 1; master 0) | — |
 | RS-3, RS-3b | the hook on the notes' read, whoever makes it (shape-free) | the torn drop removed: both red |
 | RS-13 carry_out clones (pin) | a tick after the wheels: green | — (R2 out stays green; without its tick red, R2's price) |
