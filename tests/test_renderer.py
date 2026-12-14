@@ -4508,7 +4508,106 @@ class TestFailureReason(unittest.TestCase):
         self.assertEqual(renderer.failure_reason(137, "error: bad a\n"),
                          "exited with status 137 | bad a")
         self.assertEqual(renderer.failure_reason(3221225477, "error: a\n"),
-                         "exited with status 3221225477 | a")
+                         "ended with status 0xC0000005, a crash | a")
+
+    # -- winstatus (a): a native Windows exit status in hex, as the probes
+    # say it (_status_said), never the decimal 3221225477.
+
+    def test_ws_a_a_native_windows_status_reads_in_hex(self):
+        """WS-a: a native run ending with an NTSTATUS error (bit 28 clear)
+        is "ended with status 0x…, <name>", the name as the probes give it,
+        bare for an unnamed one; first, before any line. Reverts: run_ending
+        without its status branch (the decimal); the hex not 0x%08X."""
+        for rc, said in ((0xC0000005, "0xC0000005, a crash"),
+                         (0xC0000135, "0xC0000135, a missing DLL"),
+                         (0xC0000409, "0xC0000409, a crash"),
+                         (0xC000007B, "0xC000007B"),
+                         (0xC0000000, "0xC0000000"),
+                         (0xE0434352, "0xE0434352")):
+            with self.subTest(rc=hex(rc)):
+                want = "ended with status " + said
+                self.assertEqual(renderer.run_ending(rc, ""), want)
+                self.assertEqual(renderer.run_ending(rc, "error: a\n"), want)
+                self.assertEqual(renderer.failure_reason(rc, ""), want)
+                self.assertEqual(renderer.failure_reason(rc, None), want)
+                self.assertEqual(
+                    renderer.failure_reason(rc, "warning: x\nerror: a\n"
+                                            "error: b\n"),
+                    want + " | a | b")
+                self.assertEqual(renderer.status_ending(rc), want)
+
+    def test_ws_a_every_other_ending_is_unchanged(self):
+        """WS-a's other side, byte for byte as before: signals, statuses 1,
+        3, 255, a status with bit 28 set (a program's own exit(-n)) and one
+        past the range, a timeout, a launch failure, a clean exit; and
+        through wsl.exe a Windows status is wsl.exe's own, in decimal
+        (X-WSL-STATUS). Revert: the status branch without its `not wsl`
+        gate (the wsl rows red)."""
+        for rc, want in ((-9, "killed by signal 9"),
+                         (-11, "killed by signal 11"),
+                         (1, "exited with status 1"),
+                         (3, "exited with status 3"),
+                         (255, "exited with status 255"),
+                         (0xD0000001, "exited with status 3489660929"),
+                         (0xFFFFFFFF, "exited with status 4294967295"),
+                         (0xBFFFFFFF, "exited with status 3221225471"),
+                         (0x100000005, "exited with status 4294967301"),
+                         (0, None)):
+            with self.subTest(rc=rc):
+                self.assertEqual(renderer.run_ending(rc, ""), want)
+                self.assertEqual(renderer.failure_reason(rc, ""), want)
+        self.assertEqual(renderer.failure_reason(1, "error: bad a\n"),
+                         "bad a")
+        self.assertEqual(renderer.failure_reason(255, "error: bad a\n"),
+                         "exited with status 255 | bad a")
+        self.assertEqual(renderer.run_ending(-1, "TIMED OUT after 120s: m"),
+                         "timed out after 120s")
+        err = "FileNotFoundError: [Errno 2] No such file or directory: 'x'"
+        self.assertEqual(renderer.run_ending(-1, err), err)
+        for rc in (0xC0000005, 0xC0000135, 0xC000007B):
+            with self.subTest(wsl=hex(rc)):
+                self.assertEqual(renderer.run_ending(rc, "", wsl=True),
+                                 "exited with status %d" % rc)
+                self.assertEqual(renderer.failure_reason(rc, "", wsl=True),
+                                 "exited with status %d" % rc)
+                self.assertEqual(
+                    renderer.failure_reason(rc, "error: a\n", wsl=True),
+                    "a (exit %d)" % rc)
+
+    def test_ws_a_the_routes_built_from_it_say_it_too(self):
+        """WS-a's routes: a native render's page reason, a native tint
+        page the script never named, and a print's write failure
+        (PRINT_WRITE) all carry the hex words; the same render through
+        wsl.exe keeps the decimal. Revert: run_ending without its status
+        branch."""
+        want = "ended with status 0xC0000005, a crash"
+        native = MuPdfBackend({"mutool": renderer.ToolSpec(
+            "mutool", ["mutool"], "native", "mutool 1.23")})
+        self._faking_run_bytes([(0xC0000005, b"", "")])
+        got = native.render(SLIDES, [2], 200, page_count=4)
+        self.assertEqual(got.reasons, {2: want})
+        wsl_mupdf = MuPdfBackend({"mutool": renderer.ToolSpec(
+            "mutool", ["mutool"], "wsl", "mutool 1.23")})
+        wsl_mupdf.path = lambda p: p
+        got = wsl_mupdf.render(SLIDES, [2], 200, page_count=4)
+        self.assertEqual(got.reasons, {2: "exited with status 3221225477"})
+        native._run_js = lambda *a, **kw: (0xC0000135, "", "")
+        got = native.render_tinted(SLIDES, [1], 120, 0, 0, page_count=4)
+        self.assertEqual(got.reasons,
+                         {1: "ended with status 0xC0000135, a missing DLL"})
+
+        class Runner:
+            def run(self, argv, timeout=None):
+                return 0xC0000005, "", "error: cannot write 'x.pnm'\n"
+        with self.assertRaises(renderer.PrintFailed) as caught:
+            renderer._print_run(Runner(), ["mutool"], 10, False)
+        self.assertEqual(caught.exception.words, renderer.PRINT_WRITE)
+        self.assertEqual(caught.exception.detail,
+                         want + " | cannot write 'x.pnm'")
+        with self.assertRaises(renderer.PrintFailed) as caught:
+            renderer._print_run(Runner(), ["mutool"], 10, True)
+        self.assertEqual(caught.exception.detail,
+                         "cannot write 'x.pnm' (exit 3221225477)")
 
     def test_a_deliberate_exit_lets_its_line_speak(self):
         """mutool exits 1 for every page it refuses; the status says
@@ -10361,6 +10460,105 @@ class TestNativeFailed(unittest.TestCase):
         self.assertEqual(got["entries"], [(
             "pdfinfo", None, None, "PdfPane: could not use the Windows "
             "pdfinfo (it %s)." % _NT_DLL, "broken")])
+
+    # ---- winstatus (b), F6: a JavaScript check that ends with a status
+
+    def js_check(self, mode, answer):
+        """MuPdfBackend.usable() of a `mode` mutool whose check answers
+        `answer` (rc, out, err): (usable, unusable_line, js_ran, console)."""
+        backend = MuPdfBackend({"mutool": renderer.ToolSpec(
+            "mutool", ["mutool"], mode, "mutool 1.28.5")})
+        backend._run_js = lambda *a, **k: answer
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            usable = backend.usable()
+        return (usable, getattr(backend, "unusable_line", None),
+                getattr(backend, "js_ran", None), out.getvalue())
+
+    def test_ws_b_a_native_check_that_ends_with_a_status(self):
+        """WS-b (F6): a native check ending with an NTSTATUS error says the
+        status, not "no output"; with a line beside it, the status first,
+        then the line (REASON_SEP); unnamed bare. js_ran stays True.
+        Revert: usable() without its status branch ("no output")."""
+        head = "PdfPane: ignoring a mutool that failed its JavaScript check: "
+        for answer, want in (
+                ((0xC0000005, "", ""), "ended with status 0xC0000005, a crash"),
+                ((0xC0000135, "", "  \n"),
+                 "ended with status 0xC0000135, a missing DLL"),
+                ((0xC000007B, "", ""), "ended with status 0xC000007B"),
+                ((0xC0000409, "", "error: boom\nerror: more\n"),
+                 "ended with status 0xC0000409, a crash | error: boom"),
+                ((0xC0000005, "half\n", ""),
+                 "ended with status 0xC0000005, a crash | half")):
+            with self.subTest(answer=answer):
+                usable, line, js_ran, console = self.js_check("native",
+                                                              answer)
+                self.assertFalse(usable)
+                self.assertEqual(line, head + want)
+                self.assertIs(js_ran, True)
+                self.assertEqual(console, line + "\n")
+
+    def test_ws_b_every_other_check_is_unchanged(self):
+        """WS-b's other side, byte for byte as before: through wsl.exe a
+        status is wsl.exe's own ("no output" / the line); a native rc 1, a
+        bit-28-set status, a timeout. Revert: the status branch without its
+        `mode != "wsl"` gate (the wsl rows red)."""
+        head = "PdfPane: ignoring a mutool that failed its JavaScript check: "
+        for mode, answer, want, ran in (
+                ("wsl", (0xC0000005, "", ""), "no output", True),
+                ("wsl", (0xC0000005, "", "error: boom\n"), "error: boom",
+                 True),
+                ("native", (1, "", ""), "no output", True),
+                ("native", (1, "", "unknown command: run\n"),
+                 "unknown command: run", True),
+                ("native", (0xD0000001, "", ""), "no output", True),
+                ("native", (3, "x\n", ""), "x", True),
+                ("native", (-1, "", "TIMED OUT after 20s: mutool\nmore"),
+                 "TIMED OUT after 20s: mutool", False)):
+            with self.subTest(mode=mode, answer=answer):
+                usable, line, js_ran, _ = self.js_check(mode, answer)
+                self.assertFalse(usable)
+                self.assertEqual(line, head + want)
+                self.assertIs(js_ran, ran)
+
+    def test_ws_b_the_tool_map_says_the_status(self):
+        """WS-b's map: win32, the native mutool answers -v and its check
+        ends 0xC0000005 with nothing written: UNUSABLE, "Windows has a
+        mutool that failed its JavaScript check: ended with status
+        0xC0000005, a crash" (a search names no file), its remedy
+        unchanged; the trouble line and
+        short form. WSL's default distribution's check, faked the same, is
+        through wsl.exe: "no output", as before. Revert: usable() without
+        its status branch."""
+        answers = [(["mutool", "-v"], _OK)] + _NT_D
+        with _on("win32", answers) as (runs, lines, asked), \
+                mock.patch.object(renderer.MuPdfBackend, "_run_js",
+                                  lambda *a, **k: (0xC0000005, "", "")):
+            found = renderer.resolve({"distro": None, "own": {},
+                                      "maps": {}})
+            own = renderer._verdict(found.verdicts[0])
+            wsl_own = renderer._verdict(found.verdicts[1])
+            phrase = renderer.verdict_phrase(own, "Windows")
+            remedy = renderer.verdict_remedy(own, "Windows")
+            short = renderer.tool_trouble(found.trouble)
+        words = ("ignoring a mutool that failed its JavaScript check: ended "
+                 "with status 0xC0000005, a crash")
+        self.assertEqual(own[:5], ("Windows", "mutool", "unusable", words,
+                                   ""))
+        self.assertEqual(phrase, "Windows has a mutool that failed its "
+                         "JavaScript check: ended with status 0xC0000005, a "
+                         "crash")
+        self.assertEqual(remedy, "Replace the Windows mutool, or choose "
+                         "another mutool (PdfPane: Choose the tools\u2026).")
+        self.assertEqual(wsl_own[2:4], (
+            "unusable", "ignoring a mutool that failed its JavaScript check: "
+            "no output"))
+        self.assertEqual([tuple(e)[3:] for e in found.trouble], [
+            ("PdfPane: " + words, "unusable"),
+            ("PdfPane: ignoring a mutool that failed its JavaScript check: "
+             "no output", "unusable")])
+        self.assertEqual(short, "mutool failed its JavaScript check")
+        self.assertIn("PdfPane: " + words + "\n", lines.getvalue())
 
     def test_f_nt_norend_no_renderer_names_the_status(self):
         """F-nt-norend: review F3's world ("backend": "mupdf", WSL's default

@@ -889,12 +889,15 @@ def run_ending(rc, err, wsl=False):
     """How a run ended, as a reason, from rc and run_bytes' own words only.
 
     "timed out after 120s", the launch failure run_bytes reports, "killed by
-    signal 9", "exited with status 1" -- or None for a clean exit. Never a
-    line the tool wrote: this is what may be said about a page the tool did
-    not mention, where its stderr may be about another page.
+    signal 9", "exited with status 1", a native Windows exit status as
+    status_ending words it ("ended with status 0xC0000005, a crash") -- or
+    None for a clean exit. Never a line the tool wrote: this is what may be
+    said about a page the tool did not mention, where its stderr may be
+    about another page.
 
     `wsl`: the tool ran through wsl.exe, whose status cannot be read as a
-    signal (see failure_reason), so any non-zero rc is only a status.
+    signal (see failure_reason), so any non-zero rc is only a status, in
+    decimal: a Windows status there is wsl.exe's own (X-WSL-STATUS).
     """
     if timed_out(err):
         return err.split(":", 1)[0].lower()     # "TIMED OUT after 120s: ..."
@@ -902,6 +905,8 @@ def run_ending(rc, err, wsl=False):
         return err.strip().splitlines()[0]
     if rc and rc < 0 and not wsl:
         return "killed by signal %d" % -rc
+    if not wsl and is_windows_status(rc):
+        return status_ending(rc)
     if rc:
         return "exited with status %d" % rc
     return None
@@ -915,14 +920,15 @@ def failure_reason(rc, err, wsl=False, refusals=(1,)):
     "too many separations"; several lines are joined with REASON_SEP.
 
     A timeout reads as one ("timed out after 120s"). Without any line, the
-    ending alone ("killed by signal 9", "exited with status 3").
+    ending alone ("killed by signal 9", "exited with status 3", "ended with
+    status 0xC0000005, a crash").
 
     Natively, a death is always said, and FIRST, so that no non-fatal line
     can hide it and the console's cut never takes it: killed by a signal,
     which subprocess reports as rc < 0 and nothing else can, or an exit
-    status of 128 and up, which is how Windows reports a crash (0xC0000005
-    and kin) and how a shell wrapper set as the tool's path reports a child
-    killed by signal N. A lower status with a line beside it is the tool
+    status of 128 and up, which is how Windows reports a crash (an NTSTATUS
+    error, 0xC0000005 and kin, worded by status_ending) and how a shell
+    wrapper set as the tool's path reports a child killed by signal N. A lower status with a line beside it is the tool
     failing on purpose -- mutool exits 1 for every refused page -- and the
     line says more than the 1.
 
@@ -2098,9 +2104,11 @@ EXITED = "exited with code %d"
 #: and could not work: a missing DLL, a crash, a fail-fast. W2 measured the
 #: three named here, with no box under Sublime's error mode 0x8001; any
 #: other status is shown bare (0xC000007B too: a damaged image gives it as
-#: well). The words come from _status_words alone.
-STATUS = "ended with status %s before it answered"
-STATUS_AFTER_VERSION = "printed its version, then ended with status %s"
+#: well). The hex and its name come from _status_said alone; a probe's
+#: words from _status_words, a run's ending from status_ending.
+ENDED_STATUS = "ended with status %s"
+STATUS = ENDED_STATUS + " before it answered"
+STATUS_AFTER_VERSION = "printed its version, then " + ENDED_STATUS
 STATUS_NAMES = {0xC0000135: "a missing DLL",          # STATUS_DLL_NOT_FOUND
                 0xC0000005: "a crash",                # ACCESS_VIOLATION
                 0xC0000409: "a crash"}                # every __fastfail
@@ -2113,19 +2121,41 @@ TAIL_WIDTH = 200
 _CONTROL_RE = re.compile("[\x00-\x1f\x7f]")
 
 
-def _status_words(rc, version=False):
-    """A Windows exit status's words (F.10), the one writer of its hex
-    (0x and eight upper-case digits) and its name: "ended with status
-    0xC0000135, a missing DLL, before it answered", bare for a status
-    with no name; after a version (T11) "printed its version, then ended
-    with status 0xC0000005, a crash"."""
+def is_windows_status(rc):
+    """Is `rc` a Windows exit status (F.10): an NTSTATUS error,
+    0xC0000000 <= rc <= 0xFFFFFFFF with bit 28 clear? A program's own
+    exit(-n) has bit 28 set: it answered on purpose. Only Windows produces
+    one; a caller asks it of a native run only (through wsl.exe a status
+    is wsl.exe's own, X-WSL-STATUS)."""
+    return rc is not None and 0xC0000000 <= rc <= 0xFFFFFFFF \
+        and not rc & 0x10000000
+
+
+def _status_said(rc):
+    """A Windows exit status as every text says it, the one writer of its
+    hex (0x and eight upper-case digits) and its name: "0xC0000135, a
+    missing DLL", bare "0xC000007B" for a status with no name."""
     said = "0x%08X" % rc
     name = STATUS_NAMES.get(rc)
-    if name:
-        said += ", " + name
+    return said + ", " + name if name else said
+
+
+def _status_words(rc, version=False):
+    """A Windows exit status's words for a probe (F.10): "ended with
+    status 0xC0000135, a missing DLL, before it answered", bare for a
+    status with no name; after a version (T11) "printed its version, then
+    ended with status 0xC0000005, a crash"."""
+    said = _status_said(rc)
     if version:
         return STATUS_AFTER_VERSION % said
-    return STATUS % (said + "," if name else said)
+    return STATUS % (said + "," if rc in STATUS_NAMES else said)
+
+
+def status_ending(rc):
+    """A native run that ended with a Windows exit status, as its ending
+    (winstatus): "ended with status 0xC0000005, a crash" -- run_ending's
+    and the JavaScript check's words, never the decimal 3221225477."""
+    return ENDED_STATUS % _status_said(rc)
 
 
 def _signal_name(number):
@@ -2242,9 +2272,9 @@ def _probe_failure(rc, out, err, how, timeout=None, name=None, native=False):
     A `native` run's (argv[0] not wsl.exe; xplat-fix part 2, F.3 item 1)
     says its stage: a launch error "start"; a kill (rc < 0) "run", KILLED
     with the signal's name; off Windows exit 126 or 127 "run" too, EXITED,
-    whatever stderr says; on every OS a Windows exit status -- an NTSTATUS
-    error, 0xC0000000 <= rc <= 0xFFFFFFFF with bit 28 clear (F.10; only
-    Windows produces one) -- "run" too, _status_words, its `status` rc.
+    whatever stderr says; on every OS a Windows exit status --
+    is_windows_status, an NTSTATUS error (F.10; only Windows produces
+    one) -- "run" too, _status_words, its `status` rc.
     Any other rc > 0, outside the status range, stays "not this tool". All
     keep the stderr line a text quotes as `tail` (_stderr_tail, `name`'s
     version line skipped) and the whole decoded stderr as `detail`.
@@ -2262,8 +2292,7 @@ def _probe_failure(rc, out, err, how, timeout=None, name=None, native=False):
         # wsl.exe's own diagnostic on stdout (find-all 8.2); stderr is not
         # read for it (review 11, F3).
         return wsl_line(out)
-    if native and rc is not None and 0xC0000000 <= rc <= 0xFFFFFFFF \
-            and not rc & 0x10000000:
+    if native and is_windows_status(rc):
         # A tool that started and ended with a Windows status (F.10).
         return Reason(_status_words(rc), detail=_decode(err).strip(),
                       stage="run", status=rc, tail=_stderr_tail(err, name))
@@ -7854,13 +7883,18 @@ class MuPdfBackend(Backend):
         # about the mutool: the tool map's verdict "failed", not
         # "unusable" (R-VERDICT).
         self.js_ran = rc != -1
-        detail = (err or out or "no output").strip().splitlines()
+        said = (err or out or "").strip().splitlines()[:1]
+        if self.mode != "wsl" and is_windows_status(rc):
+            # A native check that ended with a Windows status (F6): the
+            # status first, as failure_reason puts a death first. Through
+            # wsl.exe a status is wsl.exe's own (X-WSL-STATUS).
+            said.insert(0, status_ending(rc))
         # "failed", not "has no JavaScript": a `run` that timed out or could
         # not start fails it too (F12, Re-check R7). Kept for discovery's
         # trouble entry (detect_backend).
         self.unusable_line = ("PdfPane: ignoring a mutool that %s: %s"
-                              % (JS_CHECK, detail[0] if detail
-                                 else "no output"))
+                              % (JS_CHECK, REASON_SEP.join(said)
+                                 if said else "no output"))
         print(self.unusable_line)
         return False
 
