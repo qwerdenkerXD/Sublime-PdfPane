@@ -4325,7 +4325,8 @@ class Place:
             return target
         # While the view is no reading of the pages, the stored place is
         # where the reader is (design 3, 2.1): a landing owed, the bytes of
-        # a read-back or rebuild in the buffer, a clone's unlaid rows.
+        # a read-back or rebuild in the buffer, unlaid rows (a clone's or,
+        # by R1, the tab's).
         stored = self.last_position
         if stored is not None and not self.reads():
             return stored
@@ -4345,20 +4346,25 @@ class Place:
     def reads(self):
         """Is this view a reading of where the reader is? Laid out whole once
         (`laid`), nothing of ours still to write (`owed`), the buffer one
-        line per page, and -- a clone -- its rows the pages'."""
+        line per page, and its rows the pages' -- the tab's as a clone's
+        (R1 of the reload-place design: a tab laid out by its lines, as
+        Sublime lays it out while our phantoms are out of its layout, is at
+        a pixel that names no page)."""
         return self.laid and self.owed is None \
             and self.viewer.buffer_is_ours() and self.rows_laid()
 
     def qualifies(self):
         """Is the view, now, the reading `laid` waits for: an extent
         Layout.settled takes (the adoption's own test), the buffer ours, and a
-        clone's rows the pages' (G-3: always all three)?"""
+        clone's rows the pages' (G-3: always all three)? The tab is gated by
+        its extent alone, as before R1: the gate is no reading (R1's first
+        exemption, with settle's)."""
         viewer = self.viewer
         if not viewer.layout:
             return False
         extent = self.layout_extent()
         return viewer.layout.settled(extent[1]) and viewer.buffer_is_ours() \
-            and self.rows_laid()
+            and (self.tab or self.rows_laid())
 
     def _waits(self):
         """Not laid out yet? The first time the reading qualifies it sets
@@ -4377,14 +4383,16 @@ class Place:
         older reading (RL-1). The anchor from `layout_y` when the Layout y
         is known; otherwise through this view's rows, and only while they
         are the pages' (F2's B): a clone over unlaid rows keeps its older
-        anchor."""
+        anchor. The tab's always: a y of ours in the tab is a Layout y,
+        whatever its rows are now (R1's second exemption -- without it a key
+        among lines rows left last_position and last_anchor apart)."""
         self.last_position = position
         layout = self.viewer.layout
         if layout_y is not None:
             self.last_anchor = layout.anchor_from(layout_y)
             return
         anchor = layout.anchor_from(self.to_layout(position[1]))
-        if self.rows_laid():
+        if self.tab or self.rows_laid():
             self.last_anchor = anchor
 
     def bottom(self):
@@ -4551,7 +4559,8 @@ class Place:
         if self.laid or viewer._closed or not viewer.layout \
                 or not self.live():
             return
-        if not (viewer.buffer_is_ours() and self.rows_laid()):
+        if not (viewer.buffer_is_ours()
+                and (self.tab or self.rows_laid())):
             return
         if not expired and not self.qualifies():
             return
@@ -4600,7 +4609,7 @@ class Place:
         return self.viewer.layout.anchor_from(
             self.to_layout(self.remembered_position()[1]))[0]
 
-    def rows_laid(self):
+    def rows_laid(self, fresh=False):
         """Do this view's rows describe the pages, as of now? Asked AFTER a
         reading of them, so a read that lands under it is seen: a clone's
         rows are read off the view, and from the async thread a poll can
@@ -4608,15 +4617,32 @@ class Place:
         when every line lies above a far clone's y and it reads as the last
         page -- which the repair then put it on (NO-CLONE3, FINDING 2; the
         road and its numbers: PLAN). The size first: the rig saw the last
-        row back at its page's y with the bytes still in the buffer. The
-        tab's place reads no rows. Half the Layout's last line: a clone's
-        rows are its own, never that far from the tab's."""
-        if self.tab:
-            return True
+        row back at its page's y with the bytes still in the buffer. Half
+        the Layout's last line: a clone's rows are its own, never that far
+        from the tab's.
+
+        Every view, the tab too (R1 of the reload-place design): while our
+        phantoms are out of its layout -- a package reload's syntax reset,
+        Package Control's Enable -- Sublime lays the tab out by its lines,
+        and its y there names no page. Only the gate (qualifies, settle)
+        and _note leave the tab out.
+
+        Inside a poll (M, the memo rule): asked once per place, by the
+        notes after their read (`fresh`), and that answer serves the poll's
+        later readers -- but a clone's readers that read its rows after
+        the notes ask afresh (reader_anchor, read_visible: NO-CLONE3 F2).
+        Every other caller asks now."""
         viewer = self.viewer
+        memo = viewer._memo_now()
+        key = ("rows", id(self))
+        if memo is not None and not fresh and key in memo:
+            return memo[key]
         last = viewer.n_pages() - 1
-        return viewer.buffer_is_ours_now() and last >= 0 and _line_top(
+        answer = viewer.buffer_is_ours_now() and last >= 0 and _line_top(
             self.view, last) >= viewer.layout.offsets()[last] / 2.0
+        if memo is not None:
+            memo[key] = answer
+        return answer
 
     def reader_anchor(self):
         """(page, fraction) of where the reader is, in the Layout; the last
@@ -4636,7 +4662,11 @@ class Place:
             position = self.reader_position()
         anchor = self.viewer.layout.anchor_from(
             self.to_layout(position[1]))
-        return anchor if self.rows_laid() else self.last_anchor or anchor
+        # The test after the read: a clone's afresh, its rows read just now
+        # (to_layout); the tab's the poll's notes' (M).
+        if self.rows_laid(fresh=not self.tab):
+            return anchor
+        return self.last_anchor or anchor
 
     def current_page(self):
         """0-based index of the topmost page in this view. Never past the
@@ -4660,8 +4690,9 @@ class Place:
         again at slot 2, the target's at slot 3); the turn to our page lines
         just before the landing, whose rows are not laid at the view's y yet
         (the rig on 2715427: "Page 93 / 93", "Page 47 / 93", "Page 1321 /
-        1321" for 151-682 ms -- the rows' reading, the tab's rows_laid()
-        being True by definition); a partial layout over page lines; a
+        1321" for 151-682 ms -- the rows' reading, read while the gate,
+        which asks no rows of the tab, let it through); a partial layout
+        over page lines; a
         read-back's bytes; a clone's rows.
 
         Inline pages push nothing over a buffer that is not ours (never the
@@ -4690,12 +4721,18 @@ class Place:
             self._read_point(top, height)
             return self.visible
         if self.tab:
-            top = self.reader_position()[1]
+            # Inside a poll, the notes' own reading -- the one their rows
+            # test came after -- never a second read of the viewport: a snap
+            # between the two would put the lines' page on the bar and into
+            # the page key (M).
+            memo = self.viewer._memo_now()
+            read = memo.get(("read", id(self))) if memo is not None else None
+            top = read[1] if read is not None else self.reader_position()[1]
             self.visible = layout.visible_range(top, height)
             self._read_point(top, height)
         else:
             visible = self.viewer.clone_range(self.view)
-            if self.rows_laid():
+            if self.rows_laid(fresh=True):     # after clone_range's rows
                 self.visible = visible
             # A clone's rows are its own: its top in the Layout, from the
             # anchor the poll's notes keep (no further read of the view).
@@ -5028,25 +5065,37 @@ class Place:
         self.view.settings().set("pdf_pane_anchor", point)
         self._resume_saved = point
 
-    def handoff_pair(self):
+    def handoff_pair(self, stored=False):
         """(resume point, pdf_pane_page) this view leaves to the Viewer it
         gets next -- a plugin reload's (carry_out), a hand-over's
         (taken_place), R-REOPEN's (carry_of) -- or None when it has none:
         no pages, or a clone over unlaid rows that never had a place of
         its own (its reading would be the rows' garbage, FINDING 2). The
-        page is the point's own, so the two always agree."""
+        page is the point's own, so the two always agree.
+
+        `stored` (carry_out's only, R2 of the reload-place design): the
+        place's stored reading, not one computed now -- Package Control
+        resets the view's syntax before the unload, and a tick in between
+        reads the lines' page as a true reading. Computed now (under R1)
+        only when the place has no stored reading."""
         viewer = self.viewer
         if viewer.layout is None or not viewer.n_pages():
             return None
         if not self.laid and self.last_anchor is None:
             return None
-        point = self.resume_point()
+        if stored and self.last_anchor is not None \
+                and self.last_position is not None:
+            point = self.resume_point_of(self.last_anchor,
+                                         self.last_position[0])
+        else:
+            point = self.resume_point()
         return point, point[0] + 1
 
-    def write_handoff(self):
-        """The hand-off's pair on this place's own view (handoff_pair);
-        nothing when it has none -- the view's own keys stand."""
-        pair = self.handoff_pair()
+    def write_handoff(self, stored=False):
+        """The hand-off's pair on this place's own view (handoff_pair, its
+        `stored` reading or computed now); nothing when it has none -- the
+        view's own keys stand."""
+        pair = self.handoff_pair(stored)
         if pair is None:
             return
         point, page = pair
@@ -8725,14 +8774,14 @@ class Viewer:
         """[(Layout y, viewport height)] of every live place's READER: the
         held anchor while one is held (a reflow's restore is about to put it
         there), and the stored place while the view is no reading (an owed
-        landing, a clone's unlaid rows), else reader_position() -- a pending
-        restore's target included. A held anchor does not replace the
-        reading: one left held by a restore that never came (a dropped
-        reload, F8) would hold the window away from the screen. `reflow`:
-        the push of a reflow whose anchors it has just kept (invalidate) --
-        a place holding one is read by it alone, its pixels being the old
-        geometry's (the review's V-5: a stray block drawn and retired).
-        Both threads: reads only."""
+        landing, unlaid rows: a clone's or the tab's, R1), else
+        reader_position() -- a pending restore's target included. A held
+        anchor does not replace the reading: one left held by a restore
+        that never came (a dropped reload, F8) would hold the window away
+        from the screen. `reflow`: the push of a reflow whose anchors it
+        has just kept (invalidate) -- a place holding one is read by it
+        alone, its pixels being the old geometry's (the review's V-5: a
+        stray block drawn and retired). Both threads: reads only."""
         layout = self.layout
         ys = []
         for place in self.live_places():
@@ -17124,11 +17173,23 @@ class Viewer:
             # otherwise the stored place IS where the reader is, and moves
             # of ours write it. And only if no move of ours came during the
             # read (F6): this reading predates it, and would overwrite its
-            # note with the place it left.
+            # note with the place it left. reads() in two halves around the
+            # read (reader_position's own): its rows -- the tab's as a
+            # clone's (R1) -- asked once, AFTER it, so a re-layout under the
+            # read drops the note whole; the poll's later readers take this
+            # answer and the tab's this read (M).
             moved = place.destinations
-            if not place.reads():
+            if not (place.laid and place.owed is None
+                    and self.buffer_is_ours()):
                 continue
-            position = place.reader_position()
+            target = place.restore.target
+            position = target if target is not None \
+                else place.view.viewport_position()
+            if not place.rows_laid(fresh=True):
+                continue
+            memo = self._memo_now()
+            if memo is not None:
+                memo[("read", id(place))] = position
             # But not while a landing waits for its handler: Sublime's find
             # has scrolled the view away, and a reading taken now is what
             # the landing's restore would put back (review of 2026-09-13).
@@ -22892,8 +22953,10 @@ def carry_out(vouched=False):
                 print("PdfPane: the reload could not carry %s of %s (%s)"
                       % (field, viewer.path, e))
         # Each live view's resume point and page, on that view (the tab
-        # and each clone: a clone is the usual one). Not a Viewer whose
-        # load failed: no layout, no place.
+        # and each clone: a clone is the usual one), from its stored
+        # reading (R2: a tick after Package Control's syntax reset reads
+        # the lines' page). Not a Viewer whose load failed: no layout, no
+        # place.
         if viewer.layout is None:
             continue
         try:
@@ -22905,7 +22968,7 @@ def carry_out(vouched=False):
         for place in places:
             try:
                 if place.view.is_valid():
-                    place.write_handoff()
+                    place.write_handoff(stored=True)
             except Exception as e:
                 print("PdfPane: the reload could not keep the place of %s "
                       "(%s)" % (viewer.path, e))

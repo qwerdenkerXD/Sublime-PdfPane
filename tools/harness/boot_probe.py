@@ -1487,6 +1487,23 @@ def honest(tab):
     tab.text = "\n" * (pages - 1)
 
 
+def stored_by_a_tick(tab):
+    """The poll's tick after a scroll of `tab` -- it comes within 120 ms of
+    every scroll -- has stored its place: the reading a plugin reload
+    carries (carry_out hands on each place's STORED reading, the
+    reload-place design's R2; a scroll after the last tick is not carried,
+    X-UNLOAD-LASTTICK)."""
+    viewer = live().viewer.VIEWERS[tab.id()]
+    y = tab.y
+
+    def read():
+        viewer.last_stat = 0.0
+        viewer.poll()
+        return viewer.tab_place.last_position == (0.0, y)
+    check("the scroll is read by a tick: its place stored", settle(read, 10),
+          (viewer.tab_place.last_position, y))
+
+
 def revealed(tab):
     """The undo step's reveal of `tab` landed (the better undo D6: every
     step brings its mark into sight): while the view was no reading of the
@@ -4129,6 +4146,7 @@ elif ROUTE in ("entry-save", "entry-save-noanchor"):
     honest(TAB1)
     revealed(TAB1)
     TAB1.y = 3000.0
+    stored_by_a_tick(TAB1)
     y = TAB1.y
     reload_boot()
     V1 = live().viewer
@@ -4154,6 +4172,7 @@ elif ROUTE == "offon-carried":
     honest(TAB1)
     revealed(TAB1)
     TAB1.y = 3000.0
+    stored_by_a_tick(TAB1)
     y = TAB1.y
     off()
     check("while off, no password is held",
@@ -4811,6 +4830,7 @@ elif ROUTE == "boot-edited":
     TAB1.text = "\n" * (pages - 1)
     revealed(TAB1)
     TAB1.y = 3000.0
+    stored_by_a_tick(TAB1)
     n0 = len(TAB1.retargets)
     edit_boot("his edit")
     reload_boot()

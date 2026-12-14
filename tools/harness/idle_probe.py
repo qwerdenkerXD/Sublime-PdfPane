@@ -363,9 +363,11 @@ check("I1 9 hidden tabs: <= 1 API call each per tick (12 ticks)",
           ", ".join("%s %d" % kv for kv in sorted(hidden_calls.items()))))
 in_sight = TOTAL[front.id()] / float(TICKS)
 # Round 2's cuts (C1-C3) took the still tick from 19 to 13 calls; the bound
-# leaves one for headroom (the review's V-5).
-check("I2 the in-sight tab's still tick: <= 14 API calls",
-      in_sight <= 14.0, "%.1f a tick; S %.1f a tick" % (
+# left one for headroom (the review's V-5). The reload-place design's R1
+# tests the tab's rows too, once a poll by its memo rule M (15 calls; 37
+# without M): the bound is 15.
+check("I2 the in-sight tab's still tick: <= 15 API calls",
+      in_sight <= 15.0, "%.1f a tick; S %.1f a tick" % (
           in_sight, TOTAL["S"] / float(TICKS)))
 # I12 (C1): the tick's three settings come from a cache, emptied by every
 # change of PdfPane's settings: no still tick reads a PdfPane setting --

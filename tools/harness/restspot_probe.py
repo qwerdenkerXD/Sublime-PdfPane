@@ -410,13 +410,20 @@ def _():
                      lift_ticks=6)
 
 
+# The notes' read of a view, whoever makes it: reader_position on master,
+# the notes themselves since the reload-place design (R1: the rows asked
+# after the read, so the notes read the viewport in _poll_laid). The hooks
+# below fire at that read, shape-free.
+_NOTES_READ = ("reader_position", "_poll_laid")
+
+
 @row("RS-3 torn")
 def _():
     def torn_on(v, view, other):
         real = other.viewport_position
 
         def position():
-            if sys._getframe(1).f_code.co_name == "reader_position":
+            if sys._getframe(1).f_code.co_name in _NOTES_READ:
                 del other.viewport_position
                 # A push on the UI thread inside the clone's read (V-7).
                 v._window = (v._window[0] + 1,) + v._window[1:]
@@ -434,7 +441,7 @@ def _():
         real = view.viewport_position
 
         def position():
-            if sys._getframe(1).f_code.co_name == "reader_position":
+            if sys._getframe(1).f_code.co_name in _NOTES_READ:
                 del view.viewport_position
                 here = real()
                 v.tab_place.scroll_by(40.0)   # a key's, on the UI thread
@@ -509,7 +516,7 @@ def _():
     real = other.viewport_position
 
     def position():
-        if sys._getframe(1).f_code.co_name == "reader_position":
+        if sys._getframe(1).f_code.co_name in _NOTES_READ:
             del other.viewport_position
             v._window = (v._window[0] + 1,) + v._window[1:]
         return real()
@@ -901,6 +908,7 @@ def _():
     v, view, other = settled(page=5, clone_page=12)
     wheel(view, 210.0)
     wheel(other, 340.0)
+    tick(v, 1)          # the poll within 120 ms stores the wheels (R2)
     for old in list(V.VIEWERS.values()):
         if old is not v:
             old.close()
@@ -920,6 +928,34 @@ def _():
           abs(nview.y - ys[0]) <= 1.0 and abs(nother.y - ys[1]) <= 1.0,
           "tab %.1f (was %.1f), clone %.1f (was %.1f)"
           % (nview.y, ys[0], nother.y, ys[1]))
+    V.VIEWERS.clear()
+
+
+@row("RS-13b carry_out the last tick's")
+def _():
+    # R2's price, X-UNLOAD-LASTTICK (the reload-place design, 8): carry_out
+    # hands on each place's STORED reading, so a wheel after the last poll
+    # tick before the unload (<= 120 ms) is not carried -- the view lands on
+    # the reading before it. Revert: carry_out computes the pair now (R2
+    # out), and the wheel's is carried.
+    v, view, other = settled(page=5, clone_page=12)
+    stored = [v.place(x).resume_point_of(v.place(x).last_anchor,
+                                         v.place(x).last_position[0])
+              for x in (view, other)]
+    wheel(view, 210.0)
+    wheel(other, 340.0)
+    now = [resume_point(v.place(x)) for x in (view, other)]
+    for old in list(V.VIEWERS.values()):
+        if old is not v:
+            old.close()
+    V.carry_out()
+    carried = [view._s.get(KEY), other._s.get(KEY)]
+    check("RS-13b a wheel after the last tick: carry_out carries the stored "
+          "reading, not the wheel's (X-UNLOAD-LASTTICK)",
+          carried == stored and stored != now
+          and [view._s.get("pdf_pane_page"), other._s.get("pdf_pane_page")]
+          == [p[0] + 1 for p in stored],
+          "carried %r, stored %r, the wheel's %r" % (carried, stored, now))
     V.VIEWERS.clear()
 
 

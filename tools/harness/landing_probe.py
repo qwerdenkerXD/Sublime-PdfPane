@@ -1898,7 +1898,11 @@ check("fo8 a move of ours inside the window wins: the tab on page 100, the "
       % (opened, page_shown(v, view), font_anchor(clone)))
 
 # And a layout that never settles closes the window REGEOMETRY_S after the
-# font tick: the readings resume, whatever the layout.
+# font tick, whatever the layout. While the view is laid out in part, its
+# rows are not the pages' (the tab's as a clone's: the reload-place design's
+# R1), so nothing is stored from it; once its rows are laid, the readings
+# resume. Revert (R1's tab exemption back): the scroll over the rows laid
+# out in part is stored.
 v, view, clone, cp = font_scene()
 for each in (view, clone):
     each.refused = 1000.0
@@ -1908,14 +1912,26 @@ held = v._regeometry_since is not None
 for _ in range(int(V.REGEOMETRY_S / 0.12) + 2):
     tick(v)
 closed = v._regeometry_since is None
+kept = v.tab_place.last_anchor
 view.y = 5000.0
 tick(v)
 check("fo8 a layout that never settles: the window closes after "
-      "REGEOMETRY_S, the readings resume", held and closed
-      and v.tab_place.last_anchor is not None
+      "REGEOMETRY_S; nothing stored while laid out in part", held and closed
+      and v.tab_place.last_anchor == kept,
+      "opened %s, closed %s, stored %r (kept %r)" % (
+          held, closed, v.tab_place.last_anchor, kept))
+for each in (view, clone):
+    each.refused = None                 # the rows laid at last
+tick(v)
+tick(v)
+view.y = 5000.0
+tick(v)
+tick(v)
+check("fo8 ... once the rows are laid, the readings resume",
+      v.tab_place.last_anchor is not None
       and v.tab_place.last_anchor[0] == v.layout.anchor_from(5000.0)[0],
-      "opened %s, closed %s, stored %r" % (held, closed,
-                                          v.tab_place.last_anchor))
+      "stored %r, want p. %d" % (v.tab_place.last_anchor,
+                                 v.layout.anchor_from(5000.0)[0] + 1))
 
 # ===================================================================== SW
 # Scroll sideways to it (his answer to RQ6b, 2026-12-08): a forward search
