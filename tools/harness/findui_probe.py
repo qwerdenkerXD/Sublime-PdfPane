@@ -4939,6 +4939,31 @@ window._views.remove(other)
 window.focused = view
 window.answers_widget = False
 
+# B4 (attack-behaviour B4; the dev rig's K0 arm 4, v38): another input panel
+# -- a note, Go to page -- replaces the prompt, and the prompt's on_cancel
+# comes after that panel's show returned, active_panel() already "input".
+# focus_view would take the keyboard from that live panel while it stays
+# drawn, so none is asked for; the search is still cleared. Revert: the
+# active_panel test dropped from cancelled (the PDF tab is focused).
+prompt.open(view, v, "b4")
+late_cancel = asked[-1][4]
+window._shown = "input"                         # the note panel is up...
+window.focused = the_widget                     # ...its field has the keys
+focus_asked = []
+window.focus_view = lambda target: (focus_asked.append(target),
+                                    FakeWindow.focus_view(window, target))
+del cleared[:]
+late_cancel()
+del window.focus_view
+check("B4 a late cancel under another input panel: no focus_view, the "
+      "keyboard stays in that panel, the search cleared",
+      focus_asked == [] and same(window.focused, the_widget)
+      and cleared == [True],
+      "focus_view=%r focused=%r cleared=%r" % (focus_asked, window.focused,
+                                               cleared))
+window._shown = None
+window.focused = view
+
 # ctrl+f inside the prompt, which otherwise opens SUBLIME's find panel:
 # our ctrl+f is gated on setting.pdf_pane, a setting of the TAB, and the
 # focused view is the widget.

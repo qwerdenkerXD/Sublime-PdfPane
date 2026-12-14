@@ -2817,6 +2817,13 @@ class Prompt:
         its on_cancel comes 10-23 ms later (U1). The search it would clear
         is the list's. `shown` is which showing of the input panel this
         on_cancel belongs to (open).
+
+        No focus is handed back while an input panel is up (B4): another
+        input panel that replaced this one -- a note, Go to page -- calls
+        this late, after its own show returned, with active_panel()
+        already "input", and focus_view takes the keyboard from a live
+        input panel while it stays drawn (the dev rig's K0 arm 4, v38,
+        4215 and 4213). After an Escape active_panel() reads None.
         """
         if shown is not None and shown == self.listed:
             return
@@ -2826,7 +2833,8 @@ class Prompt:
         viewer = self.viewer()
         if viewer is not None:
             viewer.clear_search()
-        self.hand_focus_back()
+        if self.window.active_panel() != "input":
+            self.hand_focus_back()
 
     def reopen(self):
         """ctrl+f while the prompt is already up.

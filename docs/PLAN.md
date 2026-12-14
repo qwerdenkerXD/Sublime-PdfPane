@@ -538,6 +538,18 @@ message is always fixed); no timers, never over 2 s, no modes.
   Reverts, each red on FP-sp (evidence in `~/.claude-scratch/pdfpane/xplat-k/rev/`): no `&nbsp;` step; the `&nbsp;`
   written before the escape (`&amp;nbsp;`); a single space made `&nbsp;` too (FP-esc red as well). VERIFY's [dev rig]
   FQ-sp reruns on the fix.
+- **B4, the find prompt's late focus** (his decision 2026-12-14, his words: "Fix it (Recommended)"; the behaviour
+  attack `~/.claude-scratch/pdfpane/xplat-rest/attack-behaviour.md` B4, class 3, predating §K, on every OS). When
+  another input panel -- a note, Go to page, Export's path, Print's range, a password -- replaces the fallback find
+  prompt, the prompt's `on_cancel` comes after that panel's show returned, and `cancelled()` ran `hand_focus_back()`
+  -> `focus_view(the PDF tab)`. The dev rig measured both halves (K0 arm 4, v38, *On the dev rig (v38)* below): the
+  replaced panel's `on_cancel` 1.8-3.4 ms after the new show returned, with `active_panel()` already "input"; and a
+  `focus_view` with an input panel up takes the keyboard to the tab while the panel stays drawn, so typing went to the
+  read-only tab. Fix (`core/findui.py` `Prompt.cancelled`): no focus is handed back while `window.active_panel()` is
+  "input"; the search is still cleared and the mark released. An Escape reads `active_panel()` None there (K0 arm 4),
+  so it hands the focus back as before. Row: findui_probe B4 (a panel up when the late cancel arrives: no
+  `focus_view`, the keyboard stays in the panel, the search cleared); revert (the test dropped) red on B4 alone
+  (`~/.claude-scratch/pdfpane/xplat-k/rev/F1.findui.log`). On a Mac, VERIFY G4 (c′) checks it.
 - **Docs in the same commits:** the docstrings of F.3 item 13, R-TEXT and R-VERDICT above, README's "once per
   session when a tool or a place could not be asked or did not answer" and "a mutool that did not answer in time".
 
@@ -848,6 +860,17 @@ rig repo clean.
   (two spaces) 4 px; `a\tb` 4 px; a control panel: `ab` 1 px, `a b` 4, two NBSPs 7, five spaces 4. The instrument
   sees a space (1 → 4) and an extra NBSP (4 → 7), so the equal gaps are a collapse. The crops are pixel-identical
   across the runs and builds (`v38/shots/fq-{box,ctl}-crop-<run>.png`). His decision: *§Q's spaces* above.
+- **K0 arm 4, the replace order and the focus (B4), 3/3, identical** (the probe's own input panels A then B, about
+  0.9 s apart). A's `on_cancel` ran **after** B's `show_input_panel` returned (a flag around the call read False),
+  3.2 / 2.1 / 1.8 ms after the return (4a) and 2.2 / 3.4 / 2.3 ms (4b); inside it `active_panel()` already read
+  "input" (B). B's widget id equals A's. After Escape `active_panel()` reads None, inside B's `on_cancel` and 0.7 s
+  later. **The focus half:** with B up, `window.focus_view(<a tab>)` from a `set_timeout` 50.5 / 57.9 / 52.0 ms after
+  B returned deactivated the widget 0.8-0.9 ms later and activated the tab 3.2-3.7 ms later; `active_panel()` stayed
+  "input"; a key bound by a query was then asked for the tab, not the widget; a typed `q` went to the tab, and **B
+  stayed on screen**, its field empty, until Escape. A control with B up and no `focus_view` put the key's `Z` in B.
+  So B4's route is reachable on Windows (4215, 4213); its real trigger, `hand_focus_back()` inside the prompt's late
+  `on_cancel` about 2-3 ms after the show, is inferred to act the same (not measured). Built: *B4, the find prompt's
+  late focus* above.
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 
