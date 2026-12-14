@@ -106,12 +106,14 @@ class FakeView(Phantoms):
 
     def text_to_layout(self, point):
         """Its rows those of `extent` (the reload-place design's fixture
-        class, 9.1): the Layout's pages while the extent is the Layout's
-        whole height, laid out whole; else every point at 0, as before."""
-        whole = laid_out.height(self)
-        if self.extent is None or not whole or self.extent[1] < whole - 0.5:
+        class, 9.1): the Layout's pages as far as the extent reaches -- the
+        part laid out (a zoom's push before its re-layout leaves the extent
+        short) -- and the rows past it at the extent's end; with no extent,
+        every point at 0, as before."""
+        if self.extent is None:
             return (0.0, 0.0)
-        return (0.0, laid_out.row_top(self, point // 12, 0.0))
+        top = laid_out.row_top(self, point // 12, 0.0)
+        return (0.0, min(top, float(self.extent[1])))
 
 
 class FakeBackend:
