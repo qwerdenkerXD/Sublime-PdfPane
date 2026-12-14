@@ -526,18 +526,20 @@ message is always fixed); no timers, never over 2 s, no modes.
   every caller and its `escape` parameter is gone; `trigger` and `annotation` stay plain text, and the plain-list
   fallback stays unescaped. findpdf's list (its paths and its "chosen before -- …" lines) shows `<`, `>` and `&`
   literally from now on; the no-renderer panel is byte-identical (it was escaped already). A run of spaces or a tab
-  in a detail line showed as one space (predating §Q; [dev rig] FQ-sp, v38), and is written as `&nbsp;` since
-  (*§Q's spaces*, next). §Q does not wait on his eye box *G6's panel, by
+  in a detail line showed as one space (predating §Q; [dev rig] FQ-sp, v38), and is written with non-breaking
+  spaces since (*§Q's spaces*, next). §Q does not wait on his eye box *G6's panel, by
   your eye*: if his eye reports `&amp;` or a missing `&<` there, this commit is reverted and details are treated as
   plain text (the coordinator's call).
 - **§Q's spaces** (his decision 2026-12-14, his words: "Fix: non-breaking spaces (Recommended)"; [dev rig] FQ-sp on
   99878af, v38, *On the dev rig (v38)* below: a run of spaces or a tab in a detail line shows as one space). **The
   rule:** `_item` writes every detail line through `_detail`: escaped, then every space that is part of a run of two
-  or more, and every tab, as `&nbsp;` (one per space, one per tab); a single space between other characters stays a
-  plain space. Trigger and annotation are plain text and unchanged; so is the plain-list fallback. Row: findpdf_probe
-  FP-sp (two spaces, five spaces, a tab, one space, a run beside `&` and `<`; the trigger and annotation as given).
-  Reverts, each red on FP-sp (evidence in `~/.claude-scratch/pdfpane/xplat-k/rev/`): no `&nbsp;` step; the `&nbsp;`
-  written before the escape (`&amp;nbsp;`); a single space made `&nbsp;` too (FP-esc red as well). VERIFY's [dev rig]
+  or more as a non-breaking space, the character U+00A0 (one per space; the form v38 measured at 7 px for two, not
+  the `&nbsp;` entity: the coordinator's call). The coordinator's calls, not his words: a tab is one U+00A0, and a
+  single space between other characters stays a plain space (so every existing detail line is byte-identical).
+  Trigger and annotation are plain text and unchanged; so is the plain-list fallback. Row: findpdf_probe FP-sp (two
+  spaces, five spaces, a tab, one space, a run beside `&` and `<`; the trigger and annotation as given). Reverts,
+  each red on FP-sp (evidence in `~/.claude-scratch/pdfpane/xplat-k/rev/`): no U+00A0 step; tabs left raw; a single
+  space made U+00A0 too (FP-esc red as well); the `&nbsp;` entity in place of the character. VERIFY's [dev rig]
   FQ-sp reruns on the fix.
 - **§K, macOS: shift+enter breaks the note's line** (commit (K) of `~/.claude-scratch/pdfpane/xplat-rest/spec.md`
   rev 2, §1.2 and §4; his answer to question 1, "Build it now (Recommended)"; built after [dev rig] K0, green on
@@ -756,6 +758,10 @@ after C32):
   prompt's late focus* above); G4 (c′) stays the Mac check.
 - **C25.** G4 (b′) and (b″) are added (B5). They use super+g, a PdfPane panel, so on a Mac they measure the Escape
   route and rule 3, not another package's panel.
+- **§Q's spaces** (his words only "Fix: non-breaking spaces (Recommended)"): a tab is one non-breaking space; a
+  single space between other characters stays plain; the character U+00A0 is written, the form v38 measured, not the
+  `&nbsp;` entity (the review's finding 3); FQ-sp gets a rerun box on the fix in place of spec §6's "FQ-sp leaves for
+  *Answered* once run"; FQ2's Works says the two spaces "show as two".
 - **The review's fixes (2026-12-14).** Finding 2 (safety; it overrides C2's and spec §2.1's "the guard itself is
   unchanged"): the LA rows assert that no shell starts at all, which is the check that catches a lookup coming
   back. The guard refuses the login spellings listed above and not the ones the review's round 2 names; under his

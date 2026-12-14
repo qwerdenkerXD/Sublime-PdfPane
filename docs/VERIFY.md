@@ -1050,8 +1050,9 @@ rewritten for §K. Headless: test_wiring KB-mac and KP-host, savenet_probe NB-ma
 99878af (2026-12-14, 4215 ×2 + 4213, v38; `~/.claude-scratch/pdfpane/v38/answers.md`; *Answered*): GREEN, and §K is
 built (PLAN *Cross-platform fixes, part 2*). The dev rig ran FQ-sp on master 99878af (2026-12-14, 4215 ×2 + 4213, v38;
 `~/.claude-scratch/pdfpane/v38/answers.md`; *Answered*): a run of spaces or a tab collapses to one space. Your
-decision, "Fix: non-breaking spaces (Recommended)", is built (PLAN *Cross-platform fixes, part 2*, *§Q's spaces*;
-headless: findpdf_probe FP-sp), and FQ-sp reruns on the fix.
+decision, "Fix: non-breaking spaces (Recommended)", is built: a run of spaces is written as U+00A0 characters; a tab
+as one, and a single space kept plain, are the coordinator's call (PLAN *Cross-platform fixes, part 2*, *§Q's
+spaces*; headless: findpdf_probe FP-sp), and FQ-sp reruns on the fix.
 
 Step (e) (F.10) adds [dev rig] F10. Headless: test_renderer F-nt rows and U-walk-dir, tool_trouble_probe F-pick-nt
 and tt-nt, matches_probe PZ-nt. The dev rig answered F10 on master 48d6f7e (2026-12-13/14, 4215 ×4 + 4213 ×2, v36;
@@ -1223,12 +1224,13 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       whether (3)'s long path is all right.
 - [ ] [dev rig] **FQ-sp on the fix, a run of spaces in a quick panel's details** (part 2 §Q's spaces; Windows, 4215
       and 4213). The first run (v38, *Answered*) found the collapse: a run of spaces or a tab showed as one space. Your
-      decision, "Fix: non-breaking spaces (Recommended)", is built: `_item` writes every space of a run of two or more,
-      and every tab, as `&nbsp;` (PLAN, *§Q's spaces*). Rerun it on the fix: a probe plugin in the rig's own Sublime
+      decision, "Fix: non-breaking spaces (Recommended)", is built: `_item` writes every space of a run of two or more
+      as the character U+00A0 (v38's form); a tab as one U+00A0, and a single space kept plain, are the coordinator's
+      call (PLAN, *§Q's spaces*). Rerun it on the fix: a probe plugin in the rig's own Sublime
       shows one quick panel whose rows are made by PdfPane's own `_item`, details `"a b"` (one space, the control),
       `"a  b"` (two spaces), `"a     b"` (five spaces) and `"a\tb"` (a tab). **Record:** the frame's crop and, per row,
       the pixel gap between `a` and `b` against the control's. **Works:** two spaces show wider than one (v38's two
-      NBSPs read 7 px against 4), five wider than two, and the tab as one space (the control's gap).
+      U+00A0 read 7 px against 4), five wider than two, and the tab as one space (the control's gap).
 - [ ] **G6's panel, by your eye** (the dev rig's rerun on the fixed build, master 523a927, its measured half
       *Answered*; v32-F1). The crop `~/.claude-scratch/pdfpane/v35/shots/g6-panel-crop.png` (pixel-identical in all
       8 panel shots, 4 runs × 2, both builds, with the probe's hook and without, and to v32's replay crop); the full

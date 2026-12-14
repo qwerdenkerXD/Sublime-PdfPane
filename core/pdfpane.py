@@ -6943,13 +6943,15 @@ ANNOTATIONS = {
 
 def _detail(text):
     """`text` as a quick panel's detail line shows it as written: escaped,
-    then every space in a run of two or more, and every tab, as &nbsp;.
+    then every space in a run of two or more, and every tab, as a
+    non-breaking space, the character U+00A0 (the form the rig measured).
     minihtml shows a run of spaces or a tab as one space (VERIFY FQ-sp, the
     dev rig v38: a gap of 4 px for one, two or five spaces and for a tab;
-    two non-breaking spaces 7 px), so a path with two spaces in a row
-    would read as one that is not the file's (his decision 2026-12-14).
-    A single space between other characters stays a plain space."""
-    return re.sub(r" {2,}|\t", lambda spaces: "&nbsp;" * len(spaces[0]),
+    two U+00A0 characters 7 px), so a path with two spaces in a row would
+    read as one that is not the file's (his decision 2026-12-14: "Fix:
+    non-breaking spaces (Recommended)"). One per tab, and a single space
+    between other characters kept plain, are the coordinator's call."""
+    return re.sub(r" {2,}|\t", lambda spaces: "\xa0" * len(spaces[0]),
                   html.escape(text, quote=False))
 
 

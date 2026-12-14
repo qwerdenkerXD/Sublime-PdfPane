@@ -2184,17 +2184,19 @@ guarded("FP-esc", fp_esc)
 # ============================================================ FP-sp
 
 def fp_sp():
-    """FP-sp (VERIFY FQ-sp, the dev rig v38; his decision 2026-12-14): a
-    detail line's run of spaces and its tabs are &nbsp;, one per space and
-    one per tab, after the escape; a single space between other characters
-    stays a plain space. Reverts: no &nbsp; step (the runs and the tab
-    come back raw); the &nbsp; written before the escape (&amp;nbsp;); a
-    single space made &nbsp; too."""
+    """FP-sp (VERIFY FQ-sp, the dev rig v38; his decision 2026-12-14, "Fix:
+    non-breaking spaces (Recommended)"): a detail line's run of spaces is
+    U+00A0 characters, one per space, after the escape (the form v38
+    measured, not the &nbsp; entity). The coordinator's call: a tab is one
+    U+00A0, and a single space between other characters stays a plain
+    space. Reverts: no U+00A0 step (the runs and the tab come back raw);
+    tabs left raw; a single space made U+00A0 too; the &nbsp; entity
+    written in place of the character."""
     item = P._item("t", ["a  b", "a     b", "a\tb", "a b", "x<  &y"], None)
     check("FP-sp two spaces, five spaces, a tab, one space, a run beside "
           "& and <", isinstance(item, Item) and item.details == [
-              "a&nbsp;&nbsp;b", "a&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b",
-              "a&nbsp;b", "a b", "x&lt;&nbsp;&nbsp;&amp;y"],
+              "a\xa0\xa0b", "a\xa0\xa0\xa0\xa0\xa0b",
+              "a\xa0b", "a b", "x&lt;\xa0\xa0&amp;y"],
           repr(getattr(item, "details", item)))
     plain = P._item("a  b\tc", [], "d  e\tf")
     check("FP-sp the trigger and the annotation stay as given",
