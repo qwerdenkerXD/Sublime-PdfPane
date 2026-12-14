@@ -17052,6 +17052,12 @@ def _(arm, label):
         # route (e1); here a Viewer is planted on one, and its start runs.
         view, viewer = open_tab(path)
         mark(viewer)
+        # The open's renders settled first: a batch still in flight runs
+        # deliver's unsay("pdfpane_err") and would erase the planted line
+        # whatever _end_old_lines does (a harness race, master's alike:
+        # clone-place/diag/).
+        wait_for(lambda: not viewer.inflight)
+        sublime.drain()
         view.settings().set(V.SAVE_OPEN, [V.process_token(),
                                           "an older generation (planted)"])
         try:
@@ -19829,6 +19835,12 @@ def _(arm, label):
     view, viewer = open_tab(path)
     other = clone(view)
     run_for(1500)
+    # The open's outline in, and one tick after it: its section reaches the
+    # bar only at the next update_status after _deliver_outline, and a
+    # delivery drained in run_for's last drain would put a later page line
+    # in `said` (a harness race, master's alike: clone-place/diag/).
+    wait_for(lambda: viewer.outline_state != "reading")
+    tick(viewer)
     page_line = view.get_status("pdfpane")
     said = pdfpane_said(other if arm == "rs7" else view)
     if arm in ("rs3", "rs14"):
@@ -20012,12 +20024,14 @@ def _(arm, label):
               and (arm != "rs6f" or name in err(view)),
               repr((during, viewer._count_owner, later, err(view))))
         return
-    check("%s: the page line to 1 s; %r at 1 s on the tab and the clone "
+    check("%s: the page line (its section named) to 1 s; %r at 1 s on the "
+          "tab and the clone "
           "(placeless); no page line from then to the landing, then once "
           "(%s)" % (tag, line, {
               "rs1": "no threshold post", "rs2": "the line only when counted",
               "rs7": "live_places for the line"}[arm]),
-          before == page_line and at[:2] == (line, line)
+          before == page_line and u"\u00a7" in page_line
+          and at[:2] == (line, line)
           and (arm != "rs7" or at[2]) and during == (line, line)
           and len(pages_later) == 1 and later[-1].startswith("Page")
           and (arm != "rs2" or not any(" pages read" in value
