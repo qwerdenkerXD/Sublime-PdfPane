@@ -3303,6 +3303,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
         `pdfpane_searching` while highlights are up, which is the only
         one left: `pdfpane_sync_armed` went with the arming machine.
+        `pdfpane_note_panel` while the view is the widget of PdfPane's
+        note panel, up (host.note_panel_open): the OSX keymap's
+        shift+enter for a line break (part 2 §K). Sublime asks a plugin's
+        query for a key pressed in an input panel, for the widget (the dev
+        rig's K0, v38).
 
         Context is how a binding says WHEN it applies, and it is the right
         place for "only while a search is up": without this, binding escape
@@ -3331,6 +3336,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
             window = view.window() if view is not None else None
             value = window is not None and \
                 window.active_panel() == "output." + status.PANEL
+        elif key == "pdfpane_note_panel":
+            # PdfPane's note panel is up in this widget: shift+enter breaks
+            # the note's line there (the OSX keymap; part 2 §K). Answered on
+            # every OS, bound on macOS only.
+            value = view is not None and sublime.note_panel_open(view)
         elif key == "pdfpane_matches_anchor":
             # A results tab's list holds an anchor: Escape puts back (4.5.3).
             value = matches.anchored(view)
@@ -7866,7 +7876,10 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
     (it never grows, measured 2026-09-08): shift+enter puts a line break in
     and the note keeps it, but only one line shows while it is typed, and
     a bigger surface would mean building an editor. `show_input_panel` is
-    what Sublime gives, so it is what this uses.
+    what Sublime gives, so it is what this uses. On macOS, whose Default
+    keymap binds no shift+enter in a panel, the line break is PdfPane's own
+    binding, active only while this panel is up (`pdfpane_note_panel`,
+    part 2 §K).
     """
 
     def want_event(self):
@@ -8126,13 +8139,29 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
                    keys.name(keys.SAVE)))
 
         def ask(window, initial):
+            # This showing's token (part 2 §K): its own on_done (Enter) or
+            # on_cancel (Escape, or another panel replacing it) takes the
+            # window's note-panel record off, and only while the record is
+            # this showing's -- a replaced showing's on_cancel comes after
+            # the new show returned (K0 arm 4, v38).
+            token = sublime.note_token()
+
+            def entered(typed):
+                sublime.note_closed(window, token)
+                done(typed)
+
+            def cancelled():
+                sublime.note_closed(window, token)
+
             # keep_text: should PdfPane reload while it is open, what he
             # typed goes to the console, not nowhere (G-3''), unless it is
             # the note's saved text (its record's, at the open; nothing for
             # a new note).
             widget = sublime.show_input_panel(
-                window, caption, initial, done, None, None, keep_text=True,
+                window, caption, initial, entered, None,
+                cancelled, keep_text=True,
                 baseline=panel.contents or "")
+            sublime.note_shown(window, widget, token)
             # The caret at the end of the text, nothing selected, as every
             # other note editor does: a selected body is a trap -- the reader
             # right-clicks meaning to add a sentence, types one character,

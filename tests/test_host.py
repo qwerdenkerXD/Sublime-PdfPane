@@ -20,6 +20,11 @@ class _Window:
     def __init__(self):
         self.calls = []
 
+    # A window has an id: show_input_panel takes the window's note-panel
+    # record off by it (part 2 §K).
+    def id(self):
+        return 1
+
     def show_input_panel(self, *args):
         self.calls.append(("input", args))
         return "the input view"

@@ -435,18 +435,19 @@ views in the rig's Mariana; **the note wraps inside the half-width pane, 6 lines
 broken at the space in "Git Repos"; one bar line. The clip, the changed pictures (`rc7/`, `rc7-sheet.png`) and the
 note's crop are in VERIFY §33's eye box, which stays his.
 
-## Cross-platform fixes, part 2: what failed at the native place, the Windows walk, the Linux user folders, no login shell of PdfPane's own, findpdf's details  *(built 2026-12-13/14, branches `xplat-part2`, `xplat-e` and `xplat-rest`)*
+## Cross-platform fixes, part 2: what failed at the native place, the Windows walk, the Linux user folders, no login shell of PdfPane's own, findpdf's details, macOS's shift+enter  *(built 2026-12-13/14, branches `xplat-part2`, `xplat-e`, `xplat-rest` and `xplat-k`)*
 
 **What and why.** The spec is `~/.claude-scratch/pdfpane/xplat-fix/part2.md` (rev 4.1: attacked three rounds,
 spec-checked; §S-§S4 settle every finding). Its build order's steps (a), (b) and (e) were built under every answer to
 his three questions, which are all answered now (*His answers* below); question 2: his answer 2026-12-13, "Once
-(as built) (Recommended)": a kill at start is noted once (option A); option B is dropped. Not built: (c) §K (his
-question 1). Step (e), F.10 and v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2). The
+(as built) (Recommended)": a kill at start is noted once (option A); option B is dropped. Step (c), §K (his
+question 1), is built after [dev rig] K0 answered green (v38). Step (e), F.10 and v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2). The
 rest -- §L.A (step (b-a); (b-b) is never built) and §Q (step (d)), with §F.11 settled (no code) -- is built from
-`~/.claude-scratch/pdfpane/xplat-rest/spec.md` (rev 2), commits (L), (Q) and (f); §K waits for [dev rig] K0.
+`~/.claude-scratch/pdfpane/xplat-rest/spec.md` (rev 2), commits (L), (Q) and (f), and §K in its commit (K) on
+branch `xplat-k`, after [dev rig] K0.
 
 **His answers (2026-12-13, his words).** Question 3, macOS's login shell: "(a) Drop it (Recommended)" (§L.A below).
-Question 1, V4-b: "Build it now (Recommended)" (§K is built after [dev rig] K0). Question 2, a kill at start: "Once
+Question 1, V4-b: "Build it now (Recommended)" (§K is built after [dev rig] K0; K0 green, v38). Question 2, a kill at start: "Once
 (as built) (Recommended)" (§F.11's option A, as built in step (a)).
 
 **His rules it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "Generic + README"
@@ -538,6 +539,23 @@ message is always fixed); no timers, never over 2 s, no modes.
   Reverts, each red on FP-sp (evidence in `~/.claude-scratch/pdfpane/xplat-k/rev/`): no `&nbsp;` step; the `&nbsp;`
   written before the escape (`&amp;nbsp;`); a single space made `&nbsp;` too (FP-esc red as well). VERIFY's [dev rig]
   FQ-sp reruns on the fix.
+- **§K, macOS: shift+enter breaks the note's line** (commit (K) of `~/.claude-scratch/pdfpane/xplat-rest/spec.md`
+  rev 2, §1.2 and §4; his answer to question 1, "Build it now (Recommended)"; built after [dev rig] K0, green on
+  99878af, v38: Sublime asks a plugin's `on_query_context` for a key pressed in an input panel, for the widget, and
+  the later of two matching entries wins). Sublime's own OSX keymap binds no shift+enter for `insert "\n"`, while
+  the note's caption promises it. `Default (OSX).sublime-keymap` gains one entry, after the find prompt's
+  shift+enter: shift+enter → `insert {"characters": "\n"}` on the context `pdfpane_note_panel`; Windows' and Linux's
+  keymaps are unchanged. `PdfPaneListener.on_query_context` answers the key True iff a note-panel record's widget id
+  is the view's and that record's window's `active_panel()` is "input" (never the widget's own `window()`). The
+  record lives in `core/host.py`, one per window, `(window, widget id, token)`: `PdfPaneNoteHereCommand.run`'s `ask`
+  makes a token (a module counter) before its show, hands the show per-showing wrappers (on_done: close the token,
+  then the shared `done`; on_cancel: close the token), and records the widget the show returned; a close takes the
+  record off only while it is its own token's, so a replaced showing's late `on_cancel` (after the new show, K0 arm
+  4) leaves the new record. `host.show_input_panel`, the door of every PdfPane input panel, takes the window's
+  record off before it shows (rule 3): the find prompt, Go to page, the password, range and path prompts and a
+  second note never read the note's record. Nothing else takes it off, nothing times it out, and no `sys.platform`
+  test is anywhere in it: the code path is the same on every OS, and only the OSX keymap binds the key. `core/keys.py`'s
+  LINE_BREAK comment says so. No text changes on any OS.
 - **B4, the find prompt's late focus** (his decision 2026-12-14, his words: "Fix it (Recommended)"; the behaviour
   attack `~/.claude-scratch/pdfpane/xplat-rest/attack-behaviour.md` B4, class 3, predating §K, on every OS). When
   another input panel -- a note, Go to page, Export's path, Print's range, a password -- replaces the fallback find
@@ -585,6 +603,21 @@ empty HOME, ENV, BASH_ENV and ZDOTDIR in place of their stubs, through test_rend
 test_killable `TestTheShellGuard` (a login shell's argv given to `_Started` itself) and H9's docstring, test_wiring
 `TestTheSessionPin` (one session site, the clipboard route). Its reverts ran the same way (evidence in
 `xplat-rest/rev/`).
+§K: test_wiring KB-mac (`TestTheNotePanelsLineBreakOnMac`: the one OSX entry, its context exactly
+`[{"key": "pdfpane_note_panel", "operand": true}]`, after the find prompt's shift+enter; none in Windows' or
+Linux's), KP-host (`test_the_note_record_goes_before_every_panel_shows`: the removal a statement of its own before
+the first statement that shows a panel, so before both `window.show_input_panel` calls), savenet_probe NB-mac (row
+99260, arms 1-10 with its own one-widget-per-window fake, a replaced panel's `on_cancel` inside or after the new
+show, the query through the real `on_query_context`). Rewritten by design:
+`test_every_context_key_we_answer_is_bound_on_every_os` (`OS_ONLY_KEYS`: `pdfpane_note_panel` bound in the OSX
+keymap and no other), `test_it_binds_late` (host's four note functions) and `STATE["host"]` (`_NOTE_PANELS`,
+`_NOTE_TOKENS`, both "restart"). Two fakes gain the `id()` every Sublime view and window has, which host now reads:
+savenet_probe's input-panel `Widget` (native_probe's note rows 83 and 128 use it, and raised without it) and
+test_host's `_Window` (the coordinator's call: the fakes made real, not the code made lenient), and
+tests/clone_inventory.txt classes the record's four id-keyed sites N (a window's state, not a view's). Its reverts ran with bytecode purged, `PYTHONDONTWRITEBYTECODE=1` and an empty
+HOME, ENV, BASH_ENV and ZDOTDIR (evidence in `~/.claude-scratch/pdfpane/xplat-k/rev/`), each red as the spec's
+table says, with these additions: the widget-id condition dropped is red on NB-mac 10 too, and a darwin gate on the
+record is red on every NB-mac arm run under linux (all but 1 darwin).
 The review's fixes (`~/.claude-scratch/pdfpane/xplat-rest/review.md`, findings 2 and 3; the coordinator's calls):
 - **The LA rows' record** is the check that catches a native lookup coming back: LA-none and LA-synctex-none record
   every `_Started` argv in the row and fail if any names a shell at all, in whatever spelling.
@@ -642,11 +675,22 @@ coordinator's):
   the places searched; PdfPane: Choose the tools… picks it. This is Sublime's own behaviour (his "no guard against
   Sublime behavior"; SublimeHQ's changelog, builds 3143/3170/4180, fetched). Gone with master's darwin step: its
   known faults (a banner hid a real mutool; a slow profile read none after a 5 s wait).
+§K's (class 3, one line each; the coordinator's calls):
+- **X-NOTE-OTHER-PANEL:** only another package's or Sublime's own input panel (every PdfPane panel takes the
+  record off before it shows): the record goes with the note panel's own `on_cancel`, which Sublime calls on every
+  hide and replace route measured (4213, Windows: rigcheck-1017, pwfocus 2026-10-31; K0 arm 4 on 4215 and 4213;
+  NB-mac arms 2-3 pin those routes); a macOS route that closed the panel without it (unmeasured) would leave
+  shift+enter inserting a line break in that window's next such input panel, until a note panel or any PdfPane
+  input panel opens there; and in the gap between such a panel replacing the note panel and the note's late
+  `on_cancel` (1.8-3.4 ms for an input panel, K0 arm 4), shift+enter there inserts a line break (B2).
+- **X-NOTE-RELOAD:** if PdfPane reloads (an upgrade) while a note panel is open, the record is gone. Shift+enter in
+  that panel is then Sublime's own, unmeasured on macOS: nothing, or Enter, whose late line puts the text in the
+  console (K-8).
 
 **VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3, [dev rig] W1 and [dev rig] W2 (it gates F.10, which
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
-folders; the "clipped?" boxes run once more with the longest new phrase. LX3, FQ2 and FQ-sp are added; the G4 arm
-waits for §K, after K0. FQ-sp found the collapse (v38); it reruns on §Q's spaces, and FQ2's two spaces should show
+folders; the "clipped?" boxes run once more with the longest new phrase. LX3, FQ2 and FQ-sp are added; G4 is
+rewritten for §K (its arms (b′), (b″) and (c′) added; (c′) is B4's check on a Mac), and K0 is answered (v38). FQ-sp found the collapse (v38); it reruns on §Q's spaces, and FQ2's two spaces should show
 as two. LX3 (Sublime's own read of the login profile) folds LA1 in and is a 1.0 gate: a red (a)
 sends question 3 back to him. The rest also adds [dev rig] K0 (the premise of §K) and rewrites (macOS) G1 (d)
 (either launch text, by the PATH he sends). README says a user-prefix mutool is found only when none comes first,
@@ -654,8 +698,8 @@ and that `"mutool_path"` is always preferred. Step (e) adds [dev rig] F10 (a mut
 PATH, a set path to it, and a crashing one; the coordinator's call), run after landing; answered on the dev rig on
 48d6f7e (2026-12-13/14, v36, below): PASS, all four arms 6/6; his eye box *F10's box, by your eye*.
 
-**Calls of the rest** (the coordinator's, made on his behalf; his to overrule; spec §9, the §K-only calls left for
-§K's commit):
+**Calls of the rest** (the coordinator's, made on his behalf; his to overrule; spec §9; the §K-only calls are listed
+after C32):
 - **C1.** The drop is built now, not after LX3; LX3 stays as the evidence in his Mac phase and as a 1.0 gate, and a
   red LX3 sends question 3 back to him. Premise checked: his answer was given knowing LX3 was open. Keeping master's
   darwin step meanwhile kept its known faults, and there are no users before 1.0.
@@ -685,6 +729,33 @@ PATH, a set path to it, and a crashing one; the coordinator's call), run after l
 - **C31.** FQ2's setup commands: pdflatex, then copies of the PDF and its sidecar.
 - **C32.** His words are only "(a) Drop it (Recommended)"; X-MAC-SLOW-PROFILE's wording is the coordinator's, from
   option (a)'s text.
+- **C8.** The query key is `pdfpane_note_panel`, matching the `pdfpane_*` query family (part2.md wrote
+  `pdf_pane_note_panel`, the `setting.pdf_pane_*` family's spelling).
+- **C9.** [dev rig] K0 gated §K's landing (not its build): the keymap's own comment said query dispatch over a
+  panel was never established, and memory's fact was a source read. Answered green (v38).
+- **C10.** The record and the query run on every OS (one code path; only the OSX keymap binds the key); the
+  context-key wiring row admits OS-only keys through one named constant (`OS_ONLY_KEYS`).
+- **C11.** The record is token-guarded: a close removes only its own showing's record (new against part2.md §K); it
+  closes the replaced-panel order case, which K0 arm 4 measured as "after".
+- **C12.** The query finds the record by widget id and asks that record's window for `active_panel()`; it never
+  calls `view.window()` on a widget, which is unmeasured.
+- **C13.** The binding goes after the find prompt's entries (K0 arm 3: the later entry wins, the earlier one is not
+  even asked). Rule 3 is in `host.show_input_panel`: every PdfPane input panel removes the window's record before it
+  shows, the find prompt among them.
+- **C14.** X-NOTE-OTHER-PANEL covers only other packages' and Sublime's own input panels (unmeasured macOS close
+  routes, and B2's gap, in one line); X-NOTE-RELOAD takes B6's wording.
+- **C15.** No keypad (`shift+keypad_enter`) arm: the caption names shift+enter only.
+- **C16.** NB-mac lives in savenet_probe, with its own one-widget-per-window fake; savenet's other rows keep theirs.
+- **C21.** The record, the token counter and their functions live in `core/host.py`, not viewer.py: rule 3's door is
+  there, and `host` imports no other core module. `STATE["host"]` lists both, "restart".
+- **C22.** NB-mac arms 2 and 3 use another package's panel (the fake window's own `show_input_panel`, not through
+  `host`), so they can see their reverts; a PdfPane panel would remove the record by rule 3 and hide them.
+- **C23.** NB-mac arm 10 (two windows) and its revert "one record for all windows" (B3).
+- **C24.** B4 (the focus a late find-prompt `on_cancel` hands back) was deferred in the spec until K0 arm 4 and G4
+  (c′). K0 arm 4 measured it reachable on Windows, and his decision "Fix it (Recommended)" built it (*B4, the find
+  prompt's late focus* above); G4 (c′) stays the Mac check.
+- **C25.** G4 (b′) and (b″) are added (B5). They use super+g, a PdfPane panel, so on a Mac they measure the Escape
+  route and rule 3, not another package's panel.
 - **The review's fixes (2026-12-14).** Finding 2 (safety; it overrides C2's and spec §2.1's "the guard itself is
   unchanged"): the LA rows assert that no shell starts at all, which is the check that catches a lookup coming
   back. The guard refuses the login spellings listed above and not the ones the review's round 2 names; under his
@@ -851,7 +922,7 @@ the four arms), all `done` on the first try, 0 new processes after each. The sam
 - **His eye:** VERIFY §32, *F10's box, by your eye* (the crops `v36/shots/f10{,s,c}-box-{4215,4213}.png`,
   pixel-identical across builds; the box frames and clips in the set-d 4215 and set-b 4213 run folders).
 
-**On the dev rig (v38, 2026-12-14, master 99878af, 4215 ×2 + 4213; VERIFY §32's [dev rig] FQ-sp, *Answered*;
+**On the dev rig (v38, 2026-12-14, master 99878af, 4215 ×2 + 4213; VERIFY §32's [dev rig] K0 and FQ-sp, *Answered*;
 `~/.claude-scratch/pdfpane/v38/answers.md`).** Each box 3 runs, all `done` on the first try, no guard stop, 96 dpi
 before and after every run, no process left; the probe a throwaway package in the rig Sublime's Data/Packages, the
 rig repo clean.
@@ -860,6 +931,18 @@ rig repo clean.
   (two spaces) 4 px; `a\tb` 4 px; a control panel: `ab` 1 px, `a b` 4, two NBSPs 7, five spaces 4. The instrument
   sees a space (1 → 4) and an extra NBSP (4 → 7), so the equal gaps are a collapse. The crops are pixel-identical
   across the runs and builds (`v38/shots/fq-{box,ctl}-crop-<run>.png`). His decision: *§Q's spaces* above.
+- **K0, the premise of §K: GREEN (arms 1-3), measured, identical in all 3 runs.** Sublime asked exactly one query
+  per press; the input widget's id was 3 and the tab's 14 in every run. Arm 1: panel up, queried for view 3 (the id
+  `show_input_panel` returned), element `input:input`, `active_panel` 'input', answer True, and `insert Z` ran on
+  view 3: the field reads `Z`. Arm 1n (added, the failing look): answer forced False, the field stays empty. Arm 0
+  (added, a gated positive control): True for the tab puts `Z` in the tab. Arm 2: the key in the tab, queried for
+  view 14 (element None), False, no insert. Arm 3: two `ctrl+alt+shift+j` entries, `1` then `2`, keys `zz_k0_j1`
+  and `zz_k0_j2`: Sublime asked only `zz_k0_j2` (the later entry; the earlier one was never asked), the field reads
+  `2`. Arm 5: the probe package and keymap removed, checked gone 4 s later. The rig agent's calls: the probe a
+  throwaway package in the rig Sublime's Data/Packages (not the rig repo's DevRig); all entries in the User Windows
+  keymap, so arm 3 measures order within one file, as PdfPane's OSX keymap has it; arms 0 and 1n added; arm 3 with
+  two distinct keys, so the log shows which entry was asked. The dispatch is Sublime's core, inferred the same on
+  macOS; G4 confirms it there.
 - **K0 arm 4, the replace order and the focus (B4), 3/3, identical** (the probe's own input panels A then B, about
   0.9 s apart). A's `on_cancel` ran **after** B's `show_input_panel` returned (a flag around the call read False),
   3.2 / 2.1 / 1.8 ms after the return (4a) and 2.2 / 3.4 / 2.3 ms (4b); inside it `active_panel()` already read
@@ -870,7 +953,8 @@ rig repo clean.
   stayed on screen**, its field empty, until Escape. A control with B up and no `focus_view` put the key's `Z` in B.
   So B4's route is reachable on Windows (4215, 4213); its real trigger, `hand_focus_back()` inside the prompt's late
   `on_cancel` about 2-3 ms after the show, is inferred to act the same (not measured). Built: *B4, the find prompt's
-  late focus* above.
+  late focus* above. For §K the order is the token's case: the replaced note's `on_cancel` comes after the new
+  record is written, and its token leaves that record (NB-mac 8b).
 
 ## Cross-platform fixes, part 1: the keys, the search's words, box b everywhere, no renderer, UNSTARTABLE  *(built 2026-12-12, branch `xplat-part1`)*
 
@@ -891,7 +975,8 @@ front" (see *The tool map's texts*, R-BOX).
 **Built.**
 - **§A, V4: one writer for a key's name** (`core/keys.py`, pure). `keys.name(key)` reads `sys.platform` at call
   time: macOS super+s/super+shift+s/super+z/super+y and super+alt+r/c/w, as OSX's keymap binds them; the console's
-  ctrl+` and shift+enter are Sublime's own. Every line that named a key goes through it (history's HINTS, Discard,
+  ctrl+` and shift+enter are Sublime's own (on macOS the note panel's shift+enter is PdfPane's binding since part 2
+  §K, 2026-12-14). Every line that named a key goes through it (history's HINTS, Discard,
   the hover head; press again, undo/redo mid-read, the note's caption, note added/written; print's MARKS templates;
   the no-renderer status; highlight, remove; the find caption and modes report; Status's mousemap gesture). On
   Windows and Linux every text is byte-identical. `Prompt.MODES`' dead key column is gone.

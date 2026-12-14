@@ -900,11 +900,18 @@ def in_command(fn, *args, **kwargs):
 class Widget:
     """The input panel's view: its text, and its selection as the plugin
     left it -- the caret at the end, nothing selected, as the rig read it
-    (4215, a bare panel, Export's path, Print's range, Find's prompt)."""
+    (4215, a bare panel, Export's path, Print's range, Find's prompt). A
+    view, so it has an id, as every view does (the note's record keeps it,
+    part 2 §K); a fresh one per panel here, as Panels makes them (NB-mac's
+    OneWidget is the window's one)."""
 
     def __init__(self, text):
         self.text = text
         self.selection = [sublime.Region(len(text))]
+        View._next[0] += 1
+        self.vid = View._next[0]
+
+    def id(self): return self.vid
 
     def size(self): return len(self.text)
 
@@ -34946,6 +34953,204 @@ def _():
           "same_place=%s back=%r closed=%s" % (
               viewer.places.get(heir.id()) is place, place.back,
               viewer._closed))
+
+
+# ------------------------------------- NB-mac: the note panel's context key
+#
+# xplat-fix part 2 §K: the OSX keymap's shift+enter for a line break hangs on
+# `pdfpane_note_panel`, which PdfPaneListener answers True for the widget of
+# PdfPane's note panel while it is up (host's record, one per window). The
+# rows run Sublime's input panel as NB-mac's own fake: ONE widget per window,
+# made once, one id (attack2-tests 6; the dev rig's K0 arm 4, v38: B's widget
+# id is A's); active_panel() "input" while a panel is up, else a name a row
+# sets; a replaced panel's on_cancel inside the new show call or after it
+# returned (K0 arm 4 measured after, on Windows; macOS's order is
+# unmeasured), as an arm chooses. "Another package's panel" is the fake
+# window's own show_input_panel, called directly, not through host.
+
+
+class OneWidget(Widget):
+    """A window's one input-panel view: every panel shown there is it."""
+
+    def __init__(self):
+        Widget.__init__(self, "")
+
+
+class OneWidgetPanels(Panels):
+    """NB-mac's input panel: the window's one widget; a replaced panel's
+    on_cancel runs inside the new show ("inside") or when the row calls
+    late() ("after"); `faked` forces active_panel()'s answer."""
+
+    def __init__(self, order="inside"):
+        Panels.__init__(self)
+        self.order = order
+        self.widget = OneWidget()
+        self.deferred = []
+        self.other = None
+        self.faked = None
+
+    def show(self, caption, on_done, on_cancel, initial=""):
+        first, self.up = self.up, (caption, on_done, on_cancel)
+        self.shown.append(caption)
+        self.widget.text = initial or ""
+        self.widget.selection = [sublime.Region(len(self.widget.text))]
+        if first is not None and first[2]:
+            if self.order == "inside":
+                first[2]()
+            else:
+                self.deferred.append(first[2])
+        return self.widget
+
+    def late(self):
+        """The replaced panels' on_cancel, after the show returned."""
+        while self.deferred:
+            self.deferred.pop(0)()
+
+    def active(self):
+        if self.faked is not None:
+            return self.faked
+        return "input" if self.up is not None else self.other
+
+
+class OneWidgetWin(Win):
+    def __init__(self, order="inside"):
+        Win.__init__(self)
+        self.own_panels = OneWidgetPanels(order)
+
+    def panels(self): return self.own_panels
+    def active_panel(self): return self.own_panels.active()
+
+
+def note_panel_key(view):
+    """The context query, as Sublime asks it for a key in `view`."""
+    return L.on_query_context(view, "pdfpane_note_panel", sublime.OP_EQUAL,
+                              True, False)
+
+
+def another_packages_panel(win):
+    """An input panel that does not go through host: Sublime's own or
+    another package's, on the window's one widget."""
+    return win.show_input_panel("Other package:", "", lambda text: None,
+                                None, lambda: None)
+
+
+NB_ARMS = ["1 darwin", "1 linux", "2", "3", "4", "5", "6", "7", "8a", "8b",
+           "9", "10"]
+
+
+@row(99260, [(arm,) for arm in NB_ARMS])
+def _(arm):
+    """NB-mac (part 2 §K): the note panel's context key is True only on
+    the widget of a note panel that is up. Arms: (1) up, under darwin and
+    linux alike; (2) after Enter, (3) after Escape, another package's
+    panel up on the shared widget, and after it closed; (4) another
+    window's widget, its own panel up; (5) Go to page (through host)
+    replacing the note, the note's on_cancel after the show, queried in the
+    gap; (6) the PDF tab; (7) active_panel() "console"; (8) a second note
+    replacing the first, its on_cancel inside (a) or after (b) the show;
+    (9) a refused commit's re-ask; (10) a note in each of two windows, then
+    Escape in the second. Reverts: no remove in the on_cancel wrapper (3);
+    in the on_done wrapper (2); host's removal dropped (5); the widget-id
+    condition dropped (6, 4); the active_panel condition dropped (7); the
+    token check dropped (8b); one record for all windows (10); a darwin
+    gate on the record (1 linux)."""
+    P.sublime._NOTE_PANELS.clear()
+    tag = "row 99260 NB-mac %s" % arm
+    win = OneWidgetWin("after" if arm in ("5", "8b") else "inside")
+    path = copy_of("nb mac %s.pdf" % arm.replace(" ", "-"), SMALL)
+    view, viewer = open_tab(path, win=win)
+    panels = win.own_panels
+    widget = panels.widget
+    platform = arm.split()[1] if arm.startswith("1 ") else sys.platform
+    with sublime.on_platform(platform):
+        open_note(view, viewer)
+    up = panels.up is not None and panels.shown[-1].startswith("Note")
+    check(tag + ": the note panel is up, and the key True on its widget",
+          up and note_panel_key(widget) is True,
+          "shown=%r key=%r" % (panels.shown, note_panel_key(widget)))
+    if arm in ("2", "3"):
+        if arm == "2":
+            panels.answer("nb-mac")         # Enter
+        else:
+            panels.cancel()                 # Escape
+        sublime.drain()
+        after_close = note_panel_key(widget)
+        another_packages_panel(win)
+        while_up = note_panel_key(widget)
+        panels.cancel()
+        check(tag + ": after the note's %s, False on the shared widget, and "
+              "while another package's panel is up there"
+              % ("Enter" if arm == "2" else "Escape"),
+              after_close is False and while_up is False
+              and note_panel_key(widget) is False,
+              repr((after_close, while_up)))
+    elif arm == "4":
+        win2 = OneWidgetWin()
+        another_packages_panel(win2)
+        check(tag + ": another window's widget, its own panel up: False",
+              win2.own_panels.up is not None
+              and note_panel_key(win2.own_panels.widget) is False
+              and note_panel_key(widget) is True,
+              repr(note_panel_key(win2.own_panels.widget)))
+    elif arm == "5":
+        P.PdfPaneGotoPageCommand(view).run(None)
+        in_gap = note_panel_key(widget)
+        goto_up = panels.shown[-1].startswith("Go to page") \
+            and panels.deferred != []
+        panels.late()
+        check(tag + ": Go to page replaces the note; in the gap before the "
+              "note's late on_cancel, and after it: False",
+              goto_up and in_gap is False and note_panel_key(widget) is False,
+              "goto_up=%s gap=%r" % (goto_up, in_gap))
+    elif arm == "6":
+        check(tag + ": the PDF tab of the same window, the panel up: False",
+              note_panel_key(view) is False, repr(note_panel_key(view)))
+    elif arm == "7":
+        panels.faked = "console"
+        check(tag + ": the record set, active_panel() \"console\": False",
+              note_panel_key(widget) is False, repr(note_panel_key(widget)))
+    elif arm in ("8a", "8b"):
+        open_note(view, viewer)
+        panels.late()
+        notes = [c for c in panels.shown if c.startswith("Note")]
+        check(tag + ": a second note replaces the first (its on_cancel %s "
+              "the show): True on the shared widget"
+              % ("inside" if arm == "8a" else "after"),
+              len(notes) == 2 and panels.up is not None
+              and note_panel_key(widget) is True,
+              "shown=%r key=%r" % (panels.shown, note_panel_key(widget)))
+    elif arm == "9":
+        real = P.V.reading_back
+        P.V.reading_back = lambda *args: True
+        try:
+            panels.answer("typed")          # Enter, refused: read back
+        finally:
+            P.V.reading_back = real
+        refused = panels.up is None
+        run_for(50)                         # the next tick re-asks
+        notes = [c for c in panels.shown if c.startswith("Note")]
+        check(tag + ": a refused commit's re-ask: True on the new showing",
+              refused and len(notes) == 2 and panels.up is not None
+              and widget.text == "typed" and note_panel_key(widget) is True,
+              "shown=%r key=%r" % (panels.shown, note_panel_key(widget)))
+    elif arm == "10":
+        win2 = OneWidgetWin()
+        path2 = copy_of("nb mac 10 second.pdf", SMALL)
+        view2, viewer2 = open_tab(path2, win=win2)
+        open_note(view2, viewer2)
+        widget2 = win2.own_panels.widget
+        both = (note_panel_key(widget), note_panel_key(widget2))
+        win2.own_panels.cancel()            # Escape in window 2
+        sublime.drain()
+        after = (note_panel_key(widget), note_panel_key(widget2))
+        check(tag + ": a note in each window: True on both; Escape in "
+              "window 2: window 1 still True, window 2 False",
+              both == (True, True) and after == (True, False),
+              "both=%r after=%r" % (both, after))
+    if panels.up is not None:
+        panels.cancel()
+        panels.late()
+    sublime.drain()
 
 
 # The rows of the read-back machinery, dormant under F1: each runs under

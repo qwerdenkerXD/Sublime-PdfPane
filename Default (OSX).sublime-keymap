@@ -469,6 +469,14 @@
         "args": {"forward": false},
         "context": [{"key": "setting.pdf_pane_find_prompt", "operand": true}]
     },
+    // Sublime's own OSX keymap has no shift+enter for insert "\n" (Windows'
+    // and Linux's do), and the note's caption promises one: the key is
+    // PdfPane's while its note panel is open (part 2 §K).
+    {
+        "keys": ["shift+enter"], "command": "insert",
+        "args": {"characters": "\n"},
+        "context": [{"key": "pdfpane_note_panel", "operand": true}]
+    },
     {
         "keys": ["keypad_enter"], "command": "pdf_pane_find_step",
         "args": {"forward": true},

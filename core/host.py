@@ -15,6 +15,12 @@ answer says it, and a timer only when it carries a user action's result
 panel (`keep_text`) prints what was typed instead, so his text is never lost
 silently (G-3'').
 
+The note panel's record is this module's too (xplat-fix part 2, §K): which
+input-panel widget holds PdfPane's note panel, per window, so that
+PdfPaneListener answers the context key `pdfpane_note_panel` that the OSX
+keymap's shift+enter hangs on. show_input_panel, the door every PdfPane
+input panel goes through, takes the window's record off before it shows.
+
 The status bar's record is this module's too (N5 of the decisions review):
 `status_message`, reached through __getattr__, records each text it posts;
 `window_status_message` posts on a window's bar and records it, and
@@ -27,6 +33,7 @@ patches sublime.status_message after the import, or a host that swaps a
 function, reaches the code through this module too.
 """
 import functools
+import itertools
 import json
 import time
 import uuid
@@ -184,6 +191,50 @@ def set_timeout_async(callback, delay=0, late_line=False):
     _sublime.set_timeout_async(_live(callback, _late_line(late_line)), delay)
 
 
+#: PdfPane's note panel, per window (part 2 §K): window id -> (window, the
+#: widget's id, the showing's token). Written once a note's
+#: show_input_panel returned a widget (note_shown); taken off by that
+#: showing's own on_done or on_cancel (note_closed, its token only) and by
+#: every PdfPane input panel before it shows (show_input_panel). Nothing
+#: else takes it off, and nothing times it out: a closed window's record
+#: reads False (its active_panel() is not "input").
+_NOTE_PANELS = {}
+#: Each showing of a note panel's token: a replaced showing's late
+#: on_cancel (after the new show returned, 1.8-3.4 ms: the dev rig's K0 arm
+#: 4, v38) must not take off the record of the showing that replaced it.
+_NOTE_TOKENS = itertools.count(1)
+
+
+def note_token():
+    """A new note panel showing's token, made before its show."""
+    return next(_NOTE_TOKENS)
+
+
+def note_shown(window, widget, token):
+    """The note panel `token` is up in `widget`: the window's record. A
+    None widget records nothing."""
+    if widget is not None:
+        _NOTE_PANELS[window.id()] = (window, widget.id(), token)
+
+
+def note_closed(window, token):
+    """The note panel `token` closed (its on_done or on_cancel): the
+    window's record goes, if it is still that showing's."""
+    record = _NOTE_PANELS.get(window.id())
+    if record is not None and record[2] == token:
+        del _NOTE_PANELS[window.id()]
+
+
+def note_panel_open(view):
+    """Is `view` the widget of a note panel that is up? Its record's
+    widget, in a window whose active panel is an input panel. The window
+    is the record's: a widget's own window() is never asked."""
+    for window, widget_id, _token in _NOTE_PANELS.values():
+        if widget_id == view.id():
+            return window.active_panel() == "input"
+    return False
+
+
 def _answered(*_args):
     say_late()
 
@@ -198,7 +249,15 @@ def show_input_panel(window, caption, initial_text, on_done, on_change,
     generation's prompt replacing the panel is one -- prints it unless it
     is `baseline`, the text already safe: the note's saved contents, or ""
     for a new note. Never the panel's initial text: a panel reopened after
-    a refused commit starts with what he typed, which is nowhere else."""
+    a refused commit starts with what he typed, which is nowhere else.
+
+    The window's note-panel record is taken off first, whatever showing it
+    is of (part 2 §K, rule 3): every PdfPane input panel opens here, the
+    find prompt and a second note among them, so none of them reads the
+    record of a note panel it replaces before that panel's late on_cancel
+    arrives. A note's own record is written after this returns
+    (note_shown)."""
+    _NOTE_PANELS.pop(window.id(), None)
     if not keep_text:
         return window.show_input_panel(
             caption, initial_text, _live(on_done, _answered),

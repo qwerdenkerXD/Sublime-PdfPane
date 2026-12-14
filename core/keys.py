@@ -22,7 +22,8 @@ _NAMES = {
     REGEX: ("alt+r", "super+alt+r"),
     CASE: ("alt+c", "super+alt+c"),
     WORD: ("alt+w", "super+alt+w"),
-    # Sublime's own insert "\n"; its OSX keymap has none (VERIFY G4).
+    # Sublime's own insert "\n" on Windows and Linux; on macOS PdfPane's OSX
+    # keymap binds it while the note panel is open (part 2 §K).
     LINE_BREAK: ("shift+enter", "shift+enter"),
     # Example.sublime-mousemap's.
     SOURCE_CLICK: ("ctrl+right-click", "a right-click gesture"),

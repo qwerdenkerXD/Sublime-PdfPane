@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**107 boxes are open. The 3 marked [dev rig] are the dev rig's, not yours.** The
+**106 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1044,9 +1044,11 @@ F-note, matches_probe PZ-kill, PZ-win and F-broken-refusal. Every "clipped?" box
 also runs once with part 2's longest phrase: a mutool whose shared library is gone ("PdfPane could not use mutool
 (it exited with code 127: mutool: error while loading shared libraries: …)") or one whose `#!` interpreter is
 missing (N2's hint, "…; the file is there, but its #! interpreter or loader may be missing, or its #! line may
-end in a carriage return"). Part 2's last step adds LX3, FQ2, [dev rig] FQ-sp and [dev rig] K0 (the premise of §K,
-not built yet), and rewrites G1 (macOS) (d). Headless: test_renderer LA-none and LA-synctex-none, findpdf_probe
-FP-esc. The dev rig ran FQ-sp on master 99878af (2026-12-14, 4215 ×2 + 4213, v38;
+end in a carriage return"). Part 2's last step adds LX3, FQ2, [dev rig] FQ-sp and [dev rig] K0 (the premise of §K),
+and rewrites G1 (macOS) (d). Headless: test_renderer LA-none and LA-synctex-none, findpdf_probe FP-esc. G4 is
+rewritten for §K. Headless: test_wiring KB-mac and KP-host, savenet_probe NB-mac. The dev rig answered K0 on master
+99878af (2026-12-14, 4215 ×2 + 4213, v38; `~/.claude-scratch/pdfpane/v38/answers.md`; *Answered*): GREEN, and §K is
+built (PLAN *Cross-platform fixes, part 2*). The dev rig ran FQ-sp on master 99878af (2026-12-14, 4215 ×2 + 4213, v38;
 `~/.claude-scratch/pdfpane/v38/answers.md`; *Answered*): a run of spaces or a tab collapses to one space. Your
 decision, "Fix: non-breaking spaces (Recommended)", is built (PLAN *Cross-platform fixes, part 2*, *§Q's spaces*;
 headless: findpdf_probe FP-sp), and FQ-sp reruns on the fix.
@@ -1121,8 +1123,22 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       is on: remove "Vintage" from `ignored_packages` (Preferences: Settings), open a PDF tab and press super+f.
       **Works:** the caption reads "Find in PDF  (super+alt+r/c/w):", and super+alt+r turns it into "Find in PDF
       [regex]  (super+alt+r/c/w):". Put "Vintage" back afterwards.
-- [ ] **(macOS) G4, the note's shift+enter.** In the note panel type `a`, shift+enter, `b`, Enter. **Works:** the
-      note's hover shows two lines. If not, part 2's prepared fix is built.
+- [ ] **(macOS) G4, the note's shift+enter** (part 2 §K; rows KB-mac, KP-host, NB-mac). PdfPane's OSX keymap binds
+      shift+enter to a line break while its note panel is open. (a) Right-click a page, Add a note, and type `a`,
+      shift+enter, `b`, Enter. **Works:** the caption read "Note (shift+enter for a line break):", and the note's
+      hover shows two lines, a and b. (b) Press super+g (Go to page), type `2`, then shift+enter. **Works:** the
+      field never shows a second line. Send what happened; that is Sublime's own handling, and it may go to page 2.
+      (b′) Add a note, type `a`, Escape; then super+g, `2`, shift+enter. **Works:** no second line in the Go to page
+      field. (b″) Add a note, click the page once, super+g, wait 1 s, `2`, shift+enter. **Works:** no second line in
+      the Go to page field. (c) With "Vintage" removed from `ignored_packages` (as G3): search a word that occurs at
+      least three times (super+f, the word, Enter, Enter), then press Escape; right-click, Add a note, click the page
+      once, then press super+f. The find prompt opens in the note panel's place (say whether the note panel closed at
+      the click); press shift+enter. **Works:** the search steps back one match, and the prompt stays one line. (c′)
+      Still with Vintage on: super+f (the find prompt opens), then right-click the page, Add a note (the note panel
+      takes the prompt's place); type `a`, shift+enter, `b`, Enter. **Works:** the note reads a / b. If the typing
+      went to the PDF tab instead (nothing appears in the note panel), say so: that is B4, fixed since (the prompt's
+      late cancel hands no focus back under an input panel; PLAN *Cross-platform fixes, part 2*, *B4, the find
+      prompt's late focus*), so it is a finding. Put "Vintage" back afterwards.
 - [ ] **(macOS) G5, PdfPane: Choose the tools…** (V1, V2) on a PdfPane tab. **Works:** the Clear row (with
       `mutool_path` set) and its line after Clear read "-- search the PATH Sublime started with, then /opt/homebrew/bin,
       /usr/local/bin, /opt/local/bin and /usr/bin" (send a picture: clipped?); a typed path not starting with / is
@@ -1205,30 +1221,6 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       Ubuntu-24.04's mutool (the Windows mutool could not be used; slower saves of large PDFs)", in (3) "…
       (mutool_path does not work; slower saves of large PDFs)". **Tell me** whether the box reads whole and well, and
       whether (3)'s long path is all right.
-- [ ] [dev rig] **K0, is a plugin's context query asked for a key pressed in an input panel?** (part 2 §K). It is the
-      premise of part 2's §K (shift+enter in the note panel on macOS, a binding whose context key PdfPane answers),
-      which is not built yet: §K lands only once arms 1-3 are green. The OSX keymap's own comment says this "is the
-      one thing three rounds of this could not establish"; the memory note `sublime-phantom-facts.md` says the query
-      is asked with no widget filter, but that is a read of `sublime_plugin.py`, not a press. Run on Windows in the
-      rig's 4215 and 4213 (the dispatch is Sublime's core, the same on every OS, inferred; G4 confirms it on a Mac),
-      in a fresh session with a probe package in the rig's Data/Packages: an EventListener and a User Windows keymap.
-      (1) **The query for a widget:** `ctrl+alt+shift+k` → `insert {"characters": "Z"}`, context `zz_k0_widget`; the
-      listener answers True iff `view.id()` equals the widget id the probe's own `show_input_panel` returned and that
-      window's `active_panel()` is `"input"`, and it logs every call (view id, `view.element()`, key). Open the
-      probe's input panel and press the key. **Works:** the field reads `Z`; the log has a call with the widget's id
-      and element `input:input`; `active_panel()` read `"input"` while the panel was up. (2) **Control:** the same key
-      with the focus in a normal tab. **Works:** no `Z`, and the log shows the tab's id. (3) **Order:** two entries
-      for `ctrl+alt+shift+j` in that order, inserting `1` and then `2`, both with a context that is always True in a
-      widget. **Works:** the field reads `2` only. (4) **Replace order, and focus:** the probe shows panel A, then
-      panel B, with a flag set around B's `show_input_panel` call. **Record:** whether A's `on_cancel` ran inside B's
-      call or after it returned; B's widget id against A's (expected the same); and `active_panel()` after Escape.
-      Then, with panel B up, a `set_timeout` 50 ms after B shows calls `window.focus_view(<a normal tab>)`, and the
-      arm-1 key is pressed. **Record:** whether `Z` lands in B's field or the query is asked for the tab (whether
-      `focus_view` takes the keyboard from a live input panel), and whether B stays on screen. (5) **Cleanup:** the
-      probe package and keymap removed. Arm 4 is a record: the note's record is safe in either order, and its focus
-      half decides whether the deferred focus item (B4) is reachable. **Red in arm 1** (no `Z`, no call): §K does not
-      land, and it comes back to you with this result. **Red in arm 3** (the earlier entry wins): the binding moves
-      before the find prompt's.
 - [ ] [dev rig] **FQ-sp on the fix, a run of spaces in a quick panel's details** (part 2 §Q's spaces; Windows, 4215
       and 4213). The first run (v38, *Answered*) found the collapse: a run of spaces or a tab showed as one space. Your
       decision, "Fix: non-breaking spaces (Recommended)", is built: `_item` writes every space of a run of two or more,
@@ -1688,6 +1680,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | The list's cut placeholder (§27): "../build/main.pdf was built from main.tex, which is gone -- Show ch1.tex:101 in which PDF?" shows as "… -- Show ch1.tex:101 ir" on 4215 and 4213 -- should the question come first, or the wording stay? | **"Drop the reason, that's too much text for a context menu entry"** (2026-12-13). Built: the placeholder is always "Show <name>:<line> in which PDF?"; the reason stays in the record's row, "chosen before -- <reason>". PLAN, *A long list placeholder is cut at the panel's width*. The palette's cut project line (`_source_line`) stays open in §27: the coordinator's call. |
 | The Remove arm's clip, `f-07.png` (§33, RC-7; `after/20261213-014818-rm-remove-4215/rc7/`): one 17 ms frame of the old caption with the note already in -- a blink you can ignore, or not? | **"not noticed the frame"** (2026-12-13): the one-frame old caption is declared, class 3. His answer covers `f-07.png` only: the clip's other looks and the wrapped note stay open in §33 (the coordinator's call). PLAN, *Removing PdfPane*, *His eye on RC-7's clip*. |
 | [dev rig] FQ-sp (§32, Windows): does a run of spaces in a quick panel's details collapse? Details made as `_item` made them (`html.escape(d, quote=False)`): `a b`, `a  b`, `a\tb`, and a control panel `ab`, `a b`, two NBSPs, five spaces (99878af, 2026-12-14, 4215 ×2 + 4213)? | **Yes, it collapses, 3/3, identical.** The gap between the `a` and `b` ink in PrintWindow shots: `a b` 4 px, `a  b` 4 px, `a\tb` 4 px; the control panel `ab` 1, `a b` 4, two NBSPs 7, five spaces 4. The instrument sees a space (1 → 4) and an extra NBSP (4 → 7), so the equal gaps are a collapse. The crops are pixel-identical across the runs and both builds. Your decision: "Fix: non-breaking spaces (Recommended)", built (PLAN *Cross-platform fixes, part 2*, *§Q's spaces*); the box reruns on the fix (§32, *FQ-sp on the fix*). Record: `~/.claude-scratch/pdfpane/v38/answers.md`, FQ-sp (runs `20261214-103708-`, `-103841-fqsp-4215`, `-103944-fqsp-4213`; crops `v38/shots/fq-{box,ctl}-crop-<run>.png`). |
+| [dev rig] K0 (§32, Windows; the premise of part 2 §K): is a plugin's context query asked for a key pressed in an input panel? A probe package (an EventListener and a User Windows keymap) in the rig's Sublime, a fresh session: (1) `ctrl+alt+shift+k` → `insert Z` on `zz_k0_widget`, True iff the view is the probe's input widget and `active_panel()` is "input"; (2) the same key in a tab; (3) two `ctrl+alt+shift+j` entries inserting `1` then `2`; (4) panel A replaced by panel B, then `focus_view(<a tab>)` 50 ms after B; (5) cleanup (99878af, 2026-12-14, 4215 ×2 + 4213)? | **Yes, GREEN, identical in all 3 runs.** One query per press; the widget's id 3, the tab's 14. (1) Queried for view 3 (the id `show_input_panel` returned), element `input:input`, `active_panel` 'input', answer True: the field reads `Z`. A forced-False control in the widget (1n) left it empty; a positive control in the tab (0) put `Z` there. (2) Queried for the tab (view 14, element None), False: no insert. (3) Sublime asked only the later entry's key (`zz_k0_j2`), never the earlier one's: the field reads `2`. (4) A's `on_cancel` ran after B's show returned (1.8-3.4 ms), `active_panel()` already 'input' inside it; B's widget id = A's; after Escape `active_panel()` None. With B up, `focus_view(tab)` took the keyboard to the tab (the key asked for the tab, a typed `q` in the tab) while B stayed drawn: B4 reachable on Windows. (5) The probe and keymap removed and checked gone. §K is built (PLAN *Cross-platform fixes, part 2*, §K); B4 fixed on your decision (PLAN *B4, the find prompt's late focus*); on a Mac, §32 G4. Record: `~/.claude-scratch/pdfpane/v38/answers.md`, K0 (runs `20261214-103148-`, `-103342-k0-4215`, `-103512-k0-4213`; frames `v38/shots/k0-<run>.png`, the 4213 clip of 4b). |
 
 ## Standing platform facts
 

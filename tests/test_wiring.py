@@ -204,11 +204,19 @@ class TestEscapeClearsTheSearch(unittest.TestCase):
             self.assertIs(context.get("setting.pdf_pane_view"), True, name)
             self.assertIs(context.get("pdfpane_searching"), True, name)
 
+    #: A context key bound in some OS keymaps only, and which: only macOS's
+    #: Default keymap lacks shift+enter's line break, so only PdfPane's OSX
+    #: keymap binds the note panel's (part 2 §K).
+    OS_ONLY_KEYS = {"pdfpane_note_panel": ("Default (OSX).sublime-keymap",)}
+
     def test_every_context_key_we_answer_is_bound_on_every_os(self):
         """A context key no binding uses is wiring whose other end is gone.
 
         The general form of the loss above: on_query_context went on
         answering `pdfpane_searching` for a binding that no longer existed.
+        Every key answered is bound in every OS keymap, but a key of
+        OS_ONLY_KEYS: that one in exactly its named keymaps and no other
+        (only macOS's Default keymap lacks the note's line break).
         """
         source = open(src("pdfpane.py"), encoding="utf-8").read()
         tree = ast.parse(source)
@@ -226,11 +234,54 @@ class TestEscapeClearsTheSearch(unittest.TestCase):
                             if isinstance(value, str):
                                 answered.add(value)
         self.assertTrue(answered, "found no context key -- the scan is stale")
+        self.assertLessEqual(set(self.OS_ONLY_KEYS), answered)
         for name in OS_KEYMAPS:
             used = set(c["key"] for b in keymap(name)
                        for c in b.get("context", []))
-            self.assertEqual(answered - used, set(),
+            self.assertEqual(answered - set(self.OS_ONLY_KEYS) - used, set(),
                              "%s binds nothing to these context keys" % name)
+            for key, keymaps in self.OS_ONLY_KEYS.items():
+                self.assertEqual(key in used, name in keymaps,
+                                 "%s: %s is bound in %s only"
+                                 % (name, key, keymaps))
+
+
+class TestTheNotePanelsLineBreakOnMac(unittest.TestCase):
+    """KB-mac (part 2 §K): on macOS shift+enter breaks the note's line in
+    PdfPane's note panel, through one OSX keymap entry on the context key
+    `pdfpane_note_panel`, placed after the find prompt's shift+enter (the
+    later of two matching entries wins: the dev rig's K0 arm 3, v38). The
+    Windows and Linux keymaps bind nothing to that key: Sublime's own do
+    the line break there."""
+
+    KEY = "pdfpane_note_panel"
+
+    def test_the_osx_keymap_has_the_one_entry_after_the_prompts(self):
+        bindings = keymap("Default (OSX).sublime-keymap")
+        ours = [at for at, b in enumerate(bindings)
+                if any(c.get("key") == self.KEY
+                       for c in b.get("context", []))]
+        self.assertEqual(len(ours), 1, ours)
+        entry = bindings[ours[0]]
+        self.assertEqual(entry.get("keys"), ["shift+enter"])
+        self.assertEqual(entry.get("command"), "insert")
+        self.assertEqual(entry.get("args"), {"characters": "\n"})
+        self.assertEqual(entry.get("context"),
+                         [{"key": self.KEY, "operand": True}])
+        prompt = [at for at, b in enumerate(bindings)
+                  if b.get("keys") == ["shift+enter"]
+                  and {"key": "setting.pdf_pane_find_prompt",
+                       "operand": True} in b.get("context", [])]
+        self.assertEqual(len(prompt), 1, prompt)
+        self.assertGreater(ours[0], prompt[0])
+
+    def test_windows_and_linux_bind_nothing_to_it(self):
+        for name in ("Default (Windows).sublime-keymap",
+                     "Default (Linux).sublime-keymap"):
+            self.assertEqual([b for b in keymap(name)
+                              if any(c.get("key") == self.KEY
+                                     for c in b.get("context", []))], [],
+                             name)
 
 
 class TestNoKeyInAPdfTabMovesACaret(unittest.TestCase):
@@ -4343,8 +4394,11 @@ class TestHostIsTheOnlySublime(unittest.TestCase):
         # status_message, and last_posted(), which reads what it and
         # __getattr__'s status_message recorded. And stop_commands(): a
         # stopped generation's commands say STALE (F2), no name of
-        # sublime's either.
-        self.assertEqual(public, ["last_posted", "say_late", "set_timeout",
+        # sublime's either. And the note panel's record (part 2 §K): its
+        # token, written, closed and read; no name of sublime's.
+        self.assertEqual(public, ["last_posted", "note_closed",
+                                  "note_panel_open", "note_shown",
+                                  "note_token", "say_late", "set_timeout",
                                   "set_timeout_async", "show_input_panel",
                                   "show_quick_panel", "stop_commands",
                                   "window_status_message"])
@@ -4680,6 +4734,33 @@ class TestTheRetiredGeneration(unittest.TestCase):
                         ready.index("return V.say_own_line(view)"))
         self.assertLess(ready.index("return V.say_own_line(view)"),
                         ready.index("refocus()\n"))
+
+    def test_the_note_record_goes_before_every_panel_shows(self):
+        """KP-host (part 2 §K, rule 3): host.show_input_panel takes the
+        window's note-panel record off in a statement of its own, before
+        the first statement that shows a panel, so before both
+        window.show_input_panel calls (the keep_text branch and the plain
+        one). With test_no_panel_is_opened_past_it, every PdfPane input
+        panel -- the find prompt (Prompt.open) among them -- removes it
+        before it shows."""
+        door = _defs(_tree("host.py"))["show_input_panel"]
+        body = [node for node in door.body
+                if not (isinstance(node, ast.Expr)
+                        and isinstance(node.value, ast.Constant))]
+
+        def shows(node):
+            return any(isinstance(sub, ast.Call) and ast.unparse(sub.func)
+                       == "window.show_input_panel"
+                       for sub in ast.walk(node))
+        self.assertEqual(sum(isinstance(sub, ast.Call) and ast.unparse(
+            sub.func) == "window.show_input_panel"
+            for sub in ast.walk(door)), 2)
+        first_show = next(at for at, node in enumerate(body) if shows(node))
+        removal = [at for at, node in enumerate(body)
+                   if isinstance(node, ast.Expr) and ast.unparse(node)
+                   == "_NOTE_PANELS.pop(window.id(), None)"]
+        self.assertTrue(removal, "show_input_panel removes no note record")
+        self.assertLess(removal[0], first_show)
 
     def test_only_the_note_panel_keeps_its_text(self):
         """G-3'': the note panel's text is printed after the stop; a
@@ -5775,7 +5856,10 @@ STATE = {
                "_CATEGORY_WITNESS": "constant"},
     # The last status message posted (N5): a new generation has posted
     # nothing, and a copy of the old one's is no longer its to take down.
-    "host": {"_LAST_POSTED": "restart"},
+    "host": {"_LAST_POSTED": "restart",
+             # The note panel's record and its showings' tokens (part 2
+             # §K): a new generation has shown no note panel.
+             "_NOTE_PANELS": "restart", "_NOTE_TOKENS": "restart"},
     "findui": {"Prompt.NAMES": "constant", "Prompt.SETTINGS": "constant",
                "TRACE": "restart", "_ACTIVE": "restart", "_BARS": "restart",
                "_EVIDENCE": "carried", "_FALLBACK": "carried",

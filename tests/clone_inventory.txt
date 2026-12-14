@@ -111,6 +111,10 @@ core/findui.py:2330	Prompt.hand_focus_back	active_view	self.window.active_view	P
 core/findui.py:2414	Prompt.typed	timer.any	lambda: self._search(gen, text)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/host.py:86	set_timeout	timer.any	_live(callback, _late_line(late_line))	N	the generation's timer wrapper: no view
 core/host.py:90	set_timeout_async	timer.any	_live(callback, _late_line(late_line))	N	the generation's timer wrapper: no view
+core/host.py:217	note_shown	id.keyed	_NOTE_PANELS[id]	N	the note panel's record (part 2 §K): a window's state, keyed by the window's id, not a view's
+core/host.py:223	note_closed	id.keyed	_NOTE_PANELS.get	N	the note panel's record (part 2 §K): a window's state, keyed by the window's id, not a view's
+core/host.py:225	note_closed	id.keyed	_NOTE_PANELS[id]	N	the note panel's record (part 2 §K): a window's state, keyed by the window's id, not a view's
+core/host.py:260	show_input_panel	id.keyed	_NOTE_PANELS.pop	N	the note panel's record (part 2 §K): a window's state, keyed by the window's id, not a view's
 core/pdfpane.py:215	_check_password	timer.any	answer	N	pwfocus: window or ask
 core/pdfpane.py:281	preview_made_tab	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
 core/pdfpane.py:282	preview_made_tab	settings.key	pdf_pane_previewed	T	a Sublime view's own marks (native opening)
