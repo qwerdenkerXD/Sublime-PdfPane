@@ -352,11 +352,11 @@ The rules, stated once:
 - **X-MEMO-ADOPT** (M's gap): a re-layout landing inside one poll after the notes' test gives the adoption's anchors
   (and `window_wanted`'s `_place_ys`) a reading of the lines; held and restored only if that adoption moves the rows.
   Master reads them the same way.
-- **X-MEMO-MOVE's rest** (M's fresh read after a move of ours): writes that count no `destinations` (`_loaded`'s
-  remembered-page placements via `set_viewport_y`) or count just after their write (`put_back`,
-  `restore_resume_point`), and a Sublime snap between our move and that fresh read in the same tick, still give
-  `read_visible` one tick's stale or lines reading; each needs two events inside one 120 ms tick, as for the notes' F6
-  drop; master did the same.
+- **X-MEMO-MOVE's rest** (each needs two events inside one 120 ms tick): a write of ours that counts no
+  `destinations` (`_loaded`'s remembered-page placements via `set_viewport_y`) or counts just after its write
+  (`put_back`, `restore_resume_point`), landing mid-poll, still leaves `read_visible` the memo's pre-move read for one
+  tick — as the notes' F6 drop misses it, unchanged by the fix; a Sublime snap after a move of ours and before
+  `read_visible`'s fresh read puts the lines' page on the bar for one tick — master read the same.
 - **X-LINES-NEVER:** a view whose rows never become the pages' again keeps its stored place on the bar and writes no
   page key, as a clone in that state does on master.
 - **X-PARTIAL:** R1 drops a correct reading while a whole layout is still partial in two cases (the wait's expired
