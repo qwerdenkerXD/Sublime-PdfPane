@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**108 boxes are open. The 4 marked [dev rig] are the dev rig's, not yours.** The
+**106 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1322,22 +1322,9 @@ absent in 7 consecutive cycles, cause not found).
       keeps "Page 400 / 1321" until then, then names the page shown; a frame showing page 400 or page 7 before that
       is new: report it. A, C, D — as B, then about 1 s later page 400 / 900 come back and stay, when the log shows
       the hold inside the lines window (with the hold after it, B's end is correct too).
-- [ ] [dev rig] **P: a plain plugin reload, his every landing, with an in-session Enable control** (v36's
-      `v36/cp/jobs/p.json` with a Disable / Enable added before its reload). v36's 0/12 stood on interleaved controls
-      only. **Pass:** the control Enable snaps; the reload lands 400 / 900; no own move of Sublime after `_loaded`;
-      the bar "Page 400 / 1321" throughout. **Looks like:** the PDF shows page 400 (and 900 in the clone) before and
-      after the reload; the sheets go white for about half a second while they are redrawn, on the same pages
-      (v36's frames, `~/.claude-scratch/pdfpane/clone-place/probe/check4/p-g2-sheet.png`).
-- [ ] [dev rig] **U and U-B: Upgrade, and O2 on this build, with an in-session Enable control** (v37's jobs
-      `~/.claude-scratch/pdfpane/v37/jobs/u.json` and `ub.json`, harness `v37/probe/rm_harness.py`; each session a
-      control Enable, the Upgrade 1.0.0 → 1.0.1 of the build's archive, a second Enable; U-B with the renderer reload
-      suppressed). **Pass:** the control snaps; CP-CARRY-OUT carries 400 / 900 (R2); `_loaded` places 400 / 900.
-      **O2:** does Sublime move either view after the Upgrade's `_loaded`? Log the first push after `_loaded` and
-      whether it retires a block over a lines-only layout (design §1.2's trigger). **If any own move comes, the
-      design goes back to him** (§3.2: no patch, no guard, no declaration in advance). Also O7 (a push or posted
-      callback inside the SYNTAX → CARRY-OUT gap) and O1. **Looks like:** page 400 / 900 throughout, the bar "Page
-      400 / 1321" throughout; a jump is O2.
-
+      *Ran (v40, master 0f13134, 2026-12-14, 4215 ×2 + 4213 ×2): R1's checks pass, 16/16; A, C and D end at
+      400 / 900. B ends at page 7 / 15, not page 448: §3.1 does not name it, so it is with him (PLAN, *Routes 2 and
+      3 on the dev rig (v40)*). P and U / U-B passed: Answered.*
 ## 7. Before release (M5), and only then
 
 - [ ] **"Open PDF…" at the end of the File menu: fine for release?** (your call).
@@ -1720,6 +1707,8 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] FQ-sp (§32, Windows): does a run of spaces in a quick panel's details collapse? Details made as `_item` made them (`html.escape(d, quote=False)`): `a b`, `a  b`, `a\tb`, and a control panel `ab`, `a b`, two NBSPs, five spaces (99878af, 2026-12-14, 4215 ×2 + 4213)? | **Yes, it collapses, 3/3, identical.** The gap between the `a` and `b` ink in PrintWindow shots: `a b` 4 px, `a  b` 4 px, `a\tb` 4 px; the control panel `ab` 1, `a b` 4, two NBSPs 7, five spaces 4. The instrument sees a space (1 → 4) and an extra NBSP (4 → 7), so the equal gaps are a collapse. The crops are pixel-identical across the runs and both builds. Your decision: "Fix: non-breaking spaces (Recommended)", built (PLAN *Cross-platform fixes, part 2*, *§Q's spaces*); the box reruns on the fix (§32, *FQ-sp on the fix*). Record: `~/.claude-scratch/pdfpane/v38/answers.md`, FQ-sp (runs `20261214-103708-`, `-103841-fqsp-4215`, `-103944-fqsp-4213`; crops `v38/shots/fq-{box,ctl}-crop-<run>.png`). |
 | [dev rig] FQ-sp on the fix (§32, Windows): does a run of spaces in a quick panel's details now show its width? Rows made by PdfPane's own loaded `_item` (checked first: two spaces → two U+00A0, five → five, a tab → one, one space plain): `a b`, `a  b`, `a     b`, `a\tb`, and v38's control panel (fbeaaf2, 2026-12-14, 4215 ×2 + 4213)? | **Yes, it works, 3/3, identical.** The gap between the `a` and `b` ink in PrintWindow shots: `a b` 4 px (the control), `a  b` 7 px, `a     b` 16 px (each extra U+00A0 adds 3 px), `a\tb` 4 px (one space, as decided); a second shot 400 ms later the same. The control panel's crop is pixel-identical to v38's (`ab` 1, `a b` 4, two NBSPs 7, five plain spaces 4), so the instrument is unchanged. The box panel's crops are pixel-identical across the runs and both builds. Record: `~/.claude-scratch/pdfpane/v39/answers.md` (runs `20261214-145707-`, `-145821-fqsp-4215`, `-145925-fqsp-4213`; crops `v39/shots/fq-{box,ctl}-crop-<run>.png`). |
 | [dev rig] K0 (§32, Windows; the premise of part 2 §K): is a plugin's context query asked for a key pressed in an input panel? A probe package (an EventListener and a User Windows keymap) in the rig's Sublime, a fresh session: (1) `ctrl+alt+shift+k` → `insert Z` on `zz_k0_widget`, True iff the view is the probe's input widget and `active_panel()` is "input"; (2) the same key in a tab; (3) two `ctrl+alt+shift+j` entries inserting `1` then `2`; (4) panel A replaced by panel B, then `focus_view(<a tab>)` 50 ms after B; (5) cleanup (99878af, 2026-12-14, 4215 ×2 + 4213)? | **Yes, GREEN, identical in all 3 runs.** One query per press; the widget's id 3, the tab's 14. (1) Queried for view 3 (the id `show_input_panel` returned), element `input:input`, `active_panel` 'input', answer True: the field reads `Z`. A forced-False control in the widget (1n) left it empty; a positive control in the tab (0) put `Z` there. (2) Queried for the tab (view 14, element None), False: no insert. (3) Sublime asked only the later entry's key (`zz_k0_j2`), never the earlier one's: the field reads `2`. (4) A's `on_cancel` ran after B's show returned (1.8-3.4 ms), `active_panel()` already 'input' inside it; B's widget id = A's; after Escape `active_panel()` None. With B up, `focus_view(tab)` took the keyboard to the tab (the key asked for the tab, a typed `q` in the tab) while B stayed drawn: B4 reachable on Windows. (5) The probe and keymap removed and checked gone. §K is built (PLAN *Cross-platform fixes, part 2*, §K); B4 fixed on your decision (PLAN *B4, the find prompt's late focus*); on a Mac, §32 G4. Record: `~/.claude-scratch/pdfpane/v38/answers.md`, K0 (runs `20261214-103148-`, `-103342-k0-4215`, `-103512-k0-4213`; frames `v38/shots/k0-<run>.png`, the 4213 clip of 4b). |
+| [dev rig] P (§34): a plain plugin reload, with an in-session Enable control: does the reload land 400 / 900, with no own move of Sublime after `_loaded` and the bar "Page 400 / 1321" throughout (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2)? | **Yes, 4 runs, 8 reloads.** The control Enable snapped 4/4 (both views to exactly P). carry_out carried 400 / 900, `_loaded` placed 433,735 / 977,235, the final keys and bar 400 / 900, 8/8; no own move of Sublime after `_loaded` in 0 of 16 view-cycles (watched 9.4–16.5 s); every page key written in the reload cycles 400 / 900. The control itself ended at page 7 / 15, as §34's B (with him). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 2 (runs `20261214-215343-`, `-223358-p-4215`, `-221238-`, `-225026-p-4213`). |
+| [dev rig] U and U-B (§34): an Upgrade 1.0.0 → 1.0.1 of the build's archive, with an in-session Enable control: does carry_out carry 400 / 900, `_loaded` place 400 / 900, and (O2) does Sublime move either view after the Upgrade's `_loaded` (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2 each)? | **Yes, 8/8; O2: no move, 0 of 16 view-cycles (watched 18.3–18.8 s).** The control snapped 8/8. CP-CARRY-OUT carried 400 / 900 and `_loaded` placed 433,735 / 977,235, 8/8; the bar 400 / 900 throughout. The first push after `_loaded` retires block 0 at +5.5…+17.1 ms, over the tab's pages layout (the clone's layout at that push unknown). O7: no push in any SYNTAX → CARRY-OUT gap (9.9–54.8 ms); a poll start in 2 sessions, `ensure_buffer` / `restyle` posts in 2. O1: the tab read "no reading" at the Upgrade's carry_out in 6/8; R2 carried 400 / 900 anyway. The second Enable: U back to 400 / 900 by the restore, U-B at 7 / 15 (as B). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 3. |
 
 ## Standing platform facts
 
