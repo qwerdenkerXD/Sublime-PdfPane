@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**106 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
+**105 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1310,21 +1310,6 @@ between the first SYNTAX→Plain and CP-CARRY-OUT (O7). **The control rule:** ev
 U-B) runs an Enable in the same session, and a run whose control did not snap is not counted (v37: the snap was
 absent in 7 consecutive cycles, cause not found).
 
-- [ ] [dev rig] **A, B, C, D: R1 at an Enable.** A: tab 400 + clone in group 1 at 900, Disable, Enable (zip). B: A
-      with the renderer reload suppressed (`_renderer_stale` False after `_start_carried`): his folder install's
-      proxy. C: A without the clone. D: the clone in the same group (Split View's own placement). **Pass:**
-      CP-CARRY-OUT at the Disable carries 400 / 900 (R2); no `pdf_pane_page`, `pdf_pane_anchor`, places.json write
-      or page line from a sample whose R1 verdict is "no reading" (status.txt against the CP-S fields); once the rows
-      are back the bar names the page the screen shows. Record A, C, D's end place with the hold's time against the
-      lines window, and B's moves (expected: the tab to P, then page 448; the clone to P, ≈ 15). **If a view ends
-      somewhere design §3.1 does not name, it goes back to him.** **Looks like:** B — about half a second of blank
-      panes after the Enable, then the tab at page 448 and the clone at page ≈ 15, at once, and they stay; the bar
-      keeps "Page 400 / 1321" until then, then names the page shown; a frame showing page 400 or page 7 before that
-      is new: report it. A, C, D — as B, then about 1 s later page 400 / 900 come back and stay, when the log shows
-      the hold inside the lines window (with the hold after it, B's end is correct too).
-      *Ran (v40, master 0f13134, 2026-12-14, 4215 ×2 + 4213 ×2): R1's checks pass, 16/16; A, C and D end at
-      400 / 900. B ends at page 7 / 15, not page 448: §3.1 does not name it, so it is with him (PLAN, *Routes 2 and
-      3 on the dev rig (v40)*). P and U / U-B passed: Answered.*
 ## 7. Before release (M5), and only then
 
 - [ ] **"Open PDF…" at the end of the File menu: fine for release?** (your call).
@@ -1709,6 +1694,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] K0 (§32, Windows; the premise of part 2 §K): is a plugin's context query asked for a key pressed in an input panel? A probe package (an EventListener and a User Windows keymap) in the rig's Sublime, a fresh session: (1) `ctrl+alt+shift+k` → `insert Z` on `zz_k0_widget`, True iff the view is the probe's input widget and `active_panel()` is "input"; (2) the same key in a tab; (3) two `ctrl+alt+shift+j` entries inserting `1` then `2`; (4) panel A replaced by panel B, then `focus_view(<a tab>)` 50 ms after B; (5) cleanup (99878af, 2026-12-14, 4215 ×2 + 4213)? | **Yes, GREEN, identical in all 3 runs.** One query per press; the widget's id 3, the tab's 14. (1) Queried for view 3 (the id `show_input_panel` returned), element `input:input`, `active_panel` 'input', answer True: the field reads `Z`. A forced-False control in the widget (1n) left it empty; a positive control in the tab (0) put `Z` there. (2) Queried for the tab (view 14, element None), False: no insert. (3) Sublime asked only the later entry's key (`zz_k0_j2`), never the earlier one's: the field reads `2`. (4) A's `on_cancel` ran after B's show returned (1.8-3.4 ms), `active_panel()` already 'input' inside it; B's widget id = A's; after Escape `active_panel()` None. With B up, `focus_view(tab)` took the keyboard to the tab (the key asked for the tab, a typed `q` in the tab) while B stayed drawn: B4 reachable on Windows. (5) The probe and keymap removed and checked gone. §K is built (PLAN *Cross-platform fixes, part 2*, §K); B4 fixed on your decision (PLAN *B4, the find prompt's late focus*); on a Mac, §32 G4. Record: `~/.claude-scratch/pdfpane/v38/answers.md`, K0 (runs `20261214-103148-`, `-103342-k0-4215`, `-103512-k0-4213`; frames `v38/shots/k0-<run>.png`, the 4213 clip of 4b). |
 | [dev rig] P (§34): a plain plugin reload, with an in-session Enable control: does the reload land 400 / 900, with no own move of Sublime after `_loaded` and the bar "Page 400 / 1321" throughout (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2)? | **Yes, 4 runs, 8 reloads.** The control Enable snapped 4/4 (both views to exactly P). carry_out carried 400 / 900, `_loaded` placed 433,735 / 977,235, the final keys and bar 400 / 900, 8/8; no own move of Sublime after `_loaded` in 0 of 16 view-cycles (watched 9.4–16.5 s); every page key written in the reload cycles 400 / 900. The control itself ended at page 7 / 15, as §34's B (with him). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 2 (runs `20261214-215343-`, `-223358-p-4215`, `-221238-`, `-225026-p-4213`). |
 | [dev rig] U and U-B (§34): an Upgrade 1.0.0 → 1.0.1 of the build's archive, with an in-session Enable control: does carry_out carry 400 / 900, `_loaded` place 400 / 900, and (O2) does Sublime move either view after the Upgrade's `_loaded` (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2 each)? | **Yes, 8/8; O2: no move, 0 of 16 view-cycles (watched 18.3–18.8 s).** The control snapped 8/8. CP-CARRY-OUT carried 400 / 900 and `_loaded` placed 433,735 / 977,235, 8/8; the bar 400 / 900 throughout. The first push after `_loaded` retires block 0 at +5.5…+17.1 ms, over the tab's pages layout (the clone's layout at that push unknown). O7: no push in any SYNTAX → CARRY-OUT gap (9.9–54.8 ms); a poll start in 2 sessions, `ensure_buffer` / `restyle` posts in 2. O1: the tab read "no reading" at the Upgrade's carry_out in 6/8; R2 carried 400 / 900 anyway. The second Enable: U back to 400 / 900 by the restore, U-B at 7 / 15 (as B). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 3. |
+| [dev rig] A, B, C, D (§34): R1 at a Package Control Disable / Enable — tab at 400 + clone at 900 (A), the renderer reload suppressed (B, the proxy for his folder install), no clone (C), the clone in the same group (D): does CP-CARRY-OUT carry 400 / 900, is nothing written from a "no reading" sample, does the bar name the page shown once the rows are back, and where does each view end (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2)? | **R1's checks pass, 16/16.** CP-CARRY-OUT at the Disable carried 400 / 900; the only bar line under "no reading" was the stored "Page 400"; once the rows were back the bar named the page shown. A, C, D end at 400 / 900 (12/12; the hold took the stored anchor inside R1's window, 16/16), after about 0.4 s of page 7 / 15 (C: page 4). **B ends at page 7 / 15, not the 448 / ≈15 the design named** (4/4; every Enable without the renderer reload's hold, 20/20): Sublime's second move no longer comes. Your decision: "Declare it" — Sublime's own Enable snap (PLAN, the declaration). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 1; frames `v40/shots/20261214-223643-b-4215/`, `v40/shots/20261214-214734-a-4215/`. |
 
 ## Standing platform facts
 

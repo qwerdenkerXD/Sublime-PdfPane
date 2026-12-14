@@ -329,12 +329,12 @@ The rules, stated once:
 
 **Declared** (class 3, one line each; the design's §8):
 - **The Package Control Enable snap is Sublime's own** (his rule, his decision): after an Enable Sublime moves each
-  view back to its lines pixel P, and the tab once more to its kept line's top in page rows (page 448 / ≈ 15 on the
-  rig). PdfPane does not move it back; while the rows are lines it writes nothing (R1), and once they are back the
+  view back to its lines pixel P (on the rig the tab to page 7, the clone to page 15; on master the tab moved once more,
+  to its kept line's top in page rows, page 448, a move that no longer comes on the build: v40, below, declared by
+  him). PdfPane does not move it back; while the rows are lines it writes nothing (R1), and once they are back the
   bar, page key and places.json follow the page shown. On a zip install the renderer-arm reload's restore brings
   400 / 900 back when its hold falls in the lines window — a side effect, not kept on purpose (`RENDERER_STAMP`
   unchanged, no comment, no row).
-  *On the build the tab's second move does not come (v40, below): with him.*
 - **Upgrade does not snap** (O2, measured on the build, v40): no own move of Sublime after the Upgrade's `_loaded`,
   0 of 16 view-cycles; nothing to declare.
 - **X-LINES-WHEEL:** a wheel inside the lines window (about half a second from an Enable's load) is not stored while
@@ -363,15 +363,17 @@ The rules, stated once:
 carries 400 / 900; nothing is written from a "no reading" sample (the only bar line then is the stored "Page 400");
 once the rows are back the bar names the page shown. A plain reload (P) lands 400 / 900 with no own move; the
 Upgrade (U, U-B) does not snap (O2). Two things the declaration did not name:
-- **B (no renderer reload: his folder install) ends at page 7 / 15, not 448 / ≈ 15, 4/4.** The tab makes one own
+- **B (no renderer reload: the proxy for his folder install; P's folder-install control the same) ends at page 7 / 15,
+  not 448 / ≈ 15, 4/4.** The tab makes one own
   move, to exactly P (7,192), and never the second; the clone to P (16,204). Both stay; the bar, `pdf_pane_page` and
   the anchors follow page 7 / 15 once the rows are back (+0.45 s). Measured difference from master (v37): the second
   push after `_loaded` draws block 0 and retires nothing (36/36 Enable cycles); on master it retired block 6 over a
   lines-only layout just before the tab's second move. *Inferred, not proven:* R1 removed design §1.2's trigger, so
-  Sublime's second move no longer comes. §3.1 does not name page 7: with him.
+  Sublime's second move no longer comes (every Enable without the hold, 20/20). §3.1 did not name page 7; **his
+  decision, 2026-12-14: "Declare it"** — the declaration above now names page 7 / 15.
 - **A, C, D (zip) show page 7 / 15 (C: page 4) for about 0.4 s before the restore** (+0.73…+0.89 s) brings
   400 / 900 back, 12/12; the hold took the stored anchor inside R1's window, 16/16. The declaration's "Looks like"
-  expected page 448 in that interval.
+  expected page 448 in that interval; declared with B (his "Declare it").
 
 **What changes in a normal session** (no package reload): a poll between `write_buffer`'s lines and the push (a
 reload from disk, every recompile, a rebuild) drops the tab's note, and the drawn window keeps the stored anchor, as
@@ -527,8 +529,8 @@ failing, NOT RUN 0; test_wiring's TestTheOpenList OK on the recounted VERIFY.
 **VERIFY.** §34 holds the rig arms of design §11 as [dev rig] boxes: A, B, C, D (R1 at an Enable), P (a plain plugin
 reload with an in-session Enable control) and U / U-B (Upgrade, and O2 on this build with an in-session Enable
 control). Open boxes: 108, 4 of them [dev rig] (105 and 1 before, on master 5db6971). The rig ran them (v40,
-2026-12-14): P and U / U-B passed and left the list (106 open, 2 [dev rig]); A–D's box stays open on B's end (above,
-*Routes 2 and 3 on the dev rig (v40)*).
+2026-12-14): P and U / U-B passed and left the list (106 open, 2 [dev rig]); A–D's box closed on his "Declare it" for B's
+end (above, *Routes 2 and 3 on the dev rig (v40)*): 105 open, 1 [dev rig].
 
 ## Removing PdfPane: clean tabs closed, unsaved marks kept in a note, the generated files deleted  *(landed 516bfe5, 2026-12-13; follow-up branch `remove-followup`)*
 
