@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**103 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
+**107 boxes are open. The 3 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 102 boxes** — 44 for your eye (or feel),
-11 for your hands or your own setup, 9 decisions, 16 on another platform
+*Answered* like any tick. **Yours: 104 boxes** — 44 for your eye (or feel),
+11 for your hands or your own setup, 9 decisions, 18 on another platform
 (marked *(macOS)* or *(Linux)*) and 22 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -1044,7 +1044,9 @@ F-note, matches_probe PZ-kill, PZ-win and F-broken-refusal. Every "clipped?" box
 also runs once with part 2's longest phrase: a mutool whose shared library is gone ("PdfPane could not use mutool
 (it exited with code 127: mutool: error while loading shared libraries: …)") or one whose `#!` interpreter is
 missing (N2's hint, "…; the file is there, but its #! interpreter or loader may be missing, or its #! line may
-end in a carriage return").
+end in a carriage return"). Part 2's last step adds LX3, FQ2, [dev rig] FQ-sp and [dev rig] K0 (the premise of §K,
+not built yet), and rewrites G1 (macOS) (d). Headless: test_renderer LA-none and LA-synctex-none, findpdf_probe
+FP-esc.
 
 Step (e) (F.10) adds [dev rig] F10. Headless: test_renderer F-nt rows and U-walk-dir, tool_trouble_probe F-pick-nt
 and tt-nt, matches_probe PZ-nt. The dev rig answered F10 on master 48d6f7e (2026-12-13/14, 4215 ×4 + 4213 ×2, v36;
@@ -1067,9 +1069,10 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       poppler`, then quit and reopen: no box (skip if brew says it is up to date). (d) `sudo mkdir -p /usr/local/bin &&
       sudo touch /usr/local/bin/mutool` (mode 644, not executable; on Apple silicon /usr/local/bin may not exist yet),
       then quit and reopen: box b says "PdfPane could not start mutool (PermissionError: [Errno 13] Permission denied:
-      '/usr/local/bin/mutool')" (launched from Finder, /usr/local/bin is not on the PATH, so the folder probe fails)
-      and "Fix what keeps mutool from starting, then restart Sublime."; the bar "a.pdf: view only (Poppler) -- mutool
-      could not be started"; quit and reopen once more: no box (noted); then `sudo rm /usr/local/bin/mutool`. (e)
+      'mutool')" if /usr/local/bin is on the PATH Sublime started with (Sublime's own read of your login shell usually
+      puts it there), else "…: '/usr/local/bin/mutool')", and "Fix what keeps mutool from starting, then restart
+      Sublime."; the bar "a.pdf: view only (Poppler) -- mutool could not be started"; quit and reopen once more: no
+      box (noted); send also the console's `import os; os.environ["PATH"]`; then `sudo rm /usr/local/bin/mutool`. (e)
       `brew install mupdf-tools`, then quit and reopen: PDFs open in full, no box. **Send:** the box text, and
       `notices.json` from the `PdfPane` folder inside the folder `sublime.cache_path()` prints in the console.
 - [ ] **(Linux) G1, box b** (V5, D0). Setup: Poppler only (`sudo apt install poppler-utils`), no mutool, a fresh
@@ -1147,6 +1150,32 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       (`brew install poppler`); `cp "$(brew --prefix)/bin/mutool" /tmp/mt && codesign --remove-signature /tmp/mt`,
       then `"mutool_path": "/tmp/mt"`. **Send:** the box's first paragraph, which shows the signal. Clear the setting
       and remove the file afterwards.
+- [ ] **(macOS) LX3, Sublime's own read of your login profile, and PdfPane with none of its own** (part 2 §L.A; texts:
+      LA-none, LA-synctex-none, CD-tex). PdfPane asks no login shell of its own on any OS: on macOS it relies on
+      Sublime reading your login shell's environment when it starts (SublimeHQ's changelog, fetched, not measured on a
+      Mac). This box measures that, and it is a 1.0 gate. Setup: Poppler installed (`brew install poppler`);
+      `brew install mupdf-tools && brew unlink mupdf-tools`; in a terminal, `brew --prefix mupdf-tools` prints a
+      folder F: add `export PATH="F/bin:$PATH"`, with F written out, to `~/.zprofile` (to `~/.bash_profile` if your
+      login shell is bash); quit Sublime (⌘Q). (a) Open Sublime from the Dock, and in its console type
+      `import os; os.environ["PATH"]`. **Works:** F/bin is in it. Open a PDF: it opens in full with no box, and
+      PdfPane: Status's *Tools* part shows mutool run as a bare `mutool`. (b) Quit, then start Sublime with `subl`
+      from a terminal, and run the same console line. **Works:** F/bin is in it. (c) Put `sleep 5` as the first line
+      of `~/.zprofile`, quit, and open Sublime from the Dock. **Works:** the console line lacks F/bin. Box b reads "No
+      mutool on the PATH Sublime started with or in /opt/homebrew/bin, /usr/local/bin, /opt/local/bin or /usr/bin."
+      (if G1 noted box b before, no box shows; the bar then ends "-- no mutool found"). Nothing names a login shell or
+      profile. (d) Undo the `sleep`, the export and the unlink. **Send:** the three PATH lines; every console line
+      Sublime itself wrote about the shell or its environment in (c); the box text of (c). If (a) lacks F/bin, your
+      answer to question 3 (PdfPane asks no login shell) comes back to you with this result.
+- [ ] **(Linux) (macOS) FQ2, findpdf's list with `&`, `<`, `>` and two spaces in a path** (part 2 §Q; texts: FP-esc).
+      Setup (the folder's name has two spaces between `>` and `two`): `mkdir 'x<y&z>  two' && cd 'x<y&z>  two'`, with
+      a small `main.tex`; `pdflatex -synctex=1 main.tex`;
+      `mkdir out && cp main.pdf 'out/a<b&c.pdf' && cp main.synctex.gz 'out/a<b&c.synctex.gz'` (the copy lists
+      main.tex, as FP-esc's sidecar does). (a) With main.tex in front, run PdfPane: Choose the PDF for this file….
+      **Works:** each detail line shows its path with `x<y&z>  two` literally: no `&amp;`, `&lt;` or `&gt;`, and
+      nothing missing after `x`. The row names show `main.pdf` and `out/a<b&c.pdf` literally. **Say** whether the two
+      spaces show as two or as one. (b) Choose `out/a<b&c.pdf`, delete that file, and run the command again.
+      **Works:** its row's second line reads "chosen before -- out/a<b&c.pdf is gone". **Send:** a picture of each
+      list (clipped?).
 - [ ] **F10's box, by your eye** (the dev rig's run on 48d6f7e, its measured half *Answered*: a copy of mutool.exe
       missing a DLL first on the rig Sublime's PATH (1), the same copy as `mutool_path` (3), a crashing copy (4)). The
       crops, each pixel-identical on both builds: `~/.claude-scratch/pdfpane/v36/shots/f10-box-4215.png` (1),
@@ -1172,6 +1201,37 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       Ubuntu-24.04's mutool (the Windows mutool could not be used; slower saves of large PDFs)", in (3) "…
       (mutool_path does not work; slower saves of large PDFs)". **Tell me** whether the box reads whole and well, and
       whether (3)'s long path is all right.
+- [ ] [dev rig] **K0, is a plugin's context query asked for a key pressed in an input panel?** (part 2 §K). It is the
+      premise of part 2's §K (shift+enter in the note panel on macOS, a binding whose context key PdfPane answers),
+      which is not built yet: §K lands only once arms 1-3 are green. The OSX keymap's own comment says this "is the
+      one thing three rounds of this could not establish"; the memory note `sublime-phantom-facts.md` says the query
+      is asked with no widget filter, but that is a read of `sublime_plugin.py`, not a press. Run on Windows in the
+      rig's 4215 and 4213 (the dispatch is Sublime's core, the same on every OS, inferred; G4 confirms it on a Mac),
+      in a fresh session with a probe package in the rig's Data/Packages: an EventListener and a User Windows keymap.
+      (1) **The query for a widget:** `ctrl+alt+shift+k` → `insert {"characters": "Z"}`, context `zz_k0_widget`; the
+      listener answers True iff `view.id()` equals the widget id the probe's own `show_input_panel` returned and that
+      window's `active_panel()` is `"input"`, and it logs every call (view id, `view.element()`, key). Open the
+      probe's input panel and press the key. **Works:** the field reads `Z`; the log has a call with the widget's id
+      and element `input:input`; `active_panel()` read `"input"` while the panel was up. (2) **Control:** the same key
+      with the focus in a normal tab. **Works:** no `Z`, and the log shows the tab's id. (3) **Order:** two entries
+      for `ctrl+alt+shift+j` in that order, inserting `1` and then `2`, both with a context that is always True in a
+      widget. **Works:** the field reads `2` only. (4) **Replace order, and focus:** the probe shows panel A, then
+      panel B, with a flag set around B's `show_input_panel` call. **Record:** whether A's `on_cancel` ran inside B's
+      call or after it returned; B's widget id against A's (expected the same); and `active_panel()` after Escape.
+      Then, with panel B up, a `set_timeout` 50 ms after B shows calls `window.focus_view(<a normal tab>)`, and the
+      arm-1 key is pressed. **Record:** whether `Z` lands in B's field or the query is asked for the tab (whether
+      `focus_view` takes the keyboard from a live input panel), and whether B stays on screen. (5) **Cleanup:** the
+      probe package and keymap removed. Arm 4 is a record: the note's record is safe in either order, and its focus
+      half decides whether the deferred focus item (B4) is reachable. **Red in arm 1** (no `Z`, no call): §K does not
+      land, and it comes back to you with this result. **Red in arm 3** (the earlier entry wins): the binding moves
+      before the find prompt's.
+- [ ] [dev rig] **FQ-sp, a run of spaces in a quick panel's details** (part 2 §Q; Windows, 4215 and 4213). A probe
+      plugin in the rig's own Sublime shows one quick panel with three QuickPanelItems, details made the way `_item`
+      makes them (`html.escape(d, quote=False)`): `"a b"` (one space, the control), `"a  b"` (two spaces) and `"a\tb"`
+      (a tab). **Record:** the frame's crop and, per row, the pixel gap between `a` and `b` against the control's.
+      **Works (no finding):** two spaces show wider than one. If the run collapses (the gap equals the control's), it
+      comes to you: declare it (a path with a run of spaces reads with one), or write details with non-breaking
+      spaces. Nothing is built before your answer.
 - [ ] **G6's panel, by your eye** (the dev rig's rerun on the fixed build, master 523a927, its measured half
       *Answered*; v32-F1). The crop `~/.claude-scratch/pdfpane/v35/shots/g6-panel-crop.png` (pixel-identical in all
       8 panel shots, 4 runs × 2, both builds, with the probe's hook and without, and to v32's replay crop); the full

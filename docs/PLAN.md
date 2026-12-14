@@ -435,13 +435,19 @@ views in the rig's Mariana; **the note wraps inside the half-width pane, 6 lines
 broken at the space in "Git Repos"; one bar line. The clip, the changed pictures (`rc7/`, `rc7-sheet.png`) and the
 note's crop are in VERIFY §33's eye box, which stays his.
 
-## Cross-platform fixes, part 2, steps (a), (b) and (e): what failed at the native place, the Windows walk, the Linux user folders  *(built 2026-12-13, branches `xplat-part2` and `xplat-e`)*
+## Cross-platform fixes, part 2: what failed at the native place, the Windows walk, the Linux user folders, no login shell of PdfPane's own, findpdf's details  *(built 2026-12-13/14, branches `xplat-part2`, `xplat-e` and `xplat-rest`)*
 
 **What and why.** The spec is `~/.claude-scratch/pdfpane/xplat-fix/part2.md` (rev 4.1: attacked three rounds,
 spec-checked; §S-§S4 settle every finding). Its build order's steps (a), (b) and (e) are built, under every answer to
-his three questions; question 2 is built as option A (a kill at start is noted once; §F.11's option B is a later
-delta). Not built: (c) §K (his question 1). Step (e), F.10 and
-v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2).
+his three questions; question 2: his answer 2026-12-13, "Once (as built) (Recommended)": a kill at start is noted
+once (option A); option B is dropped. Not built: (c) §K (his question 1). Step (e), F.10 and
+v32-W1E, is built from `~/.claude-scratch/pdfpane/xplat-e/spec.md` (rev 2). The rest -- §L.A (step (b-a); (b-b) is
+never built) and §Q (step (d)), with §F.11 settled (no code) -- is built from
+`~/.claude-scratch/pdfpane/xplat-rest/spec.md` (rev 2), commits (L), (Q) and (f); §K waits for [dev rig] K0.
+
+**His answers (2026-12-13, his words).** Question 3, macOS's login shell: "(a) Drop it (Recommended)" (§L.A below).
+Question 1, V4-b: "Build it now (Recommended)" (§K is built after [dev rig] K0). Question 2, a kill at start: "Once
+(as built) (Recommended)" (§F.11's option A, as built in step (a)).
 
 **His rules it rests on.** "WSL is Windows only, everything else needs to be cross-platform"; "Generic + README"
 (no install command in any new text); box b / b′ at a PDF's first open on every OS; the severity rule (a lying
@@ -547,11 +553,20 @@ Step (e): test_renderer `TestNativeFailed` F-nt, F-nt-names, F-nt-edges, F-nt-se
 F-nt-wsl, F-nt-pop and F-nt-norend (a faked win32 world, no spawn), `TestUnstartable` U-walk-dir; tool_trouble_probe
 F-pick-nt and tt-nt (tt-nt also pins forward and inverse search's line); matches_probe PZ-nt. Rewritten by design
 (the coordinator's call): test_f3's status subtest (now rc 1; the status case is F-nt-norend). Its reverts ran the same way (evidence in `xplat-e/rev/`).
+The rest, (L) and (Q): test_renderer `TestNoShellAsked` LA-none and LA-synctex-none (macOS: Poppler alone, mutool
+absent with box b naming only the places searched; no synctex: none; the guard's `SHELL_REFUSED` unchanged);
+findpdf_probe FP-esc (a project folder `x<y&z>` and a stale record `out/a<b&c.pdf`: every PDF row's details escaped
+exactly once, every trigger raw). Rewritten by design: CD-tex (its login-shell stub gone; it cannot see the revert,
+LA-synctex-none can), `TestToolMap.resolve`, `TestUnstartable.faked` and tool_trouble_probe tt6's macOS arm (an
+empty HOME, ENV, BASH_ENV and ZDOTDIR in place of their stubs, through test_renderer's one writer `_no_profile`),
+test_killable `TestTheShellGuard` (a login shell's argv given to `_Started` itself) and H9's docstring, test_wiring
+`TestTheSessionPin` (one session site, the clipboard route). Its reverts ran the same way (evidence in
+`xplat-rest/rev/`).
 
 **Declared** (the design's, class 3): X-SEARCH-NO-PATH, X-TAIL-FIRST, X-WRAPPED-SIGNAL, X-MIXED-FAILED,
-X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (option A; and F.10's statuses other than 0xC0000135 (a crash, low memory, a
-console close at logoff): one met once by chance is noted, and the next start opens the PDF in full; 0xC0000135 is
-permanent by nature), X-CRLF-ARG, X-WALK-SLOW. Put to him as a cost of the coordinator's
+X-UNSTART-KEY-PATH, X-KILL-TRANSIENT (his answer to question 2; and F.10's statuses other than 0xC0000135 (a crash,
+low memory, a console close at logoff): one met once by chance is noted, and the next start opens the PDF in full;
+0xC0000135 is permanent by nature), X-CRLF-ARG, X-WALK-SLOW. Put to him as a cost of the coordinator's
 rev 3.1 call: X-LINUX-PROFILE (a mutool only on a PATH `~/.profile` sets, in a session that did not read it,
 reads absent; the texts name only the places searched). Step (e)'s, the coordinator's calls (class 3, one line each):
 - **X-WIN-KILL:** on Windows a probe killed by another program exits with the code its killer gives (`taskkill /F`:
@@ -579,11 +594,44 @@ coordinator's):
 
 **VERIFY.** §32 gains (Linux) L8, (Linux) F1, (macOS) F3, [dev rig] W1 and [dev rig] W2 (it gates F.10, which
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
-folders; the "clipped?" boxes run once more with the longest new phrase. LX3, LA1/L1-L5, FQ1/FQ2 and the G4 arm
-wait for their steps. README says a user-prefix mutool is found only when none comes first, and that
-`"mutool_path"` is always preferred. Step (e) adds [dev rig] F10 (a mutool.exe missing a DLL first on the PATH, a
-set path to it, and a crashing one; the coordinator's call), run after landing; answered on the dev rig on 48d6f7e
-(2026-12-13/14, v36, below): PASS, all four arms 6/6; his eye box *F10's box, by your eye*.
+folders; the "clipped?" boxes run once more with the longest new phrase. LX3, FQ2 and FQ-sp are added; the G4 arm
+waits for §K, after K0. LX3 (Sublime's own read of the login profile) folds LA1 in and is a 1.0 gate: a red (a)
+sends question 3 back to him. The rest also adds [dev rig] K0 (the premise of §K) and rewrites (macOS) G1 (d)
+(either launch text, by the PATH he sends). README says a user-prefix mutool is found only when none comes first,
+and that `"mutool_path"` is always preferred. Step (e) adds [dev rig] F10 (a mutool.exe missing a DLL first on the
+PATH, a set path to it, and a crashing one; the coordinator's call), run after landing; answered on the dev rig on
+48d6f7e (2026-12-13/14, v36, below): PASS, all four arms 6/6; his eye box *F10's box, by your eye*.
+
+**Calls of the rest** (the coordinator's, made on his behalf; his to overrule; spec §9, the §K-only calls left for
+§K's commit):
+- **C1.** The drop is built now, not after LX3; LX3 stays as the evidence in his Mac phase and as a 1.0 gate, and a
+  red LX3 sends question 3 back to him. Premise checked: his answer was given knowing LX3 was open. Keeping master's
+  darwin step meanwhile kept its known faults, and there are no users before 1.0.
+- **C2.** The login-shell guard (clipboard_guard `check_shell`) stays, though core/ starts no shell: it makes the
+  reverts safe to run, and it keeps any future code from running his profile.
+- **C3.** The harness fakes drop `probe_login_shell=True`: no stale parameter names.
+- **C4.** `TestToolMap.resolve`, `TestUnstartable.faked` and tool_trouble_probe's tt6 macOS arm get an empty HOME,
+  ENV, BASH_ENV and ZDOTDIR in place of their stubs, in every arm.
+- **C5.** No README or install text names a shell file (which files a login shell reads varies by shell);
+  "Sublime's console says so" is left out, its words unmeasured.
+- **C6.** LA-synctex is the absent case (LA-synctex-none), which can see the revert; CD-tex keeps the found case.
+- **C7.** The historical design list's `bash -l -c` line gets a dated note, not a rewrite.
+- **C17.** LX3 folds LA1 in. FQ2 is one box for Linux and macOS (as RQ16 is). FQ1 is dropped as a re-measure of G6.
+  FQ-sp is a new [dev rig] box.
+- **C18.** §Q does not wait on his eye box *G6's panel, by your eye*; if his eye contradicts "`&<` literal", (Q) is
+  reverted.
+- **C19.** G1 (macOS) (d) accepts either launch text, by the PATH he sends.
+- **C20.** No README sentence for the macOS note binding: the caption is its documentation.
+- **C26.** FQ2's folder has two spaces, and [dev rig] FQ-sp measures whether a run of spaces collapses, as a box of
+  its own so that K0 stays §K's gate alone; a collapse goes to him (declare it, or use non-breaking spaces).
+- **C27.** FP-esc's and FQ2's fixture names are `x<y&z>` and `out/a<b&c.pdf`, the row names compared or shown
+  literally.
+- **C28.** The "login shell" grep criterion is dropped (the new docstrings say "no login shell").
+- **C29.** One writer for the empty profile: `_no_profile(home)`, used by `_empty_profile`, `resolve` and `faked`.
+- **C30.** The §K-specific docs go in §K's commit; (L), (Q) and (f) land before K0 runs.
+- **C31.** FQ2's setup commands: pdflatex, then copies of the PDF and its sidecar.
+- **C32.** His words are only "(a) Drop it (Recommended)"; X-MAC-SLOW-PROFILE's wording is the coordinator's, from
+  option (a)'s text.
 
 **On the dev rig (v32, 2026-12-13, master 7874807, 4215 ×2 + 4213; VERIFY §32's W1 and W2, *Answered*;
 `~/.claude-scratch/pdfpane/v32/answers.md`).** Every run behind the rig's box watch; no box in any run. *(v36 F-1,
@@ -806,9 +854,10 @@ is named by the OS in today's FAILED and UNUSABLE templates ("Linux could not be
 super+..., redo super+y. (4) ABSENT phrases of one place merge, which changes the Windows no-renderer console and
 Status text. (5) The panel's "-- see the console" is dropped. (6) V3 dropped: off Windows, Browse… keeps the dialog's
 own start folder. (7) Choose the tools… from any view of a PDF, rather than naming `mutool_path`. (8) Box b's
-identity drops Poppler's version. (9) The macOS texts leave the login shell out until part 2 (part 2 dropped PdfPane's login shell, 2026-12-13). (10) The tick's box
-retry goes with the foreground wait. (11) "Restart Sublime" on macOS: only the docs say "quit (⌘Q) and open it
-again" (X-RESTART-MAC). The build's own: test_wiring's STATE lists only mutable module state, so `_INSTALL_HELP`'s
+identity drops Poppler's version. (9) The macOS texts leave the login shell out until part 2 (part 2 dropped
+PdfPane's login shell, 2026-12-13). (10) The tick's box retry goes with the foreground wait. (11) "Restart Sublime"
+on macOS: only the docs say "quit (⌘Q) and open it again" (X-RESTART-MAC). The build's own: test_wiring's STATE
+lists only mutable module state, so `_INSTALL_HELP`'s
 row went rather than becoming `GENERIC_INSTALL` (a str); the "%s could not be started" short form is one constant
 (`NOT_STARTED_SHORT`, tp20's owner) shared by a set path's entry and UNSTARTABLE; VERIFY §23's "startup case" box
 (OPEN-B2r: no box while another program is in front) left the list, its premise gone with the wait.
