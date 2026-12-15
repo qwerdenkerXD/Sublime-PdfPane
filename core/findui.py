@@ -2482,8 +2482,9 @@ class Prompt:
         self.gen = 0
         self.open_panel = False
         self.widget = None
-        # Which showing of the input panel is up (open), and the one Find
-        # All closed, whose late on_cancel is not Escape (U1).
+        # The showings Sublime calls back, counted: the newest is the one up
+        # (open; a re-show from the field is the same showing, M1). And the
+        # one a shown list closed, whose late on_cancel is not Escape (U1).
         self.shown = 0
         self.listed = None
         # show_input_panel is running for this prompt: a field activated
@@ -2519,11 +2520,23 @@ class Prompt:
             (" [%s]" % ", ".join(on)) if on else "",
             keys.name(keys.TOGGLES))
 
-    def open(self, view, viewer, text=None, typing=False):
+    def open(self, view, viewer, text=None, typing=False,
+             same_showing=False):
         """The prompt up on `text`, or the search there is. Selected, so that
         what he types next asks a new question, unless he is `typing`: a mode
         key reopens the prompt under his hands and keeps what stands there,
-        a selection or a caret (rig, 2026-11-06)."""
+        a selection or a caret (rig, 2026-11-06).
+
+        `shown` numbers a showing the way Sublime treats it (M1). Every show
+        through open_find -- ctrl+f, ctrl+i, F3 with nothing searched, the
+        palette, and ctrl+h, alt+F3 or the Main menu's Replace... with the
+        field focused -- REPLACES the showing that was up: its on_cancel
+        comes about 3 ms after this show returned, active_panel() "input"
+        (le-rig M1 O, le-rig3 S0, le-rig5; 4215 and 4213). So it is a new
+        showing. A re-show from the prompt's own field, toggle and reopen,
+        passes `same_showing`: Sublime KEEPS the first showing and calls it
+        back at the later real close, never this one (le-rig M1 T and R;
+        le-rig3 S0-a page/strip and S0-c)."""
         self.target_id = view.id()
         self.open_panel = True
         if text is None:
@@ -2531,7 +2544,8 @@ class Prompt:
             text = viewer.search.query if viewer.search \
                 else viewer.last_query or ""
         self.release()                  # the mark, off whatever held it
-        self.shown += 1
+        if not same_showing:
+            self.shown += 1
         shown = self.shown
         self.opening = True
         try:
@@ -2657,7 +2671,9 @@ class Prompt:
         Reopens rather than mutates, because the caption is fixed when the
         widget is made. The query survives. A re-show keeps the old caption
         on screen (rig, 2026-11-06), so the label does not change while the
-        prompt stays up.
+        prompt stays up. Sublime keeps calling the first showing back
+        (le-rig M1 T and R; le-rig3 S0-a page/strip and S0-c), so this is
+        the same showing (open's `same_showing`).
         """
         state = _state(self.window)
         state.options = state.options._replace(
@@ -2671,7 +2687,7 @@ class Prompt:
         text = self.text()
         if viewer is None or view is None:
             return
-        self.open(view, viewer, text, typing=True)
+        self.open(view, viewer, text, typing=True, same_showing=True)
         # And the search itself: a mode change is a different question
         # about the same words.
         self.gen += 1
@@ -2743,33 +2759,49 @@ class Prompt:
         return True
 
     def find_all(self, view=None):
-        """Find All on a tab on the prompt (U1, his Q4): the prompt closes as
-        done() closes it -- no clear_search, no focus handed back -- its
-        query is searched with its options if that is not the live search
-        already, and the list opens. The input panel's late on_cancel, 10-23
-        ms after the list's panel replaces it [mem: 4213], then finds the
-        prompt closed and does nothing (cancelled)."""
+        """Find All on a tab on the prompt (U1, his Q4): its query is searched
+        with its options if that is not the live search already, and the
+        list opens. When a list is shown -- a panel list or a results tab --
+        the prompt closes as done() closes it, no clear_search, no focus
+        handed back. The input panel's late on_cancel, 10-23 ms after the
+        list's panel replaces it [mem: 4213], is then ignored by the
+        `listed` test (cancelled).
+
+        When Find All lists nothing -- nothing loaded, an empty or blank
+        field, a pattern that will not compile, a live search that is not
+        the field's, a list refused -- it only posts its line, and the
+        prompt stays up and working: typing searches, enter walks, Escape
+        closes it (his decision 2026-12-15, "Keep it working"; Sublime's own
+        find panel does the same, le-rig3 D). Closed before the list was
+        asked for, as it was until then, it left a dead field: drawn,
+        focused, and searching nothing."""
         was_open = self.open_panel and self.widget is not None
         text = self.text() if was_open else None
-        if was_open:
-            self.listed = self.shown
-        self.open_panel = False
-        self.release()
-        self.gen += 1                       # any pending coalesced search
         if view is not None:
             self.target_id = view.id()
+        if self._list_all(text, was_open) or not was_open:
+            # A list took the input panel's slot (or no prompt was up): the
+            # prompt closes as done() closes it.
+            self.open_panel = False
+            self.release()
+            self.gen += 1                   # any pending coalesced search
+        # Else Find All only posted its line: the prompt stays up and working.
+
+    def _list_all(self, text, was_open):
+        """find_all's search and list, `text` the field's when the prompt
+        `was_open`. True when a list took the input panel's slot."""
         target = self.target()
         viewer = self.viewer()
         if viewer is None or target is None or not viewer.layout:
             matches.post(self.window, "PdfPane: nothing loaded", matches.NOTE)
-            return
+            return False
         flags = options(self.window)
         if text is None:
             text = viewer.search.query if viewer.search is not None \
                 else viewer.last_query or ""
         if not text:
             matches.post(self.window, FIND_ALL_FIRST, matches.NOTE)
-            return
+            return False
         live = viewer.search
         message = ""
         if live is None or live.query != text or live.flags != flags:
@@ -2777,11 +2809,22 @@ class Prompt:
                                           *self._from_here(viewer))
         live = viewer.search
         listed = None
+        took_slot = False
         if live is not None and live.query == text and live.flags == flags:
+            # Written before the list can take the slot, so a cancel that
+            # comes inside its show is covered too; put back when nothing
+            # took it, so the kept prompt's Escape is a real one.
+            listed_before = self.listed
+            if was_open:
+                self.listed = self.shown
             listed = matches.open(self.window, target, viewer)
+            took_slot = matches.listed_by(self.window) is not None
+            if not took_slot:
+                self.listed = listed_before
             message = listed or message
         # The same lines as _perform's, through the same helper (2.1).
         _said_find_all(self.window, message, listed)
+        return took_slot
 
     def done(self, text):
         """on_done: enter, IF the binding above did not take it first.
@@ -2816,7 +2859,19 @@ class Prompt:
         Not for the panel Find All closed: the list's panel replaces it, and
         its on_cancel comes 10-23 ms later (U1). The search it would clear
         is the list's. `shown` is which showing of the input panel this
-        on_cancel belongs to (open).
+        on_cancel belongs to (open). It is the showing Sublime holds, which
+        a mode key or ctrl+f in the field did not renumber, so after alt+c
+        the list's late cancel carries `listed` exactly (le-rig M1 TF).
+
+        Not for a showing a newer showing of this prompt replaced (M1): a
+        show from a tab while the prompt is up -- ctrl+f on another tab or
+        after a click on this one's, the palette -- has Sublime call the old
+        showing's on_cancel about 3 ms after the new show returned, with
+        active_panel() "input" (le-rig M1 O, le-rig3 S0, le-rig5; 4215 and
+        4213). Acting on it released the prompt that had just opened: its
+        mark gone, its search cleared, typing searched nothing. An older
+        showing's cancel with any other panel up -- an Escape reads None,
+        the find panel "find", a list its output panel -- still acts.
 
         No focus is handed back while an input panel is up (B4): another
         input panel that replaced this one -- a note, Go to page -- calls
@@ -2825,8 +2880,13 @@ class Prompt:
         input panel while it stays drawn (the dev rig's K0 arm 4, v38,
         4215 and 4213). After an Escape active_panel() reads None.
         """
-        if shown is not None and shown == self.listed:
-            return
+        if shown is not None:
+            if shown == self.listed:
+                return                                  # U1: Find All closed it
+            if shown < self.shown and self.window.active_panel() == "input":
+                trace("the prompt's showing %d: its late cancel, after showing "
+                      "%d replaced it -- ignored" % (shown, self.shown))
+                return                                  # M1
         self.open_panel = False
         self.gen += 1
         self.release()
@@ -2843,10 +2903,13 @@ class Prompt:
         binding for it is gated on setting.pdf_pane_view, which is a setting of
         the PDF's views, and the focused view is the widget. `open` selects
         the query, which is what ctrl+f does everywhere else in the editor.
+        Sublime keeps calling the first showing back (le-rig M1 T and R;
+        le-rig3 S0-a page/strip and S0-c), so this is the same showing
+        (open's `same_showing`).
         """
         viewer = self.viewer()
         view = self.target()
         if viewer is None or view is None:
             return False
-        self.open(view, viewer, self.text())
+        self.open(view, viewer, self.text(), same_showing=True)
         return True

@@ -2409,8 +2409,18 @@ def _():
     """A tab on the prompt (U1): the menu, the palette and
     Prompt.find_all() open the list; the input panel's late on_cancel,
     20 ms after the show, leaves the search and the list running. Revert:
-    the cancelled() path (clear_search, the list stopped)."""
-    for route in ("prompt", "menu", "palette"):
+    the cancelled() path (clear_search, the list stopped).
+
+    TF (le-m1): after a mode key in the prompt, the late on_cancel is the
+    FIRST showing's -- Sublime keeps the showing a re-show from the field
+    replaced on screen (le-rig M1 T and TF, 4215 and 4213) -- and it too
+    leaves the list running; its foot never says the search was cleared.
+    This probe's show_input_panel makes a new Widget per show, so the first
+    showing's on_cancel is kept before the toggle. Revert: findui.py as at
+    438c9b4 (the toggle a new showing, `listed` naming one Sublime never
+    calls back)."""
+    for route in ("prompt", "menu", "palette", "toggle then prompt",
+                  "toggle then menu"):
         s = Scene(press=False, needles={p: 1 for p in range(30)},
                   n_pages=30)
         try:
@@ -2419,25 +2429,30 @@ def _():
             bar = F.bar_for(s.window, create=True)
             bar.open(s.view, s.v, "needle")
             widget = s.window.input
-            if route == "prompt":
+            cancel = widget.callbacks[2]    # the first showing's on_cancel
+            if route.startswith("toggle"):
+                P.PdfPaneFindToggleCommand(widget).run(None, flag="case")
+                widget = s.window.input     # the re-show's field
+            if route.endswith("prompt"):
                 bar.find_all()
-            elif route == "menu":
+            elif route.endswith("menu"):
                 F._BARS[s.window.id()] = bar
                 P.PdfPaneMenuFindCommand(widget).run(None, do="all")
             else:
                 P.PdfPaneFindAllCommand(s.view).run(None)
             sublime.drain()
             opened = s.panel() is not None and s.window.panel == M.PANEL
-            cancel = widget.callbacks[2]
             cancel()                        # Sublime's late on_cancel
             settle(s.v, s.finished, 20)
+            foot = s.lst()._foot_text() if s.lst() else ""
             check("L15 %s: the list opens on the prompt's search" % route,
                   opened and s.v.search is not None
                   and s.v.search.query == "needle" and s.finished()
-                  and len(s.lst().rows) == 30,
-                  "opened=%s search=%s rows=%d" % (
+                  and len(s.lst().rows) == 30
+                  and "the search was cleared" not in foot,
+                  "opened=%s search=%s rows=%d foot=%r" % (
                       opened, s.v.search and s.v.search.query,
-                      len(s.lst().rows) if s.lst() else -1))
+                      len(s.lst().rows) if s.lst() else -1, foot))
         finally:
             F._FALLBACK.pop(s.view.id(), None)
             s.close()

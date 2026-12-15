@@ -55,8 +55,19 @@ import PdfPane.core.pdftext as T
 
 # Find All is the live search and then its list (core/matches.py, find-all
 # step 3), whose own probe is matches_probe.py: here the list's opening is
-# recorded on the tab's viewer, as the count was.
-F.matches.open = lambda window, view, v: v.calls.append(("list",)) or ""
+# recorded on the tab's viewer, as the count was. And recorded as SHOWN, as
+# matches.open's _shown records it: the window's last list forgotten first,
+# then a token. A stub that records nothing is a list that never showed,
+# and the prompt, which closes only once a list took the slot (M1), would
+# stay up for the fixture's sake.
+def _stub_list(window, view, v):
+    F.matches._OPENED.pop(window.id(), None)
+    v.calls.append(("list",))
+    F.matches._OPENED[window.id()] = "probe-list"
+    return ""
+
+
+F.matches.open = _stub_list
 from PdfPane.core.layout import Layout
 from PdfPane.core.renderer import detect_backend
 
@@ -4723,6 +4734,9 @@ class FakeWindow:
             self._shown = args["panel"]
         elif name == "hide_panel":
             self._shown = None
+    # What reached this window's status bar (matches.post: Find All's line).
+    posted = []
+    def status_message(self, text): self.posted.append(text)
 
 
 backend = detect_backend("mupdf")
@@ -4771,7 +4785,12 @@ def fake_input(caption, initial, done, change, cancel):
     # last tab in the window and the prompt looked as though the reader had
     # always moved away.
     window.focused = the_widget
+    # What Sublime does inside this show, before it returns (M1-O inside:
+    # the replaced showing's on_cancel).
+    while INSIDE_SHOW:
+        INSIDE_SHOW.pop(0)()
     return the_widget
+INSIDE_SHOW = []
 window.show_input_panel = fake_input
 
 v.start_search = fake_start
@@ -4982,6 +5001,439 @@ prompt.open(view, v, "again")
 P.PdfPaneFindRefocusCommand(prompt.widget).run(None)
 check("ctrl+f in the prompt reopens it with the query, not Sublime's panel",
       len(asked) == 2 and asked[-1][1] == "again", "%r" % (asked,))
+
+# ======================================================================
+# M1: a showing's late on_cancel never acts on a newer showing; Find All
+# closes the prompt only once a list took the slot (le-m1 design rev 3)
+# ======================================================================
+# What the rig measured (le-rig M1, le-rig3 S0 and D, le-rig5; 4215 and
+# 4213): a show from a tab while the prompt is up REPLACES the showing --
+# the old showing's on_cancel comes about 3 ms after the new show returned,
+# active_panel() "input" -- and a re-show from the field (a mode key, ctrl+f
+# there) KEEPS the first: Sublime calls the first showing back at the later
+# real close and never the re-show's. A row here calls exactly the on_cancel
+# Sublime called, by its showing's index in `asked`; the fake calls none by
+# itself but in the *inside* rows. `window._shown` stands for
+# active_panel(). Revert: findui.py as at 438c9b4.
+m1_prompt = prompt                      # the section's own, put back after
+m1_prompt.open_panel = False
+m1_prompt.release()
+m1_b = FakeView(window)                 # tab B, a view of the same Viewer
+window._views.append(m1_b)
+V.VIEWERS[m1_b.id()] = v
+m1_place = v.place
+v.place = lambda target: m1_place(view)     # B reads A's place: one document
+m1_layout = v.layout
+m1_focus = []                           # every focus_view asked for
+
+
+def m1_focus_view(target):
+    m1_focus.append(target)
+    FakeWindow.focus_view(window, target)
+
+
+window.focus_view = m1_focus_view
+M1_REFUSED = "PdfPane: the list could not start (the probe's refusal)"
+M1_PANEL = "output.Find All (PdfPane)"
+M1_LIST = {"show": True, "inside": None}
+m1_listings = []
+
+
+def m1_list(window_, view_, viewer_):
+    """matches.open as it ends: the window's last list forgotten, then
+    either a list shown -- its panel in the input panel's slot, recorded as
+    _shown records it -- or a refusal's line and nothing recorded
+    (again()'s refusal, list_refusal, list_open with no subscription)."""
+    F.matches._OPENED.pop(window_.id(), None)
+    m1_listings.append(view_.id())
+    if not M1_LIST["show"]:
+        return M1_REFUSED
+    window_._shown = M1_PANEL
+    inside, M1_LIST["inside"] = M1_LIST["inside"], None
+    if inside is not None:
+        inside()                        # FA-inside: a cancel inside the show
+    F.matches._OPENED[window_.id()] = "probe-list"
+    return 'PdfPane: Find All "%s" -- the list is in the panel below' % (
+        viewer_.search.query,)
+
+
+def m1_start(query, flags=None, page=None, place=None):
+    """start_search's answers that decide Find All's branches, as
+    Viewer.start_search gives them: a blank query clears the search and says
+    nothing; a pattern that will not compile says so and leaves the search
+    standing; else a new search."""
+    native.append(("search", query, flags))
+    flags = flags or T.PLAIN
+    if flags.regex:
+        if not query:
+            v.search = None
+            return ""
+        try:
+            T.compile_query(query, flags)
+        except T.BadPattern:
+            return "PdfPane: %s is not a regular expression" % query
+    elif not T.squash(query):
+        v.search = None
+        return ""
+    v.search = Session(query, flags)
+    return ""
+
+
+F.matches.open = m1_list
+v.start_search = m1_start
+
+
+def m1_reset(regex=False):
+    """A fresh prompt for one row: nothing up, nothing searched, the focus on
+    tab A, no panel."""
+    old = F.bar_for(window)
+    if old is not None:
+        old.open_panel = False
+        old.release()
+    F._BARS.pop(window.id(), None)
+    F._state(window).options = T.Flags(regex=True) if regex else T.PLAIN
+    F.matches._OPENED.pop(window.id(), None)
+    M1_LIST["show"], M1_LIST["inside"] = True, None
+    v.search = None
+    v.last_query = None
+    v.layout = m1_layout
+    window._shown = None
+    window.focused = view
+    del asked[:], native[:], cleared[:], m1_focus[:], window.posted[:]
+    del m1_listings[:], INSIDE_SHOW[:]
+    return F.bar_for(window, create=True)
+
+
+def m1_elapse(ms):
+    """The editor's loop for `ms`: every timer due by then, earliest first,
+    the clock moving to each. settle() never ends here, and drain_delayed()
+    runs every re-arming timer the sections above left queued: the real
+    Viewer's own timers re-arm."""
+    end = sublime._now[0] + ms
+    for _ in range(1000):
+        sublime.drain()
+        due = [timer for timer in sublime._delayed if timer[0] <= end]
+        if not due:
+            break
+        timer = min(due)
+        sublime._delayed.remove(timer)
+        sublime._now[0] = max(sublime._now[0], timer[0])
+        timer[2]()
+    else:
+        raise RuntimeError("m1_elapse(%d): a timer loop" % ms)
+    sublime._now[0] = max(sublime._now[0], end)
+
+
+def m1_type(text):
+    """Typing: the held showing's on_change, then the coalescing delay."""
+    the_widget._text = text
+    asked[0][3](text)
+    m1_elapse(F.TYPE_MS)
+
+
+def m1_marked():
+    return the_widget.settings().get("pdf_pane_find_prompt") is True
+
+
+def m1_up(bar):
+    """The prompt up and working: open, owning the field, its mark on."""
+    return bar.open_panel and F.prompt_owning(the_widget) is bar \
+        and m1_marked()
+
+
+def m1_state(bar):
+    return "open=%r owns=%r mark=%r shown=%r listed=%r cleared=%r " \
+           "focus_view=%d target=%r" % (
+               bar.open_panel, F.prompt_owning(the_widget) is bar,
+               m1_marked(), bar.shown, bar.listed, cleared, len(m1_focus),
+               bar.target_id)
+
+
+def m1_walks(bar):
+    """Enter (the prompt's binding): a step ran, the prompt stays open."""
+    del native[:]
+    P.PdfPaneFindStepCommand(the_widget).run(None, forward=True)
+    return ("step", 1) in native and bar.open_panel
+
+
+def m1_searches(bar):
+    """Typing "the" after: a search for it ran."""
+    del native[:]
+    m1_type("the")
+    return any(n[:2] == ("search", "the") for n in native) \
+        and bar.open_panel
+
+
+def m1_acted(bar, tab):
+    """A cancel that acted: cleared, the mark off, nothing owns the field,
+    the focus back on `tab`."""
+    return cleared == [True] and not bar.open_panel and not m1_marked() \
+        and F.prompt_owning(the_widget) is None and same(window.focused, tab)
+
+
+# -- M1-O: ctrl+f on another tab while the prompt is up ---------------------
+for where in ("after", "inside", "own tab"):
+    bar = m1_reset()
+    bar.open(view, v, "the")
+    m1_type("the")
+    m1_tab = view if where == "own tab" else m1_b
+    window.focused = m1_tab             # the reader clicked the tab
+    held = asked[0][4]
+    if where == "inside":
+        INSIDE_SHOW.append(held)        # Sublime calls it inside the show
+    window._shown = "input"             # the new showing is up
+    bar.open(m1_tab, v)
+    if where != "inside":
+        held()                          # ~3 ms after the show returned
+    check("M1-O %s: the replaced showing's late cancel leaves the new one "
+          "up" % where,
+          m1_up(bar) and cleared == [] and m1_focus == []
+          and bar.target_id == m1_tab.id(), m1_state(bar))
+    check("M1-O %s: enter walks, the prompt stays" % where, m1_walks(bar),
+          repr(native))
+    check("M1-O %s: typing searches" % where, m1_searches(bar), repr(native))
+    if where == "after":
+        window._shown = None
+        asked[-1][4]()                  # Escape: the new showing's
+        check("M1-O then Escape: acted, the focus back on B",
+              m1_acted(bar, m1_b), m1_state(bar))
+
+# -- M1-T / M1-R: a re-show from the field, then a close --------------------
+for name, reshow in (("T", lambda: P.PdfPaneFindToggleCommand(
+                         the_widget).run(None, flag="case")),
+                     ("R", lambda: P.PdfPaneFindRefocusCommand(
+                         the_widget).run(None))):
+    bar = m1_reset()
+    bar.open(view, v, "the")
+    m1_type("the")
+    reshow()
+    window._shown = None                # Escape
+    asked[0][4]()                       # the held (first) showing's
+    check("M1-%s esc: the held showing's cancel acts" % name,
+          len(asked) == 2 and m1_acted(bar, view), m1_state(bar))
+
+bar = m1_reset()
+bar.open(view, v, "the")
+m1_type("the")
+P.PdfPaneFindToggleCommand(the_widget).run(None, flag="case")
+window._shown = "find"                  # Sublime's find panel replaced it
+asked[0][4]()
+check("M1-T find: acted, the focus handed back as today",
+      m1_acted(bar, view), m1_state(bar))
+
+# Another input panel replaces the prompt after a mode key: its cancel
+# carries the current number and acts, with no focus_view (B4). Go to page
+# is PdfPane's, through host; a foreign one is window.show_input_panel.
+went = []
+for name, focus_on in (("goto", "field"), ("foreign", "field"),
+                       ("foreign", "tab")):
+    bar = m1_reset()
+    bar.open(view, v, "the")
+    m1_type("the")
+    P.PdfPaneFindToggleCommand(the_widget).run(None, flag="case")
+    if focus_on == "tab":
+        window.focused = view
+    del went[:]
+    if name == "goto":
+        F.sublime.show_input_panel(window, "Go to page (1-4):", "1",
+                                   lambda t: went.append(t), None, None)
+    else:
+        window.show_input_panel("New Name:", "x", lambda t: went.append(t),
+                                None, None)
+    window._shown = "input"
+    asked[0][4]()                       # the prompt's held showing
+    focused_before = window.focused
+    check("M1-T %s (focus on the %s): acted, no focus_view (B4)"
+          % (name, focus_on),
+          cleared == [True] and not bar.open_panel and not m1_marked()
+          and F.prompt_owning(the_widget) is None and m1_focus == []
+          and same(focused_before, the_widget), m1_state(bar))
+    del native[:]
+    the_widget._text = "3"
+    P.PdfPaneFindStepCommand(the_widget).run(None, forward=True)
+    check("M1-T %s (focus on the %s): that panel's enter walks no PDF"
+          % (name, focus_on), native == [], repr(native))
+window._shown = None
+
+# -- M1-T then O: a mode key, then ctrl+f on another tab ---------------------
+bar = m1_reset()
+bar.open(view, v, "the")
+m1_type("the")
+P.PdfPaneFindToggleCommand(the_widget).run(None, flag="case")
+window.focused = m1_b
+window._shown = "input"
+bar.open(m1_b, v)
+asked[0][4]()                           # the held showing, replaced
+check("M1-T then O: the held showing's late cancel leaves the new one up",
+      m1_up(bar) and cleared == [] and m1_focus == [], m1_state(bar))
+window._shown = None
+asked[-1][4]()                          # Escape: the new showing's
+check("M1-T then O, Escape: acted", m1_acted(bar, m1_b), m1_state(bar))
+
+# -- M1-TF: a mode key, then Find All lists -----------------------------------
+bar = m1_reset()
+bar.open(view, v, "the")
+m1_type("the")
+P.PdfPaneFindToggleCommand(the_widget).run(None, flag="case")
+P.PdfPaneMenuFindCommand(the_widget).run(None, do="all")
+asked[0][4]()                           # the list's panel up: its late cancel
+check("M1-TF: the list's late cancel is the held showing's, == listed, "
+      "ignored", bar.shown == 1 and bar.listed == 1 and cleared == []
+      and m1_listings == [view.id()] and v.search is not None,
+      m1_state(bar))
+
+# -- M1-kept esc: a model of direction (ii) ----------------------------------
+# A show numbered new that Sublime KEPT: the held showing is older than
+# `shown`, and an Escape (active_panel() None) must still act.
+bar = m1_reset()
+bar.open(view, v, "the")
+m1_type("the")
+window.focused = m1_b
+bar.open(m1_b, v)
+window._shown = None
+asked[0][4]()                           # held: the first
+check("M1-kept esc: an older showing's Escape acts (active_panel None)",
+      m1_acted(bar, m1_b), m1_state(bar))
+
+# -- FA-keep: Find All that lists nothing keeps the prompt up and working ----
+# His decision 2026-12-15, "Keep it working (Recommended)". Each case once
+# plain, once with a mode key (alt+c) first.
+
+
+def fa_empty():
+    m1_type("the")
+    m1_type("")
+
+
+def fa_blank():
+    m1_type("   ")
+
+
+def fa_rx_alone():
+    m1_type("the(")
+
+
+def fa_rx_standing():
+    m1_type("the")
+    m1_type("the(")
+
+
+def fa_refused():
+    m1_type("the")
+    M1_LIST["show"] = False
+
+
+def fa_unloaded():
+    m1_type("the")              # its layout goes after the mode key: a
+                                # mode key's search reads the layout
+
+
+RX_LINE = "PdfPane: the( is not a regular expression"
+FA_CASES = (("the field emptied", False, fa_empty, F.FIND_ALL_FIRST),
+            ("three spaces", False, fa_blank, F.FIND_ALL_FIRST),
+            ("the( with no search standing", True, fa_rx_alone, RX_LINE),
+            ("the( with the standing", True, fa_rx_standing, RX_LINE),
+            ("the, the list refused", False, fa_refused, M1_REFUSED),
+            ("nothing loaded", False, fa_unloaded, "PdfPane: nothing loaded"))
+for label, regex, setup, line in FA_CASES:
+    for mode in (False, True):
+        name = "FA-keep %s%s" % (label, " +alt+c" if mode else "")
+        bar = m1_reset(regex=regex)
+        bar.open(view, v, "")
+        setup()
+        if mode:
+            P.PdfPaneFindToggleCommand(the_widget).run(None, flag="case")
+        if setup is fa_unloaded:
+            v.layout = None
+        del window.posted[:]
+        P.PdfPaneMenuFindCommand(the_widget).run(None, do="all")
+        check("%s: its line posted" % name, window.posted[-1:] == [line],
+              repr(window.posted))
+        check("%s: the prompt kept, listed unchanged" % name,
+              m1_up(bar) and bar.listed is None and bar.shown == 1,
+              m1_state(bar))
+        if label != "nothing loaded":
+            check("%s: typing searches" % name, m1_searches(bar),
+                  repr(native))
+            check("%s: enter walks, the prompt stays" % name, m1_walks(bar),
+                  repr(native))
+        v.layout = m1_layout
+        window._shown = None
+        asked[0][4]()                   # Escape: the held showing's
+        check("%s: Escape acts" % name, m1_acted(bar, view), m1_state(bar))
+
+# From the palette (the focus on the tab), and from another tab: Find All
+# through _find_all, on tabs on the prompt.
+F._FALLBACK[view.id()] = "the probe's"
+F._FALLBACK[m1_b.id()] = "the probe's"
+for name, m1_tab in (("palette", view), ("other tab", m1_b)):
+    bar = m1_reset()
+    bar.open(view, v, "")
+    fa_empty()
+    window.focused = m1_tab             # the reader clicked the tab
+    P.PdfPaneFindAllCommand(m1_tab).run(None)
+    check("FA-keep %s: the prompt kept, listed unchanged, its target %s"
+          % (name, "A" if m1_tab is view else "B"),
+          m1_up(bar) and bar.listed is None and bar.target_id == m1_tab.id()
+          and window.posted[-1:] == [F.FIND_ALL_FIRST], m1_state(bar))
+    check("FA-keep %s: the focus left on the tab" % name,
+          m1_focus == [] and same(window.focused, m1_tab), m1_state(bar))
+F._FALLBACK.pop(view.id(), None)
+F._FALLBACK.pop(m1_b.id(), None)
+
+# -- FA-list: a list takes the slot, the prompt closes ----------------------
+for mode in (False, True):
+    name = "FA-list%s" % (" +alt+c" if mode else "")
+    bar = m1_reset()
+    bar.open(view, v, "")
+    m1_type("the")
+    if mode:
+        P.PdfPaneFindToggleCommand(the_widget).run(None, flag="case")
+    P.PdfPaneMenuFindCommand(the_widget).run(None, do="all")
+    check("%s: the prompt closed, listed the held showing" % name,
+          not bar.open_panel and not m1_marked()
+          and F.prompt_owning(the_widget) is None and bar.listed == 1
+          and m1_listings == [view.id()], m1_state(bar))
+    asked[0][4]()                       # the list's panel up: the late cancel
+    check("%s: the late cancel filtered" % name,
+          cleared == [] and v.search is not None, m1_state(bar))
+
+# -- FA-inside: the cancel comes inside the list's show ----------------------
+bar = m1_reset()
+bar.open(view, v, "")
+m1_type("the")
+M1_LIST["inside"] = asked[0][4]
+P.PdfPaneMenuFindCommand(the_widget).run(None, do="all")
+check("FA-inside: a cancel inside the list's show is ignored, the list's "
+      "search kept, the prompt closed after",
+      cleared == [] and v.search is not None and v.search.query == "the"
+      and not bar.open_panel and F.prompt_owning(the_widget) is None
+      and bar.listed == 1, m1_state(bar))
+
+# -- M1-listed newer: Find All listed, then the prompt opened again ---------
+bar = m1_reset()
+bar.open(view, v, "")
+m1_type("the")
+P.PdfPaneMenuFindCommand(the_widget).run(None, do="all")
+window._shown = None
+window.focused = view
+bar.open(view, v)                       # showing 2, from the tab
+asked[-1][4]()                          # its Escape
+check("M1-listed newer: the next showing's Escape acts",
+      bar.listed == 1 and bar.shown == 2 and m1_acted(bar, view),
+      m1_state(bar))
+
+# Put the section's fixture back.
+m1_reset()
+F._BARS[window.id()] = m1_prompt
+F._state(window).options = T.PLAIN
+F.matches.open = _stub_list
+v.start_search = fake_start
+del v.place
+del window.focus_view
+window._views.remove(m1_b)
+V.VIEWERS.pop(m1_b.id(), None)
+window.focused = view
 
 # ======================================================================
 # the mark comes off: one input widget is shared by every panel

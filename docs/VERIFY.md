@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**105 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
+**108 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 104 boxes** — 44 for your eye (or feel),
-11 for your hands or your own setup, 9 decisions, 18 on another platform
+*Answered* like any tick. **Yours: 106 boxes** — 44 for your eye (or feel),
+11 for your hands or your own setup, 9 decisions, 20 on another platform
 (marked *(macOS)* or *(Linux)*) and 22 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -1312,6 +1312,35 @@ Sublime after `_loaded`, with P, the placed y and the push before it (O2, §3.1'
 between the first SYNTAX→Plain and CP-CARRY-OUT (O7). **The control rule:** every arm that reads "no snap" (P, U,
 U-B) runs an Enable in the same session, and a run whose control did not snap is not counted (v37: the snap was
 absent in 7 consecutive cycles, cause not found).
+
+## 36. The find prompt's late cancel (M1) — new, 2026-12-15
+
+PLAN, *The prompt's late cancel (M1)*. The headless half is findui_probe's M1 and FA rows and matches_probe L15. The
+rule's one premise, which routes Sublime keeps and which it replaces, is measured on Windows only; the boxes below
+check it on the build and on the other two systems. The fallback prompt needs Vintage on: remove "Vintage" from
+`ignored_packages` (Preferences: Settings) and put it back afterwards.
+
+- [ ] [dev rig] **M1 on the build** (the head of branch `le-m1`, 4215 + 4213, 2 runs each): the design's rig rows,
+      `~/.claude-scratch/pdfpane/le-m1/design.md` §6 *Rig rows*, on le-rig3's setup with `pstate` logging `shown` and
+      `listed` (`seq` no longer equals `shown`: after alt+c seq goes up and `shown` does not). RM-O and RM-O own tab
+      (the prompt stays up after the replaced showing's cancel; Enter walks), RM-R page, RM-TF (no "the search was
+      cleared"), RM-T esc, RM-R esc, RM-T goto (File ▸ Open PDF… with no click first, then Go to page after a click on
+      a.pdf's tab), RM-T foreign-in-field, RM-T find, RM-FA-empty, -space, -rx, -rxs and -list (Find All that lists
+      nothing keeps the prompt working; a list closes it), RM-native, and the controls C0-C4 (C2: the planted
+      `cancelled(shown-1)` is now ignored; C3: the planted `cancelled(shown)` still acts). Each row says what a working
+      run looks like and which log line answers.
+- [ ] **(macOS) M1, the prompt's showings.** With Vintage on, on a PDF tab: (a) super+f, a word, then super+alt+c and
+      type more: the highlights follow and Enter walks with the prompt kept; then Escape: the highlights go and the
+      keyboard is back in the tab. (b) The prompt up, a click on another PDF tab, super+f there: typing searches, and
+      Enter walks with the prompt kept. (b2) After (b), a click on that tab, then Go to page: its Enter goes to the page
+      and the PDF does not walk. (b3) As (b) and (b2) with a click on the same PDF's own tab instead of another. (c)
+      super+alt+c, then Find All from the field's right-click menu: the list completes, and no "the search was
+      cleared". (d) super+alt+c, then the side bar's Rename… on a file: its Enter renames. (e) The field emptied, then
+      ctrl+super+g in it; then super+alt+f in it; after each, Go to page: its Enter goes to the page. (f) The field
+      emptied, Find All from the field's menu: the field stays; typing searches, Enter walks with the prompt kept,
+      Escape clears and closes. **Send** which letter did not do as written: (a) means a re-show is replaced there,
+      (b2), (b3) and (e) that a show is kept, which is worse than before (PLAN, directions (i) and (ii)).
+- [ ] **(Linux) M1, the prompt's showings.** The same as the macOS box, with ctrl+f, alt+c, alt+F3 and ctrl+h.
 
 ## 7. Before release (M5), and only then
 

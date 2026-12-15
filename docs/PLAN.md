@@ -106,6 +106,102 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The prompt's late cancel (M1): a replaced showing's on_cancel never acts on the newer one; Find All that lists nothing keeps the prompt  *(built 2026-12-15, branch `le-m1`)*
+
+His "ok, do it" 2026-12-15 (the 1.0 loose ends, M1 below), from the xplat-k review's finding 2
+(`~/.claude-scratch/pdfpane/xplat-k/review.md`). The design is rev 3, `~/.claude-scratch/pdfpane/le-m1/design.md`
+(rev 2, the prototypes and their logs beside it).
+
+- **Measured (dev rig, 4215 + 4213).** le-rig M1 (48c598b, 4/4, `~/.claude-scratch/pdfpane/le-rig/answers.md`):
+  - O: the prompt up on a.pdf, a click on b.pdf's tab, ctrl+f there. Sublime called the FIRST showing's on_cancel
+    2.84-3.11 ms after the new show returned, `active_panel()` "input", never inside the show (0 of 12 across T, R and
+    O). Acting on it released the prompt that had just opened: the mark gone, `open_panel` False, the search cleared.
+    Typing then searched nothing, and Enter jumped to match 1 and closed the prompt.
+  - T and R: alt+c or ctrl+f in the prompt re-shows it. Sublime then calls the FIRST showing's on_cancel, at the later
+    real close (5682-6162 ms after), `active_panel()` None; the re-show's on_cancel never came.
+  - TF: alt+c, then Find All from the field's menu. The list's late cancel was the first showing's, 3.3-5.5 ms after
+    `find_all` returned. It did not match `listed` (the re-show's number), so it cleared the search, and the list said
+    "stopped at page 1: the search was cleared -- no page of 70 listed yet".
+  - le-rig3 S0 (`~/.claude-scratch/pdfpane/le-rig3/`, 4/4; `tools/table.py` on its runs): ctrl+f after a click on
+    a.pdf's own tab, the palette's "Find in document" from a tab and from the field REPLACE (the old cancel 2.96-4.70
+    ms after, "input"; O again 2.47-3.46). The field's menu ticks KEEP, as alt+c does. A click on the page or the strip
+    beside it leaves the focus in the field, so the ctrl+f after it is the reopen, and keeps.
+  - le-rig5, step 0b (`~/.claude-scratch/pdfpane/le-rig5/answers.md`, 438c9b4, 4/4): alt+F3 in the emptied field,
+    ctrl+h in the field, the Main menu's Find > Replace… with the field focused, ctrl+i and F3 from another tab all
+    REPLACE (the old cancel 3.02-7.29 ms after, "input"; O's control 2.81-3.67). On the three field routes no
+    activation of the field came inside the show; that the field already held the focus is the record's inference.
+    The rule reads neither.
+  - le-rig3 D (4/4): Find All that lists nothing on the prompt (an empty field, three spaces, a regex that does not
+    compile) released the prompt and left its field drawn and focused: typing searched nothing, Enter reached
+    on_done and closed it, and Escape was ignored or acted depending on whether a mode key came first. Sublime's own
+    find panel keeps working there.
+- **Class.** O: class 2 (common UX for every fallback-prompt user: every PDF tab while Vintage or NeoVintageous is on,
+  a build below 4149, or after a signal). TF: class 1, the list's line says the search was cleared when the reader
+  cleared nothing (the designer's call; the brief said class 2, always fixed either way). D's dead field was there
+  before this change; fixed on his decision below.
+- **The rule (`core/findui.py`, `Prompt`).** A showing is numbered the way Sublime treats it:
+  - `open` from a tab (every route through `open_find`) is a new showing, `shown += 1`, as before.
+  - `toggle` and `reopen` re-show the prompt as the SAME showing (`open(..., same_showing=True)`): no `shown += 1`,
+    and the lambda carries the current number. Both only run through `prompt_owning`, from the prompt's own field.
+  - `cancelled(shown)` returns at once, changing nothing, when `shown == self.listed` (U1, unchanged), or when
+    `shown < self.shown` and `window.active_panel() == "input"` (M1: a newer showing replaced it). A trace line goes
+    to the find log of Report a bug when the M1 test ignores one. Any other close acts as before: Escape and
+    `hide_panel` read None, the find panel "find", a list its output panel; after a re-show every close carries the
+    current number.
+  - **Its one premise** is which routes Sublime keeps and which it replaces, measured on Windows for every route
+    above. Elsewhere, two directions are possible. (i) A re-show numbered "same" that Sublime replaces: the old
+    showing's cancel acts while the new one is up, which is the behaviour before this change on that route. (ii) A show
+    numbered "new" that Sublime keeps: Escape, a hide, the find panel and output panels still act, but another input
+    panel replacing the prompt is skipped, so the prompt keeps its mark on the shared field until it is next opened
+    and closed, and that panel's Enter walks the PDF. That is worse than before. On Windows no route reads (ii). VERIFY
+    §36's macOS and Linux boxes check both.
+- **Find All closes the prompt only once a list took the slot** (his decision 2026-12-15). He was asked about the dead
+  field, and answered with the option labelled **"Keep it working (Recommended)"**, which was described to him as:
+  "Find All only posts its line ... ; the prompt stays open and working, so you type and search right there. Matches
+  what Sublime's normal find panel already does." `Prompt.find_all` closes the prompt as done() does (no
+  clear_search, no focus handed back) only when `matches.listed_by(window)` names a list after `matches.open` (a panel
+  list or a results tab), or when no prompt was up. On every post-only branch (nothing loaded, an empty or blank
+  field, a regex that does not compile, a live search that is not the field's, a list refused: again()'s refusal,
+  `list_refusal`, `list_open` with no subscription) it posts its line and leaves the prompt as it was. Typing
+  searches, Enter walks, and Escape is a real cancel. A coalesced search pending at that moment is no longer dropped.
+  `listed` is written just before `matches.open`, so a cancel inside the list's show is covered, and put back when
+  nothing took the slot, so the kept prompt's Escape acts.
+- **Rows.** findui_probe, prompt section, *M1*: M1-O after / inside / own tab, M1-O then Escape, M1-T esc, M1-R esc,
+  M1-T find, M1-T goto, M1-T foreign (focus on the field, and on the tab), M1-T then O, M1-TF, M1-kept esc; FA-keep
+  for six cases (the field emptied, three spaces, `the(` with no search standing, `the(` with "the" standing, "the"
+  with the list refused, nothing loaded), each plain and after alt+c (its line; kept with `listed` unchanged; typing
+  searches; Enter walks; Escape acts); FA-keep palette and other tab (through `PdfPaneFindAllCommand`); FA-list (plain
+  and after alt+c); FA-inside; M1-listed newer. matches_probe L15 gains "toggle then prompt" and "toggle then menu",
+  the first showing's cancel called after Find All, with the real `matches.open`: 30 rows and no "the search was
+  cleared". The fixture: findui_probe's `matches.open` stub records the list as shown, as `matches._shown` does (pops
+  the window's last, then a token), and the prompt section's switchable stub shows a list or refuses; that section's
+  `start_search` stand-in answers a blank query and a bad regex as `Viewer.start_search` does; its typing runs the
+  timers due within `TYPE_MS` (the real Viewer's timers re-arm, so `settle()` never ends there). Revert (findui.py as
+  at 438c9b4): red on M1-O (all three), M1-O then Escape, M1-T then O (both), M1-TF, every FA-keep case's "kept",
+  typing and Enter (and Escape on the plain ones), FA-keep palette and other tab, FA-list after alt+c, L15's two
+  toggle routes. Every mutation of the design's table is red on its rows; `listed` widened to `<=` turns nothing red
+  (`==` suffices). Logs: `~/.claude-scratch/pdfpane/le-m1/logs/`.
+- **Seen, not changed.** In le-rig3 dnat (4/4), with Sublime's own regex button on, PdfPane's options read
+  `regex=False`, so `the(` was searched literally. That is F-OPT (the 1.0 loose ends), not this step. Open: whether
+  the input panel stays drawn beside a new results tab when Find All runs from the prompt with the tab form set is
+  unmeasured; the close there is the one before this change.
+- **Declarations.** X-PROMPT-STALE-OTHER (rev 1's residue) is not declared: with the same-showing numbering every close
+  after a mode key acts. No new declaration. X-PROMPT-OTHER-PANEL stands as declared.
+- **Calls** (none of them his):
+  - The designer's: number a showing the way Sublime treats it, per measured route, instead of rev 1's gate (activation
+    history and a door mark); keep the `active_panel() == "input"` clause, which no measured route needs, so Escape,
+    hide, find and output closes act in direction (ii); `listed` only when a list was shown; step 0b before the build;
+    TF as class 1; the trace line; the close after `matches.open` rather than a release and a re-mark (premise
+    checked: nothing inside `matches.open` reads the prompt's state); Find All from another tab while the field is
+    drawn keeps the retarget, so the kept prompt then searches that tab (class 3, declared); a pending coalesced
+    search is not dropped; "nothing loaded" keeps the prompt too (the one branch the rig did not reach).
+  - The coordinator's: step 0b's three field routes read replace by the old cancel at once with "input" and the
+    later Escape carrying the new number, with no activation inside the show; build as written.
+  - The builder's: alt+c as the FA-keep mode key on every case (it keeps a regex case's regex on); the "nothing
+    loaded" layout dropped after the mode key (a mode key's own search reads the layout); typing in the new rows
+    runs the timers due within `TYPE_MS`, not `settle()`; the M1 rows give each row a fresh Prompt and put the
+    section's own back after.
+
 ## Escape closes the annotation panel first; the panel opens where the press was  *(built 2026-12-15, branch `le-escape`)*
 
 His "ok, do it" 2026-12-15 for the Status attack's r3a1 #20 (`~/.claude-scratch/pdfpane/status-report/r3a1/report.md`),
@@ -190,7 +286,7 @@ Sorted with him on 2026-12-15 ("ok, do it"): small fixes now, measurements befor
 - **M1, the fallback find prompt's late `cancelled()`:** real (4/4 runs, both builds): opening the prompt from a
   second tab lets the first showing's on_cancel arrive 3 ms after the new show and clear the search (typing then
   finds nothing; Enter jumps to match 1 and closes the prompt); after alt+c, Find All from the prompt stops at page 1
-  "the search was cleared". To be fixed (design first).
+  "the search was cleared". Fixed (branch `le-m1`): *The prompt's late cancel (M1)* above.
 - **A2, what a closed Viewer kept alive holds (dev rig le-rig2, 271e418, 4215 + 4213):** about 108-140 KB of Python
   objects (verify.pdf, 70 pages; a live one holds ~1.2 MB), its page images, html and text stores already empty, held
   only through 65 `_navigate` bound methods; no worker thread. They do not pile up: at most one per Disable/Enable
