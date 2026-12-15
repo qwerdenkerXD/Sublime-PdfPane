@@ -181,11 +181,12 @@ WinGet's Packages folder holds only mutool and FFmpeg. Other places were not sea
 unmeasured then: F7 found that a Command Prompt's default error mode was never measured, and v32/v36 measured
 only Sublime's error mode 0x8001, with no box. The fake is v36's F10 `missing_dll.exe` (1024 B, PE32+, imports
 `zzpdfpane-missing.dll`; sha256 9fdc444e…6618). **Answered on the dev rig (2026-12-15, at his "ok"; VERIFY *Answered*):**
-run from a Command Prompt started as Win+R starts one, the fake made Windows show its own box, "mutool.exe -
+run from a Command Prompt that `Start-Process` started (through ShellExecute), the fake made Windows show its own box, "mutool.exe -
 Systemfehler", naming `zzpdfpane-missing.dll`; the Command Prompt printed nothing; the status was 0xC0000135. The
-Command Prompt and mutool ran with error mode 0 although the PowerShell that started it (`Start-Process`) had
-Explorer's 0x8001; why is not measured. That his Win+R Command Prompt does the same is inferred from the same
-parent mode, one run. README now says "box" (my call). Record: `~/.claude-scratch/pdfpane/vdll/logs/`.
+Command Prompt and mutool ran with error mode 0 although the PowerShell that started it had Explorer's 0x8001. A
+control: cmd.exe started by CreateProcess without ShellExecute kept 0x8001 (so did its children), so the ShellExecute
+launch gave the 0, not cmd. Win+R launches through ShellExecute too; that his Win+R Command Prompt gets 0 is inferred,
+not measured. The batch's `2>&1` captured the real mutool's `-v` line (positive control). README now says "box" (my call). Record: `~/.claude-scratch/pdfpane/vdll/logs/`.
 
 **README.** One sentence, in the paragraph on tool paths that do not run ("on Windows one that does not run counts
 as none there"). It tells him to run the tool by its full path with `-v` in a Command Prompt, which shows Windows'
