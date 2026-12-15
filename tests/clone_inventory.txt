@@ -483,8 +483,8 @@ core/viewer.py:4988	Viewer._load_pending	viewer.self.view	is_valid	T	the Viewer'
 core/viewer.py:4990	Viewer._load_pending	settings.key	pdf_pane_pending	B	document state on the keyed view
 core/viewer.py:4990	Viewer._load_pending	viewer.self.view	settings	B	document state on the keyed view: zoom, invert, pending, identity
 core/viewer.py:5024	Viewer._load_pending	viewer.self.view	set_scratch	B	the buffer: any view writes or reads the same text and flags
-core/viewer.py:13637	Viewer._show_annot	x.view	place.view.window	P	the window of the view pressed: the annotation panel opens there (le-escape 5.4)
-core/viewer.py:13663	Viewer._show_annot	field.on.other	place._set_sync_status	P	the act's line in the view it came from (F-STATUS; le-escape 5.4)
+core/viewer.py:13664	Viewer._show_annot	x.view	place.view.window	P	the window of the view pressed: the annotation panel opens there (le-escape 5.4)
+core/viewer.py:13697	Viewer._show_annot	field.on.other	place._set_sync_status	P	the act's line in the view it came from, and the wait line there (F-STATUS; le-escape 5.4, 5.4b)
 core/viewer.py:5228	Viewer.click	field.on.other	place.take_focus	P	the place of the view acted in (or each live place)
 core/viewer.py:5373	Viewer._navigate	field.on.other	self.tab_place.take_focus	T	the tab's own place, on purpose: its status, the forward search (X-CLONE-FWD), the search's start, diagnostics
 core/viewer.py:5383	Viewer._navigate	field.on.other	self.tab_place.take_focus	T	the tab's own place, on purpose: its status, the forward search (X-CLONE-FWD), the search's start, diagnostics
