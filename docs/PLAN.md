@@ -14514,7 +14514,8 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
        passed by landings only), or the same centring on the line that holds the
        selection now, read at check time. A wheel, a zoom, a refit or a reload inside the
        32 ms is not a signal.
-       - x counts the same way, but only when it differs from the target.
+       - x counts the same way, but only when it differs from the target. *(Removed 2026-12-15, e77b988: x carries
+         no evidence; v35-F2 in "The race half on the dev rig (v35)".)*
        - A landing clamped at the top or the end of the document carries no evidence in
          y.
        - Every viewport move the viewer makes goes through `_scroll_to()`, which
@@ -16252,16 +16253,27 @@ the target again, so the reader's scroll is undone -- 46 of 72 notches here. No 
 Sublime's find x), so the box's "your own sideways scroll as nothing" holds for the fallback; the put-back is the
 side effect. Under the severity rule a rare UX-only coincidence: declared in this line, no design round.
 
-**v35-F2, `_undone`'s x branch cannot match at these widths (OPEN, for a cleanup: the coordinator's call, not fixed
-now).** Sublime's find put the view at x 3159.74 at zoom 2.0 (3841.74 at zoom 3.5, a pilot), 1528.25 px past the
+**v35-F2, `_undone`'s x branch could not match at these widths (FIXED 2026-12-15, e77b988: x is no evidence).**
+Sublime's find put the view at x 3159.74 at zoom 2.0 (3841.74 at zoom 3.5, a pilot), 1528.25 px past the
 furthest x the view can hold after PdfPane's refold (1631.49 / 2313.49). A set to it is clamped: plant-x (an API
 set of the find's x before each check, recorded only) read 1631.0 at both checks in all 4 runs, and 2313.0 in the
-zoom 3.5 pilot. So `_undone`'s "Across: back at the x the find scrolled to" (`core/viewport.py` ~157) can never
+zoom 3.5 pilot. So `_undone`'s "Across: back at the x the find scrolled to" (`core/viewport.py` ~157) could never
 match there, and an undoing across would leave the view at the furthest x, unseen by the detector: it would show as a
 jump, not as a fallback. It never mattered in a real burst: every final x was x0 or x0 ± 25. Measured at a 1751 px
 viewport at two zooms; that it holds for every width is the rig agent's inference from those two points (the layout
-minus the find x is 205.75 px at both, so the branch could match only with a viewport under ~223 px). The cleanup:
-remove the branch, or compare against the clamped x.
+minus the find x is 205.75 px at both, so the branch could match only with a viewport under ~223 px). The fix removed
+the x comparison from `ViewportRestore._undone` (`core/viewport.py`): a restore whose retry is lost too is reported
+on y evidence only (the landing's y, or the same centring on the line holding the selection now, both only off the
+ends), and a view whose y held is never reported, wherever its x is. Not the clamped x instead: the clamped x is an
+end, where the reader's own sideways fling or scrollbar drag stops too, and an end carries no evidence (step 6's
+review, round 3, for y; extending it across is the coordinator's call), and where Sublime's own undo would put x is
+unmeasured. The prose in `core/viewport.py` no longer claims B4 coverage. Rows: test_viewport's two B4 rows inverted
+(red under the revert) and `TestAcrossCarriesNoEvidence` on this run's numbers, x clamped at 1631.0 (green both ways;
+its plant-x row goes red under a clamped-x comparison); findui_probe's B4 row inverted, *"a restore lost only across,
+back at the find's x: no signal (v35-F2)"* (red under the revert; its other 597 checks unchanged). **Class 3,
+declared:** Sublime undoing a set across is no fallback signal; where Sublime's own undo would put x is unmeasured (an
+API set of the find's x reads back at the right end, plant-x above), so the reader would see a sideways jump and no
+fallback; never seen (step 0; v35, 84 find bursts).
 
 **Rig method facts.**
 - **The keytilt watch delays PdfPane's restore.** Its viewport reads hold up PdfPane's `set_timeout(0)` set: 8.2-18.0
