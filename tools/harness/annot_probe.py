@@ -690,6 +690,7 @@ check("E7a the pressed view's bar says why, and how to read it after",
 check("E7a nor does the refused press follow the link beneath",
       not followed, str(followed))
 window.panel, window.input = None, None
+del window.shown[:]
 window_b.panel, window_b.input = "input", FakeInput()
 press_annot()
 check("E7b a box in ANOTHER window does not stop a press in this one",
