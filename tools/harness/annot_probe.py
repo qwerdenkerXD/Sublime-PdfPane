@@ -103,11 +103,30 @@ class FakeView(sublime.ViewPhantoms):  # the buffer's phantoms (harness)
         return _FakeSel(self)
 
 
+class FakeInput:
+    """An input box holding typed text (the note's, say). Showing an output
+    panel over it closes it through its on_cancel (pwfocus rig 2026-10-31;
+    le-rig2 A1 for the annotation panel, 2026-12-15), as report_probe's
+    InputPanel models it."""
+
+    def __init__(self):
+        self.cancelled = 0
+
+    def cancel(self):
+        self.cancelled += 1
+
+
 class FakeWindow:
     def __init__(self):
         self.opened = []
         self.panels = {}
         self.shown = []
+        # The panel shown, as active_panel() reads it ("input" while an
+        # input box is up), and that box when there is one.
+        self.panel = None
+        self.input = None
+
+    def active_panel(self): return self.panel
 
     def new_file(self):
         v = FakeView()
@@ -126,6 +145,11 @@ class FakeWindow:
     def run_command(self, name, args=None):
         if name == "show_panel":
             self.shown.append((args or {}).get("panel"))
+            if self.panel == "input" and self.input is not None:
+                self.input.cancel()
+            self.panel = (args or {}).get("panel")
+        elif name == "hide_panel":
+            self.panel = None
 
     def focus_view(self, v): pass
     def views(self, include_transient=False): return []
@@ -514,6 +538,72 @@ check("naming the kind and the page",
 check("and reusing the one panel rather than making another",
       list(window.panels) == [V.ANNOT_PANEL], str(list(window.panels)))
 marked[0].contents = NOTE
+
+# ----------------------------------------------------------------------
+# 3b. Escape over the annotation panel (design le-escape rev 3)
+# ----------------------------------------------------------------------
+# Escape's clear-the-search binding (K1) stands aside while one of
+# PdfPane's own bottom panels is shown, the annotation panel among them, so
+# Escape there is Sublime's hide_panel: it closes the panel and keeps the
+# search, which makes the bar's "escape to close" true (E4).
+import json
+import re
+
+KEYMAPS = os.path.realpath(os.path.join(HERE, "PdfPane"))
+listener = P.PdfPaneListener()
+
+
+def k1_matches(in_view, platform):
+    """Does Escape's clear-the-search binding match in `in_view`, by its
+    context in `platform`'s keymap, each key answered as Sublime asks it:
+    a setting from the view, every other key from PdfPane's listener?"""
+    path = os.path.join(KEYMAPS, "Default (%s).sublime-keymap" % platform)
+    with open(path, encoding="utf-8") as f:
+        text = re.sub(r"^\s*//.*$", "", f.read(), flags=re.M)
+    bindings = json.loads(re.sub(r",(\s*[\]}])", r"\1", text))
+    clear = [b for b in bindings if b["keys"] == ["escape"]
+             and b["command"] == "pdf_pane_find_clear"]
+    for context in clear[0]["context"]:
+        name, operand = context["key"], context.get("operand", True)
+        if name.startswith("setting."):
+            ok = in_view.settings().get(name[len("setting."):]) == operand
+        else:
+            ok = bool(listener.on_query_context(
+                in_view, name, sublime.OP_EQUAL, operand, True))
+        if not ok:
+            return False
+    return True
+
+
+def k1_everywhere(in_view):
+    return [k1_matches(in_view, platform)
+            for platform in ("Linux", "OSX", "Windows")]
+
+
+def panel_shown(in_view):
+    return listener.on_query_context(in_view, "pdfpane_panel_shown",
+                                     sublime.OP_EQUAL, True, False)
+
+
+view.settings().set("pdf_pane_view", True)
+v.search = object()                     # a search up: K1's other clauses
+window.panel = None
+check("E4 with a search up and no panel, Escape clears it (K1, 3 OSes)",
+      k1_everywhere(view) == [True] * 3, str(k1_everywhere(view)))
+press_annot()
+check("E4 a press shows the annotation panel",
+      window.active_panel() == "output." + V.ANNOT_PANEL,
+      repr(window.active_panel()))
+check("E4 and pdfpane_panel_shown holds for the PDF view",
+      panel_shown(view) is True, repr(panel_shown(view)))
+check("E4 so K1 stands aside: Escape is Sublime's hide_panel (3 OSes)",
+      k1_everywhere(view) == [False] * 3, str(k1_everywhere(view)))
+window.run_command("hide_panel", {"cancel": True})
+check("E4 once the panel is closed, pdfpane_panel_shown is False",
+      panel_shown(view) is False, repr(panel_shown(view)))
+check("E4 and a second Escape clears the search (K1, 3 OSes)",
+      k1_everywhere(view) == [True] * 3, str(k1_everywhere(view)))
+v.search = None
 
 # ----------------------------------------------------------------------
 # 4. a backend that cannot read them

@@ -273,16 +273,19 @@
         // does not list it among what came out -- so for three weeks escape
         // cleared the highlights only while the prompt was open.
         //
-        // Not while Find All's list or PdfPane: Status is shown in the
-        // window: Escape there is Sublime's habit, closing the panel
-        // (Default's hide_panel), and a second Escape clears (find-all
-        // design 0.2, U13; status-report design rev 3.1, 1.4).
+        // Not while one of PdfPane's own bottom panels is the panel shown
+        // in the window -- Find All's list, PdfPane: Status, or the
+        // annotation panel (output.pdfpane_note, the text a press on an
+        // annotation opens): Escape there is Sublime's habit, closing that
+        // panel (Default's hide_panel) and keeping the search, and a second
+        // Escape clears (find-all design 0.2, U13; status-report design rev
+        // 3.1, 1.4; le-escape design rev 3, 4). An input box -- the one a
+        // note is typed in included -- is not one of them.
         "keys": ["escape"], "command": "pdf_pane_find_clear",
         "context": [
             {"key": "setting.pdf_pane_view", "operand": true},
             {"key": "pdfpane_searching", "operand": true},
-            {"key": "pdfpane_matches_shown", "operand": false},
-            {"key": "pdfpane_status_shown", "operand": false}
+            {"key": "pdfpane_panel_shown", "operand": false}
         ]
     },
     {

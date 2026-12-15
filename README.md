@@ -340,7 +340,7 @@ Inside a PdfPane tab:
 | `alt+r` / `alt+c` / `alt+w` | Regex, case sensitivity, whole word, with the focus in the find field — the panel's own toggles |
 | `f3` / `shift+f3` | Find next / previous, anywhere; after escape, the query is found again |
 | `alt+f3` | Find the query from the first page |
-| `escape` | Clear the highlights; in the find panel, also close it |
+| `escape` | Clear the highlights; in the find panel, also close it. With Find All's list, PdfPane: Status or an annotation's text (opened by clicking it) in the bottom panel, the first `escape` closes that panel and a second clears |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
 | `ctrl+z` / `ctrl+y`, `ctrl+shift+z` | Undo / redo one step of the marks' history, saved or not (`ctrl+u` / `ctrl+shift+u` too) |
 

@@ -106,6 +106,39 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## Escape closes the annotation panel first; the panel opens where the press was  *(built 2026-12-15, branch `le-escape`)*
+
+His "ok, do it" 2026-12-15 for the Status attack's r3a1 #20 (`~/.claude-scratch/pdfpane/status-report/r3a1/report.md`),
+deferred in status-report rev 3 §12. The design is rev 3, `~/.claude-scratch/pdfpane/le-escape/design.md` (rev 1 and 2
+and the attack probe beside it).
+
+- **The finding (class 1, a lying line).** A press on an annotation with text opens its text in the read-only output
+  panel `output.pdfpane_note` (the *annotation panel*; not the note input box) and says *"PdfPane: Text annotation --
+  escape to close"* on the bar; README promises "escape closes it". **N2:** with a search up and the focus in the
+  tab, Escape ran `pdf_pane_find_clear`: the search went and the panel stayed, because no context key named that panel
+  (Find All's list and Status already had one each).
+- **The rule.** While one of PdfPane's own bottom panels -- Find All's list, PdfPane: Status, or the annotation panel
+  -- is the panel shown in the window, Escape in a PDF tab of that window is Sublime's `hide_panel`: it closes that
+  panel and keeps the search; a second Escape clears. Everywhere else Escape is unchanged: the find panel (F), an
+  input box (the note's included, I), the console (C), other packages' panels.
+- **One key for the three.** `pdfpane_matches_shown` and `pdfpane_status_shown` are merged into
+  `pdfpane_panel_shown`, answered from `pdfpane.OWN_PANELS` (built from `matches.PANEL`, `status.PANEL` and
+  `viewer.ANNOT_PANEL`); the clear binding's context in the three OS keymaps names it alone. `matches.shown()` stays
+  (two callers of its own in matches.py). README's keys table names the three panels.
+- **Declined: `panel_visible` false on the binding** (B-wide). One Sublime key, but it also changes F (Escape in the
+  tab would close the find panel and drop the search, where it now clears and keeps the panel -- a measured, answered
+  behaviour), I (it would close any input box and its typed text) and C. None of that is the lie.
+- **Declared, not fixed** (class 3): with Vintage enabled every Escape row happens one Escape later (its
+  `exit_insert_mode` takes the first; read, not run), and NeoVintageous, where it handles a PDF view, closes any panel
+  first -- the other package's behaviour, no guard. The bar's *"escape to close"* can stand for the rest of its 6 s
+  after the panel closed (by Escape, or replaced by Status, Find All, the find panel or the console); no code ties the
+  line to the panel, and tying it would need a hook on every panel change for a 6 s event line.
+- **Rows.** test_wiring W6 (E1: one `pdfpane_panel_shown` clause in every OS keymap, the old keys gone, Escape's other
+  two bindings unchanged; E2: the query reads the tuple of the three constants), report_probe P-5 (E3: true for the
+  three panels only; false for `find`, `input`, `console`, `output.exec`, none, a view with no window), annot_probe
+  3b (E4: after a press with a search up, the clear binding's context fails on all three keymaps; after the panel is
+  hidden it matches again).
+
 ## The 1.0 loose ends (2026-12-15)
 
 Sorted with him on 2026-12-15 ("ok, do it"): small fixes now, measurements before any fix.
@@ -1723,7 +1756,7 @@ the find log and a slot to paste the console. The design is rev 3.1, `~/.claude-
   at import, the display lines), the
   Status lines, the find log, and the Console slot. It starts scratch and becomes a normal tab at his first edit, so a
   close after typing asks Sublime's Save Changes box (N1, settled by the coordinator; `_report_typed_in`).
-- Both refuse while an input panel is up; Escape with Status shown closes it first (`pdfpane_status_shown`).
+- Both refuse while an input panel is up; Escape with Status shown closes it first (`pdfpane_panel_shown`).
 - **Gone**: `core/selfcheck.py` (the self-check, its probes and `PdfPane: Probe…`), `PdfPane: Click test` and the probe
   bands, `PdfPane: Find diagnostics` (its text is the Report's find log), `PdfPane: SyncTeX status` with its deep dive
   (the `.tex`'s candidates, the sidecars, Rule R's STALE/MAYBE STALE wording, the raw forward query), and the dead code

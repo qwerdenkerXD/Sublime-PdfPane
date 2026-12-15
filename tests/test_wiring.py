@@ -7975,7 +7975,7 @@ class TestFindAllIsAList(unittest.TestCase):
                      "operand": True}], name)
             clear = bound("pdf_pane_find_clear")
             self.assertEqual(len(clear), 1, name)
-            self.assertIn({"key": "pdfpane_matches_shown", "operand": False},
+            self.assertIn({"key": "pdfpane_panel_shown", "operand": False},
                           clear[0]["context"], name)
 
     def test_the_handoff_runs_what_the_key_runs_in_a_tab(self):
@@ -10107,20 +10107,47 @@ class TestStatusAndReport(unittest.TestCase):
         self.assertIn("LOADED = _version()",
                       [ast.unparse(n) for n in status.body])
 
-    def test_w6_escape_closes_status_first(self):
-        """W6: Escape's clear-the-search binding stands aside while Status
-        is shown, in every OS keymap, and the context key is answered.
-        Revert: drop the context from the Linux keymap."""
+    #: Escape's other two bindings, as they were before le-escape: Find
+    #: All's panel (K2) and a results tab's put-back (K3).
+    OTHER_ESCAPES = [
+        {"keys": ["escape"], "command": "pdf_pane_matches_escape",
+         "context": [{"key": "setting.pdf_pane_matches_panel",
+                      "operand": True}]},
+        {"keys": ["escape"], "command": "pdf_pane_matches_put_back",
+         "context": [{"key": "setting.pdf_pane_matches_tab", "operand": True},
+                     {"key": "pdfpane_matches_anchor", "operand": True},
+                     {"key": "panel_visible", "operand": False}]}]
+
+    def test_w6_escape_closes_our_panels_first(self):
+        """W6 (le-escape E1, E2): Escape's clear-the-search binding stands
+        aside while one of PdfPane's own bottom panels -- Find All's list,
+        Status, the annotation panel -- is shown, in every OS keymap, by
+        one context key; the old two are gone and Escape's other bindings
+        are as they were. The key is answered from one tuple built from
+        the three panels' constants. Reverts: drop the clause from the OSX
+        keymap (E1); ANNOT_PANEL out of the tuple (E2)."""
         for name in OS_KEYMAPS:
-            found = [b for b in keymap(name)
-                     if b.get("keys") == ["escape"]
-                     and b.get("command") == "pdf_pane_find_clear"]
+            escapes = [b for b in keymap(name) if b.get("keys") == ["escape"]]
+            found = [b for b in escapes
+                     if b.get("command") == "pdf_pane_find_clear"]
             self.assertEqual(len(found), 1, name)
-            self.assertIn({"key": "pdfpane_status_shown", "operand": False},
-                          found[0]["context"], name)
-        query = _defs(_tree("pdfpane.py"))["PdfPaneListener.on_query_context"]
-        self.assertIn("'pdfpane_status_shown'", _code(query))
-        self.assertIn("status.PANEL", _code(query))
+            context = found[0]["context"]
+            self.assertIn({"key": "pdfpane_panel_shown", "operand": False},
+                          context, name)
+            for gone in ("pdfpane_matches_shown", "pdfpane_status_shown"):
+                self.assertNotIn(gone, [c["key"] for c in context], name)
+            self.assertEqual([b for b in escapes if b is not found[0]],
+                             self.OTHER_ESCAPES, name)
+        query = _code(
+            _defs(_tree("pdfpane.py"))["PdfPaneListener.on_query_context"])
+        self.assertIn("'pdfpane_panel_shown'", query)
+        self.assertIn("in OWN_PANELS", query)
+        for gone in ("pdfpane_matches_shown", "pdfpane_status_shown"):
+            self.assertNotIn(gone, query)
+        self.assertEqual(
+            ast.unparse(_module_assign("pdfpane.py", "OWN_PANELS")),
+            "(matches.PANEL, 'output.' + status.PANEL, "
+            "'output.' + V.ANNOT_PANEL)")
 
     def test_w7_the_find_log_says_what_it_counts(self):
         """W7: the find log's heading names no dropped command; its counts

@@ -206,8 +206,9 @@ def list_of(view):
 
 
 def shown(window):
-    """Is the window's list panel the panel shown? `pdfpane_matches_shown`,
-    the context Escape in the PDF tab asks (U13, L27)."""
+    """Is the window's list panel the panel shown? (Escape in the PDF tab
+    asks the same of all PdfPane's own panels: pdfpane.OWN_PANELS, U13,
+    L27.)"""
     try:
         return window is not None and window.active_panel() == PANEL
     except Exception:

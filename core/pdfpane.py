@@ -2740,6 +2740,17 @@ def _close_selected_gone(window):
     return [pair for pair in seen if pair[0] not in listed]
 
 
+#: PdfPane's own bottom panels, by the name window.active_panel() reads:
+#: Find All's list, PdfPane: Status, and the annotation panel (the text a
+#: press on an annotation opens). While one of them is the panel shown,
+#: `pdfpane_panel_shown` holds and Escape in a PDF tab is Sublime's
+#: hide_panel, which closes it and keeps the search (on_query_context;
+#: design le-escape rev 3, 4). Nothing else: not the find panel, an input
+#: box (the note's included), the console or another package's panel.
+OWN_PANELS = (matches.PANEL, "output." + status.PANEL,
+              "output." + V.ANNOT_PANEL)
+
+
 class PdfPaneListener(sublime_plugin.EventListener):
 
     def on_new_buffer(self, buffer):
@@ -3303,6 +3314,11 @@ class PdfPaneListener(sublime_plugin.EventListener):
 
         `pdfpane_searching` while highlights are up, which is the only
         one left: `pdfpane_sync_armed` went with the arming machine.
+        `pdfpane_panel_shown` while one of PdfPane's own bottom panels
+        (OWN_PANELS: Find All's list, Status, the annotation panel a press
+        on an annotation opens) is the panel shown in the view's window:
+        Escape's clear-the-search binding stands aside for Sublime's
+        hide_panel there.
         `pdfpane_note_panel` while the view is the widget of PdfPane's
         note panel, up (host.note_panel_open): the OSX keymap's
         shift+enter for a line break (part 2 §K). Sublime asks a plugin's
@@ -3324,18 +3340,18 @@ class PdfPaneListener(sublime_plugin.EventListener):
         ignored. So a command reached by a key binding has TWO gates, the
         context and is_enabled, and the second one is easy to forget.
         """
-        if key == "pdfpane_matches_shown":
-            # Find All's panel is up in this window: Escape in the PDF tab
-            # closes it first, through Default's hide_panel (0.2, U13).
-            value = matches.shown(view.window() if view is not None
-                                  else None)
-        elif key == "pdfpane_status_shown":
-            # PdfPane: Status is up in this window: Escape in the PDF tab
-            # closes it first, through Default's hide_panel, as for Find
-            # All's list (design status-report rev 3.1, 1.4).
+        if key == "pdfpane_panel_shown":
+            # One of PdfPane's own bottom panels -- Find All's list, Status
+            # or the annotation panel -- is the panel shown in this window:
+            # Escape in the PDF tab closes it first, through Default's
+            # hide_panel, and a second clears (find-all 0.2, U13;
+            # status-report rev 3.1, 1.4; le-escape rev 3, 4).
             window = view.window() if view is not None else None
-            value = window is not None and \
-                window.active_panel() == "output." + status.PANEL
+            try:
+                value = window is not None \
+                    and window.active_panel() in OWN_PANELS
+            except Exception:
+                value = False
         elif key == "pdfpane_note_panel":
             # PdfPane's note panel is up in this widget: shift+enter breaks
             # the note's line there (the OSX keymap; part 2 §K). Answered on

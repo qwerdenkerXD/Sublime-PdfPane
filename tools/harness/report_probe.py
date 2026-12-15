@@ -736,16 +736,29 @@ def input_panel():
 
 @row("P-5")
 def escape():
+    """le-escape E3: `pdfpane_panel_shown` holds for PdfPane's own three
+    bottom panels only -- Status, Find All's list, the annotation panel --
+    and never for the find panel, an input box, the console, another
+    package's output panel, no panel or a view with no window."""
     tabs = scene()
     window = tabs.window
+
+    def asked(view):
+        return listener.on_query_context(
+            sublime.fresh(view), "pdfpane_panel_shown", sublime.OP_EQUAL,
+            True, False)
+    panels = ("output." + S.PANEL, M.PANEL, "output." + V.ANNOT_PANEL,
+              "find", "input", "console", "output.exec", None)
     answers = []
-    for panel in ("output." + S.PANEL, M.PANEL, "input", None):
+    for panel in panels:
         window.panel = panel
-        answers.append(listener.on_query_context(
-            sublime.fresh(tabs.live), "pdfpane_status_shown",
-            sublime.OP_EQUAL, True, False))
-    check("P-5 pdfpane_status_shown: true only with Status shown",
-          answers == [True, False, False, False], repr(answers))
+        answers.append(asked(tabs.live))
+    window.panel = "output." + V.ANNOT_PANEL
+    answers.append(asked(View()))       # a view no window lists
+    check("P-5 pdfpane_panel_shown: true only with one of PdfPane's own "
+          "panels shown",
+          answers == [True] * 3 + [False] * 6,
+          repr(list(zip(panels + ("no window",), answers))))
 
 
 # ----------------------------------------------------------------------
