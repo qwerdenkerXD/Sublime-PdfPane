@@ -47,9 +47,10 @@ TOLERANCE = 0.5
 # What is left for the slack is rounding, and extents that moved under a
 # target computed before a zoom; neither has been measured, so the 32 stays
 # until one of them is. Sideways there is no slack to match this: the
-# furthest x is layout - viewport PLUS a constant 17, and Sublime does not
-# clamp x at all -- see viewer.SIDE_SLACK, which is where that fact is
-# written down and where its users are. Nothing here reads it.
+# furthest x is layout - viewport PLUS a constant 17 (viewer.SIDE_SLACK for
+# the 17, and where its users are), and an API set past it reads back at it:
+# 1631.0 at zoom 2.0 and 2313.0 at 3.5, a 1751 px viewport (dev rig v35,
+# docs/PLAN.md v35-F2). Nothing here reads it.
 BOTTOM_SLACK = 32.0
 
 
@@ -68,7 +69,7 @@ class ViewportRestore:
     is, vertically, the position it scrolled to, or the same centring on the
     line holding the selection NOW -- a step since may have moved the decoys
     to another page, and Sublime re-shows the selection (review of step 6,
-    B3); across, the x it scrolled to (B4). `bottom()`, when given, answers
+    B3); across, nothing (v35-F2, _undone). `bottom()`, when given, answers
     the last y the view can take, read when a check runs. `current_line()`,
     when given, answers the layout y Sublime's find scrolls to for the line
     holding the selection now -- an inline page's line is page-tall and
@@ -108,7 +109,7 @@ class ViewportRestore:
         # the view stops there whatever asked for it -- Sublime's centring,
         # clamped, or the reader's Home key or a wheel fling -- and a
         # centring read off a clamped position is not Sublime's (review of
-        # step 6, round 3). The x rule still applies.
+        # step 6, round 3). Across, nothing counts at all: see _undone.
         self._y_evidence = displaced is not None \
             and not self._at_an_end(float(displaced[1]))
         self._centring = float(displaced[1]) - float(line) \
@@ -153,12 +154,12 @@ class ViewportRestore:
         our set -- rather than moved there by anything else?"""
         if self.displaced is None:
             return False                # no find of Sublime's moved it
-        x, y = float(seen[0]), float(seen[1])
-        # Across: back at the x the find scrolled to, and not at ours. The
-        # reader's own horizontal scroll puts it anywhere else (B4).
-        if abs(x - self.displaced[0]) <= TOLERANCE \
-                and abs(x - target[0]) > TOLERANCE:
-            return True
+        y = float(seen[1])
+        # Across carries no evidence (v35-F2): the find's x is past the
+        # furthest x the refolded view holds, and a set to it reads back at
+        # the right end -- where the reader's own sideways scroll stops too,
+        # and an end says nothing (round 3's rule, across). Where Sublime's
+        # own undo would put x is unmeasured.
         if not self._y_evidence or self._held_y(y, target[1]):
             return False
         if abs(y - self.displaced[1]) <= TOLERANCE:

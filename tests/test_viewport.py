@@ -329,9 +329,9 @@ class TestOnlySublimeIsASignal(unittest.TestCase):
 class TestWhereSublimeShowsTheSelection(unittest.TestCase):
     """"Where Sublime's find had put the view" also means: the same centring
     on the line holding the selection NOW -- a step may have moved the
-    decoys to another page since -- and, across, the x it scrolled to
-    (review of step 6, B3 and B4). The centring is read off the landing,
-    never guessed."""
+    decoys to another page since (review of step 6, B3). The centring is
+    read off the landing, never guessed. Across, the x it scrolled to is
+    no evidence (v35-F2; B4 inverted)."""
 
     def restore(self, view, clock, told, line):
         return ViewportRestore(view.read, view.write, clock.schedule,
@@ -355,13 +355,14 @@ class TestWhereSublimeShowsTheSelection(unittest.TestCase):
         clock.advance(3 * CHECK_MS)         # the line never moved: 3000 only
         self.assertEqual(told, [])
 
-    def test_across_back_where_the_find_scrolled_is_reported(self):
+    def test_across_back_where_the_find_scrolled_is_not_reported(self):
         view, clock, told, line = View((250.0, 1200.0)), Clock(), [], [None]
         view.lose = 5                       # y is where we want it, x is not
         r = self.restore(view, clock, told, line)
         r.begin((0.0, 1200.0), (250.0, 3000.0))
         clock.advance(3 * CHECK_MS)
-        self.assertEqual(told, [(250.0, 1200.0)])
+        self.assertEqual(told, [])
+        self.assertIsNone(r.target)
 
     def test_but_the_readers_own_horizontal_scroll_is_not(self):
         view, clock, told, line = View((250.0, 1200.0)), Clock(), [], [None]
@@ -380,8 +381,8 @@ class TestTheEndsCarryNoEvidenceInY(unittest.TestCase):
     """At the top or the document's end the view stops whatever asked for it
     -- Sublime's centring, clamped, or the reader's Home key or a wheel
     fling -- so a landing there says nothing in y, and neither does a
-    centring the ends would clamp. The x rule still applies (review of step
-    6, round 3)."""
+    centring the ends would clamp (review of step 6, round 3). x carries no
+    evidence anywhere (v35-F2)."""
 
     BOTTOM = 12 * 1100.0 - 800.0
 
@@ -454,13 +455,68 @@ class TestTheEndsCarryNoEvidenceInY(unittest.TestCase):
         clock.advance(3 * CHECK_MS)
         self.assertEqual(told, [])
 
-    def test_but_across_a_clamped_landing_still_counts(self):
+    def test_nor_across_a_clamped_landing(self):
         view, clock, told, line = View((250.0, 5000.0)), Clock(), [], [0.0]
         view.lose = 5                       # y where we want it, x is not
         r = self.restore(view, clock, told, line)
         r.begin((0.0, 5000.0), (250.0, 0.0), 0.0)
         clock.advance(3 * CHECK_MS)
-        self.assertEqual(told, [(250.0, 5000.0)])
+        self.assertEqual(told, [])
+
+
+class ClampsAcross(View):
+    """A view that holds no x past the furthest one, as the dev rig read it:
+    a set of Sublime's find x read back 1631.0 (v35, zoom 2.0)."""
+
+    FURTHEST = 1631.0
+
+    def write(self, position):
+        View.write(self, (min(position[0], self.FURTHEST), position[1]))
+
+
+class TestAcrossCarriesNoEvidence(unittest.TestCase):
+    """v35-F2, on the dev rig's own numbers (run 20261213-194930-f8-4215,
+    b8-plant-x.json and B8-BASE): Sublime's find put the view at x 3159.74,
+    past the furthest x the refolded view holds, so a set to it reads back
+    at the right end -- where the reader's own sideways scroll stops too.
+    x says nothing; y still does."""
+
+    FIND = (3159.7412109375, 8964.0)        # the landing, read at once
+    TARGET = (788.0, 10506.0)
+    LINE = 9430.0
+    BOTTOM = 325374.0 - 950.0               # layout - viewport, in y
+
+    def run_planted(self, target, planted):
+        """The restore's two checks each find the view at `planted(view)`,
+        as the rig's plants set it by the API just before each."""
+        view, clock, told = ClampsAcross(self.TARGET), Clock(), []
+        r = ViewportRestore(view.read, view.write, clock.schedule,
+                            lambda target, seen: told.append(seen),
+                            bottom=lambda: self.BOTTOM,
+                            current_line=lambda: self.LINE)
+        r.begin(target, self.FIND, self.LINE)
+        clock.advance(0)                    # our set takes
+        view.write(planted(view))
+        clock.advance(CHECK_MS)             # lost: the retry
+        view.write(planted(view))
+        clock.advance(2 * CHECK_MS)
+        return r, told
+
+    def test_the_finds_x_planted_back_is_no_signal(self):
+        r, told = self.run_planted(
+            self.TARGET, lambda view: (self.FIND[0], view.position[1]))
+        self.assertEqual(told, [])
+        self.assertIsNone(r.target)
+
+    def test_the_finds_y_planted_back_is_the_signal(self):
+        r, told = self.run_planted(
+            (788.0, 10506.333333333334),
+            lambda view: (view.position[0], self.FIND[1]))
+        self.assertEqual(told, [(788.0, 8964.0)])
+
+    def test_both_planted_back_is_the_signal(self):
+        r, told = self.run_planted(self.TARGET, lambda view: self.FIND)
+        self.assertEqual(told, [(ClampsAcross.FURTHEST, 8964.0)])
 
 
 class TestAFailingCheckLeavesNothingPending(unittest.TestCase):

@@ -3311,8 +3311,9 @@ with contextlib.redirect_stdout(io.StringIO()):
 check("Find All clicked before the first keystroke landed lists (B2)",
       ("list",) in s.v.calls and not F.fell_back(s.view), repr(s.v.calls))
 
-# B3, B4: Sublime undoing every set of ours, re-showing the selection --
-# wherever the step has taken it -- or keeping its own x.
+# B3: Sublime undoing every set of ours, re-showing the selection --
+# wherever the step has taken it. B4, inverted (v35-F2): keeping its own x
+# is no signal; x carries no evidence.
 in_apply = [False]
 real_apply = FakeFind._apply
 
@@ -3370,8 +3371,9 @@ with contextlib.redirect_stdout(io.StringIO()):
     s.fake.button("find_next")
     settle()
 unpin(s.view)
-check("a restore lost only across, back at the find's x: the signal (B4)",
-      F.fell_back(s.view), repr(s.view.viewport_position()))
+check("a restore lost only across, back at the find's x: no signal "
+      "(v35-F2)",
+      not F.fell_back(s.view), repr(s.view.viewport_position()))
 FakeFind._apply = real_apply
 stays_native("the reader's own horizontal scroll during a restore: no "
               "signal (B4)", Scene().walking(),
