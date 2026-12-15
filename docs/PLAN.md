@@ -106,6 +106,33 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## The 1.0 loose ends (2026-12-15)
+
+Sorted with him on 2026-12-15 ("ok, do it"): small fixes now, measurements before any fix.
+
+- **The harness's listener model** (`tools/harness/savenet_probe.py`): `hook()` stopped at the first listener that
+  raised; sublime_plugin runs each EventListener handler inside `add_profiling`, which prints the exception and
+  goes on. One `dispatch` now runs every handler in its own try (hook and run_async's deactivation), with two model
+  checks. Every probe that uses it ends as before (no row turned red, so the false model hid no product bug).
+  Left as they are: savenet's direct calls of PdfPane's listener on the close routes and the activation (a raise
+  there escapes loudly instead of being skipped silently). Record `~/.claude-scratch/pdfpane/le-hook/`.
+- **`_undone`'s x branch** (v35-F2): removed; see the v35-F2 paragraph.
+- **`put_back`'s count order:** tried and kept; see X-MEMO-MOVE's rest.
+- **M2, Viewers left with a live render thread (dev rig, 48c598b, 4215 + 4213):** no real route did it, 0 of 36
+  route-closes (ctrl+w, the tab's close button, Close Other Tabs, Close Selected Tabs, a second window's close, a
+  clone then its original, Reload then close, the PDF deleted then close, a plugin reload then close) and 0 of 5
+  Package Control sessions (Disable, Enable, Remove, Install); the planted control was counted 4/4. Seen: a CLOSED
+  Viewer with no thread can stay in memory, held only through a phantom's `on_navigate` bound method (Sublime's
+  side holding it is inferred); its size is not measured yet. Record `~/.claude-scratch/pdfpane/le-rig/answers.md`.
+- **M3, a nameless tab at save:** no real route gives `on_pre_save` a tab with no name while PdfPane is loaded (the
+  removal's kept tab is named again by the Install before it is focused, 5/5; Disable/Enable likewise; a deleted or
+  renamed PDF keeps its old name). Only a planted `retarget('')` reaches it: the console then shows "the save's name
+  was None" and a TypeError. Declared **X-NAMELESS-SAVE** (unreachable by any measured route; no fix).
+- **M1, the fallback find prompt's late `cancelled()`:** real (4/4 runs, both builds): opening the prompt from a
+  second tab lets the first showing's on_cancel arrive 3 ms after the new show and clear the search (typing then
+  finds nothing; Enter jumps to match 1 and closes the prompt); after alt+c, Find All from the prompt stops at page 1
+  "the search was cleared". To be fixed (design first).
+
 ## The Windows-status wording: a native status in hex wherever a run ends, and in the JavaScript check (winstatus)  *(built 2026-12-14, branch `winstatus`)*
 
 **What and why.** His decision 2026-12-14: "as recommended". The spec is `~/.claude-scratch/pdfpane/winstatus/spec.md`.
@@ -460,6 +487,15 @@ The rules, stated once:
   page on the bar for one tick, and into `pdf_pane_page` and the document's page for as long as the rows stay lines
   (the review's scratch row: key and page 20, the bar 20 then 401) — master (always a fresh read) the same; a
   reload's carry_out still hands on the stored 401 (R2).
+  **Tried and kept as is (2026-12-15, the 1.0 loose ends):** moving `put_back`'s and `restore_resume_point`'s count
+  before their write closes that one tick (LP-1/LP-2, measured red at the base) but opens the same class elsewhere:
+  one count before the write (A) lets the notes store the place the view is leaving (LP-M, red 3/3) and lets the
+  adoption capture restore it (LP-3); a count before and after (D) lets a whole notes pass between the note and the
+  write store the left place (LP-N, the review's). No order of note, count and write closes every window, so the
+  order stays and the gap stays declared (class 3: another thread inside a window of a few statements).
+  `_scroll_to` has the same windows at the base (LP-3, LP-M, LP-N on goto, measured): after an adoption capture
+  inside its window the view stays on the place the jump left until the reader moves. Records:
+  `~/.claude-scratch/pdfpane/le-putback/` (spec, ev/), `le-putback-check/`.
 - **X-LINES-NEVER:** a view whose rows never become the pages' again keeps its stored place on the bar and writes no
   page key, as a clone in that state does on master.
 - **X-PARTIAL:** R1 drops a correct reading while a whole layout is still partial in two cases (the wait's expired
