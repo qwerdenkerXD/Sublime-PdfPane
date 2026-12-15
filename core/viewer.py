@@ -7827,7 +7827,8 @@ class Viewer:
         default for whom the line was laid already, else this tab. Returns
         its region.
 
-        On the line that already holds the suffix, one splice replaces it;
+        On the line that already holds the suffix, the new text is inserted
+        right after the old and the old is erased (F-OPT: never in place);
         on another, the old host line is emptied and " " + text inserted at
         the new line's start. An empty `text` takes the suffix away, as
         clear_suffix() does, and returns None: a host line of one space
@@ -7857,8 +7858,26 @@ class Viewer:
             raise ValueError("no page %r in %d" % (page, self.n_pages()))
         self.ensure_buffer()
         if self._host is not None and self._host[0] == page:
+            # Never rewritten in place (F-OPT): the new text goes in right
+            # after the old, then the old is erased. INFERRED from landings
+            # (rule S, from le-rig6's; the start itself is never seen):
+            # Sublime keeps one find start per view, taken from the
+            # selection (our park, inside the old suffix) when the field
+            # changes, and moves it through every edit: an in-place replace
+            # shifts it by the length change, deep into the new current
+            # set, where no toggle can be read (le-rig6 Q4, 372 of 372
+            # landings); an insertion after it leaves it, and the erase
+            # sends it to the suffix's first character, where every toggle
+            # reads (the host moves' erases, the 12 B' landings). Measured
+            # on this order (le-rig8 S0-A): 380 of 380 typed landings where
+            # a search from that character lands, and 76 of 76 toggles
+            # read. Unfolded by the old region first, since a fold does not
+            # follow its text (item 19).
             old = self.suffix_region()
-            done = self._splice(page, old.begin(), old.end(), text)
+            for view in self._buffer_views():
+                view.unfold(old)
+            done = self._splice(page, old.end(), old.end(), text) \
+                and self._splice(page, old.begin(), old.end(), "")
             start = old.begin() - 1
         else:
             done = self._remove_host()
@@ -7876,12 +7895,14 @@ class Viewer:
         self._host = (page, text)
         self._shared.owner = owner if owner is not None else self.view.id()
         region = sublime.Region(start + 1, start + 1 + len(text))
-        # Every time, the exact region, and never "only if lost": a fold
-        # does not follow a replace of its text. Sublime's replace diffs the
-        # old text against the new, and in round 19 (item 19) a suffix at
-        # (3, 42) was left with its fold at (9, 42) -- six characters of it
-        # unfolded -- until a refold in the same call merged it back. And in
-        # every view of the buffer: see _buffer_views().
+        # Every time, the exact region, and never "only if lost", and in
+        # every view of the buffer (see _buffer_views()). The suffix is
+        # laid as new text: on its own line it is inserted after the old
+        # suffix, which is then erased, and on a new line it is inserted;
+        # no fold covers new text. Before F-OPT the suffix was replaced in
+        # place, and round 19 (item 19) left a suffix at (3, 42) with its
+        # fold at (9, 42) -- six characters of it unfolded -- until a
+        # refold in the same call merged it back.
         for view in self._buffer_views():
             view.fold(region)
         # The host line's page drawn (the drawn window): Sublime's find
@@ -8059,7 +8080,7 @@ class Viewer:
         found the next push keeping every phantom, adding and erasing none
         (item 19). So `_pushed` stays, and apply_phantoms, finding the size
         it expects, calls no text_point() and pushes nothing: a keystroke is
-        one splice, one refold and a shift of integers.
+        two splices, one unfold, one refold and a shift of integers.
         """
         size = self.view.size()
         fresh = self._points_fresh(size)

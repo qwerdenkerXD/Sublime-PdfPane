@@ -267,6 +267,32 @@ check("ap4 and every phantom at its shifted page point",
       == sorted((view.text_point(i, 0), v._pushed[i]) for i in range(N)),
       "%r" % phantom_points(v))
 
+# -- X1: a re-lay on the host's own line (F-OPT) ---------------------------
+#
+# INFERRED from landings (rule S; the start itself is never seen): Sublime
+# takes its find start from the selection when the field changes -- our
+# park, inside the old suffix -- and moves it through our edits like any
+# point. The re-lay inserts the new text after the old and then erases the
+# old, so such a point ends on the suffix's first character, s, whether the
+# query grew or shrank. A view's named points stand in for it here
+# (buffer_view.py). Red under one in-place splice: the point stays inside,
+# or is carried into the new text.
+
+xv = make(N)
+x1 = []
+for first, second in (("qlorem", "qlorem ipsum dolor"),
+                      ("qlorem ipsum dolor", "qlorem")):
+    for offset in range(len(first)):
+        xv.set_suffix(2, first)
+        xv.view.points["inside"] = xv.suffix_region().begin() + offset
+        xv.set_suffix(2, second)
+        s = xv.suffix_region().begin()
+        if xv.view.points["inside"] != s:
+            x1.append("%r -> %r at +%d: %d, s %d"
+                      % (first, second, offset, xv.view.points["inside"], s))
+check("X1 a re-lay on its own line leaves a point inside the old suffix at s",
+      not x1, "%d off: %s" % (len(x1), "; ".join(x1[:3])))
+
 # -- what is not ours ------------------------------------------------------
 
 text = view.text
@@ -339,7 +365,9 @@ v.apply_phantoms()
 #
 # Unmeasured on 4213, so taken to reach no hook; it can take a splice
 # back. buffer_is_ours() is what notices: poll() schedules the repair, and
-# the rewrite resets the host.
+# the rewrite resets the host. A re-lay on the host's own line is two
+# splices (F-OPT: the new text inserted after the old, then the old
+# erased), so one undo takes back the erase and leaves both texts.
 
 v.set_suffix(2, "qlorem")
 v.set_suffix(2, "qlorem ipsum")
@@ -348,7 +376,8 @@ check("an undone splice is not ours", not v.buffer_is_ours(),
       repr(view.lines()[2]))
 v.poll()
 check("poll() spots it and writes nothing itself",
-      v._repairing is True and view.lines()[2] == " qlorem")
+      v._repairing is True and view.lines()[2] == " qloremqlorem ipsum",
+      repr(view.lines()[2]))
 sublime.drain()
 check("and the repair resets the host",
       v._host is None and v.suffix_region() is None
@@ -360,18 +389,26 @@ check("and every phantom back on its line start",
       phantom_points(v) == list(view.line_starts())
       and v._points == view.line_starts())
 
-# An undone splice of the SAME length keeps the size, so the size alone
+# An undone re-lay of the SAME length keeps the size, so the size alone
 # never noticed it: the fold was left at the end of the line, part of the
 # suffix unfolded, and _host believed a text that was not there (found in
-# review, 2026-09-13).
+# review, 2026-09-13). The re-lay is two splices (F-OPT), and one undo takes
+# back only the erase, which changes the size; two undos take back both
+# and leave the old text, of the same length, where _host names the new.
+# Whether Sublime's own undo takes back one of them or both is unmeasured:
+# Edit > Undo never reaches a PdfPane tab's buffer, so both shapes are kept
+# (this row and undone_then's below).
 
 v = make(N)
 view = v.view
 v.set_suffix(2, "qlorem")
 v.set_suffix(2, "qlorex")
+size = view.size()
 view.undo()
-check("an undone splice of the same length is not ours either",
-      not v.buffer_is_ours(), repr(view.lines()[2]))
+view.undo()
+check("an undone re-lay of the same length is not ours either",
+      not v.buffer_is_ours() and view.lines()[2] == " qlorem"
+      and view.size() == size, "%r %d" % (view.lines()[2], view.size()))
 v.poll()
 sublime.drain()
 check("and its repair resets the host, with no fold left or page hidden",
@@ -384,7 +421,9 @@ check("and its repair resets the host, with no fold left or page hidden",
 # first. The host line it computes from _host is then not there: at six
 # pages the splice was refused and folded over anyway, hiding pages 4-6; at
 # twenty the stale region lay inside the buffer and ate page lines. Both
-# methods repair first.
+# methods repair first. One undo takes back a re-lay's erase only (F-OPT:
+# insert-then-erase), so the line holds the old text and the new; for "the
+# same length" too, whose line is then longer.
 
 def undone_then(n, first, second):
     v = make(n)
@@ -406,15 +445,16 @@ def whole(v, host):
             and phantom_points(v) == list(view.line_starts()))
 
 for label, n, first, second, typed in (
-        ("a lengthening splice", 6, "qlorem", "qlorem ipsum",
+        ("a lengthening re-lay", 6, "qlorem", "qlorem ipsum",
          "qlorem ipsum d"),
-        ("a lengthening splice, twenty pages", 20, "qlorem", "qlorem ipsum",
+        ("a lengthening re-lay, twenty pages", 20, "qlorem", "qlorem ipsum",
          "qlorem ipsum d"),
-        ("a shortening splice", 6, "qlorem ipsum", "qlorem", "qlorem i"),
-        ("a splice of the same length", 6, "qlorem", "qlorex", "qlorexy")):
+        ("a shortening re-lay", 6, "qlorem ipsum", "qlorem", "qlorem i"),
+        ("a re-lay of the same length", 6, "qlorem", "qlorex", "qlorexy")):
     v = undone_then(n, first, second)
     region = v.set_suffix(2, typed)
-    check("%s undone, then a keystroke: laid whole, nothing hidden" % label,
+    check("%s, its erase undone, then a keystroke: laid whole, nothing "
+          "hidden" % label,
           whole(v, (2, typed)) and region is not None,
           "%r %r" % (v.view.lines()[2], folds(v)))
 
@@ -583,9 +623,10 @@ print("  set_suffix  %.3f ms each, of which the fake %.3f ms: %.3f ms ours"
 print("  per keystroke: %s" % ", ".join("%s %.0f" % kv
                                          for kv in sorted(spent.items())))
 print("  apply_phantoms after it: %.3f ms" % (after / presses * 1000))
-check("a keystroke at 782 pages: one splice, one fold, no text_point",
-      spent["run_command"] == 1 and spent["fold"] == 1
-      and spent["text_point"] == 0 and API["text_point"] == 0, repr(spent))
+check("X2 a keystroke at 782 pages: two splices, one unfold, one fold, no "
+      "text_point", spent["run_command"] == 2 and spent["unfold"] == 1
+      and spent["fold"] == 1 and spent["text_point"] == 0
+      and API["text_point"] == 0, repr(spent))
 check("and no push", API["query_phantoms"] == 0 and API["add_phantom"] == 0)
 check("and the points still true after %d of them" % presses,
       v._points == view.line_starts() and v.buffer_is_ours())
