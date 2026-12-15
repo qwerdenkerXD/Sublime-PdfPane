@@ -658,6 +658,63 @@ del v.places[clone_view.id()]
 window.panel = None
 
 # ----------------------------------------------------------------------
+# 3d. a press while an input box is up (design le-escape rev 3, 5.4b)
+# ----------------------------------------------------------------------
+# Showing the annotation panel over an input box closes the box through its
+# on_cancel and loses what was typed (le-rig2 A1, 8 of 8). So a press waits
+# for it, as Status and Report a bug do: no panel, the box and its text
+# kept, and one line on the pressed view's bar saying why (E7). The fake
+# window runs the box's on_cancel when a panel is shown over it.
+WAIT = ("PdfPane: the annotation's text would close the input box that is "
+        "open -- click back into it and finish it, or press Escape there, "
+        "then click the annotation again")
+followed = []
+v.links_by_page = {0: [PageLink(0, (over[0] - 2.0, over[1] - 2.0,
+                                    over[2] + 2.0, over[3] + 2.0),
+                                None, "https://example.invalid/no-open")]}
+v.links_state = "ready"
+v._follow_link = lambda page, index, clone=None: followed.append(index)
+for each in (view, clone_view):
+    each._status.clear()
+del window.shown[:]
+del window_b.shown[:]
+window.panel, window.input = "input", FakeInput()
+press_annot()
+check("E7a a press with an input box up shows no panel",
+      window.shown == [] and window.active_panel() == "input",
+      "shown %s, active %r" % (window.shown, window.active_panel()))
+check("E7a the box's on_cancel is not provoked: its text is kept",
+      window.input.cancelled == 0, "%d cancel(s)" % window.input.cancelled)
+check("E7a the pressed view's bar says why, and how to read it after",
+      said(view) == WAIT, repr(said(view)))
+check("E7a nor does the refused press follow the link beneath",
+      not followed, str(followed))
+window.panel, window.input = None, None
+window_b.panel, window_b.input = "input", FakeInput()
+press_annot()
+check("E7b a box in ANOTHER window does not stop a press in this one",
+      window.shown == ["output." + V.ANNOT_PANEL] and window_b.shown == []
+      and window_b.input.cancelled == 0,
+      "A %s, B %s, B's cancels %d" % (window.shown, window_b.shown,
+                                      window_b.input.cancelled))
+del window.shown[:]
+window.panel = None
+v.click(mid[0] * scale + v.paper_left(),
+        v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale,
+        place=clone_place)
+check("E7c a press in a clone whose window has the box up waits there",
+      window.shown == [] and window_b.shown == []
+      and window_b.input.cancelled == 0 and said(clone_view) == WAIT,
+      "A %s, B %s, B's cancels %d, clone %r"
+      % (window.shown, window_b.shown, window_b.input.cancelled,
+         said(clone_view)))
+window_b.panel, window_b.input = None, None
+del v._follow_link
+v.links_by_page = {}
+v.links_state = "absent"
+v._html.clear()
+
+# ----------------------------------------------------------------------
 # 4. a backend that cannot read them
 # ----------------------------------------------------------------------
 class NoAnnots:

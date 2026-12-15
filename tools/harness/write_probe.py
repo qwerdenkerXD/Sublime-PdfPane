@@ -142,6 +142,7 @@ class FakeWindow:
 
     def id(self): return 1
     def active_view(self): return None
+    def active_panel(self): return None     # no input box up (5.4b's test)
 
     def create_output_panel(self, name, unlisted=False):
         panel = self.panels.get(name)

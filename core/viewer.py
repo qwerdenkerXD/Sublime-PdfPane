@@ -3576,6 +3576,32 @@ def front_view(window):
     return sheet.view() if sheet is not None else None
 
 
+def _input_panel_up(window):
+    """Is an input panel up in `window` -- PdfPane's note, password, Go to
+    page, Export or find prompt, or another package's? Showing an output
+    panel over one closes it through its on_cancel, losing what was typed
+    (measured, pwfocus rig 2026-10-31; for the annotation panel le-rig2 A1,
+    2026-12-15), so Status, Report a bug and a press on an annotation wait
+    for it (design status-report rev 3.1, 1.4; le-escape rev 3, 5.4b). The
+    value PdfPane already reads for one (pdfpane._our_prompt_focused, the
+    password prompt's ask). Here, since pdfpane imports this module and not the
+    other way round."""
+    return window is not None and window.active_panel() == "input"
+
+
+def _wait_for_prompt(caption, again=None):
+    """What PdfPane says instead of showing `caption` while an input panel
+    is up; `again` is how to ask once more, `run PdfPane: <caption> again`
+    by default (a palette command's). No Enter: in PdfPane's find prompt
+    Enter steps, and Escape closes every input panel -- pressed there:
+    after a refusal from the palette the focus is back in the file, where
+    Escape with a search up clears the search and leaves the prompt open
+    (the dev rig, 2026-12-11)."""
+    return ("PdfPane: %s would close the input box that is open -- click "
+            "back into it and finish it, or press Escape there, then %s"
+            % (caption, again or "run PdfPane: %s again" % caption))
+
+
 # The text commands PdfPane runs on its own views (the page lines, the host
 # line, a touch, the read-back's revert): never his action.
 _OWN_COMMANDS = {"pdf_pane_replace", "pdf_pane_splice", "pdf_pane_touch",
@@ -13631,11 +13657,19 @@ class Viewer:
         `place`: the place of the view pressed (the tab's when None). The
         panel opens in that view's window and the line is said on that view
         only, so its "escape to close" is true where it is read (design
-        le-escape rev 3, 5.4).
+        le-escape rev 3, 5.4). While an input box is up in that window it
+        shows nothing and says so there instead (5.4b).
         """
         place = place or self.tab_place
         window = place.view.window() or sublime.active_window()
         if window is None:
+            return
+        if _input_panel_up(window):
+            # The panel would close the input box through its on_cancel and
+            # lose what was typed in it (le-rig2 A1, 8 of 8): wait for it,
+            # as Status and Report a bug do (le-escape rev 3, 5.4b).
+            place._set_sync_status(_wait_for_prompt(
+                "the annotation's text", "click the annotation again"))
             return
         head = "%s annotation, page %d" % (annot.kind, annot.page + 1)
         # The panel has room the tooltip does not, so the byline is spelled

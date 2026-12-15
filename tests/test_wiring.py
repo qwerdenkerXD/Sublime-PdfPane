@@ -10218,8 +10218,11 @@ class TestStatusAndReport(unittest.TestCase):
                 self.assertIsInstance(first, ast.If)
                 self.assertIn("_input_panel_up(", ast.unparse(first.test))
                 self.assertIsInstance(first.body[-1], ast.Return)
+        # One helper, shared with a press on an annotation (le-escape 5.4b):
+        # it lives in viewer.py, which pdfpane imports.
         self.assertIn("window.active_panel() == 'input'",
-                      _code(pane["_input_panel_up"]))
+                      _code(_defs(_tree("viewer.py"))["_input_panel_up"]))
+        self.assertNotIn("_input_panel_up", pane)
 
     def test_w13_every_bar_key_is_listed(self):
         """W13: every key core sets on a view's status bar -- the first

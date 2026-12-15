@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**105 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
+**106 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1312,6 +1312,30 @@ Sublime after `_loaded`, with P, the placed y and the push before it (O2, §3.1'
 between the first SYNTAX→Plain and CP-CARRY-OUT (O7). **The control rule:** every arm that reads "no snap" (P, U,
 U-B) runs an Enable in the same session, and a run whose control did not snap is not counted (v37: the snap was
 absent in 7 consecutive cycles, cause not found).
+
+## 35. Escape over the annotation panel — new, 2026-12-15
+
+PLAN, *Escape closes the annotation panel first; the panel opens where the press was*. The headless half is
+test_wiring W6 and W12, report_probe P-5 and annot_probe's E4, E6 and E7; the rig half is the design's §7
+(`~/.claude-scratch/pdfpane/le-escape/design.md` rev 3) plus R-A1, on branch `le-escape`, 4215 and 4213.
+
+- [ ] [dev rig] **Escape and the annotation panel, on the build.** A PDF with a text annotation (verify.pdf page 16's
+      highlight, as le-rig2 A1 pressed it). **R0, R0′ on the base 8c6eee8 first**, to see the lies: search `the`,
+      press the annotation, focus in the tab, Escape -- `pdf_pane_find_clear` runs, `active_panel()` stays
+      `output.pdfpane_note`; and a clone in a second window, the annotation pressed there -- the panel opens in the
+      tab's window. **Then on the build:** R1 the same steps: Escape 1 is `hide_panel` (`active_panel()` None, the
+      highlights still up), Escape 2 `pdf_pane_find_clear` (this reads off P1, `active_panel()` is
+      `output.pdfpane_note` while shown, and P2, `hide_panel` closes it); R2 no search, Escape closes it; R3 a search
+      up, a click into the panel, Escape closes it and keeps the search; R4 Status rig P2's two arms and Find All R4's
+      tab-Escape arm as their records; R5 the find panel up (Escape 1 clears and keeps the panel, Escape 2
+      `hide_panel`) and a note input box up with the focus back in the file (Escape clears, the box keeps its text),
+      both as today; R6 R1 from a Split View clone; R7 the second window: a press in the clone opens the panel in the
+      clone's window, Escape 1 closes it there and keeps the search, Escape 2 clears, and a press in the tab puts no
+      *escape to close* on the clone's bar. **R-A1:** le-rig2's a1 job (Add and Edit) on the build: after the press
+      the box is still up with its typed text, 4 of 4, no on_cancel, and the bar says *PdfPane: the annotation's
+      text would close the input box that is open -- click back into it and finish it, or press Escape there, then
+      click the annotation again*. **Looks like:** the panel goes at the first Escape and the highlights at the
+      second; in R-A1 the box stays at the bottom with the text and the line above is in the bar.
 
 ## 7. Before release (M5), and only then
 

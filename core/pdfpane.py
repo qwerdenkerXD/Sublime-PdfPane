@@ -8344,27 +8344,6 @@ class PdfPaneSourceHereCommand(PdfPaneBase):
         viewer.click(x, y, event.get("modifier_keys"), 2, action="source")
 
 
-def _input_panel_up(window):
-    """Is an input panel up in `window` -- PdfPane's note, password, Go to
-    page, Export or find prompt, or another package's? Showing an output
-    panel over one closes it through its on_cancel, losing what was typed
-    (measured, pwfocus rig 2026-10-31), so Status and Report a bug wait for
-    it (design status-report rev 3.1, 1.4). The value PdfPane already reads
-    for one (_our_prompt_focused, the password prompt's ask)."""
-    return window is not None and window.active_panel() == "input"
-
-
-def _wait_for_prompt(caption):
-    """What `PdfPane: <caption>` says while an input panel is up. No Enter:
-    in PdfPane's find prompt Enter steps, and Escape closes every input
-    panel -- pressed there: after a refusal from the palette the focus is
-    back in the file, where Escape with a search up clears the search and
-    leaves the prompt open (the dev rig, 2026-12-11)."""
-    return ("PdfPane: %s would close the input box that is open -- click "
-            "back into it and finish it, or press Escape there, then run "
-            "PdfPane: %s again" % (caption, caption))
-
-
 class PdfPaneStatusCommand(sublime_plugin.WindowCommand):
     """PdfPane: Status -- what PdfPane knows now, in the bottom panel
     (core/status.py; design status-report rev 3.1, 1). Instant: it reads
@@ -8372,8 +8351,8 @@ class PdfPaneStatusCommand(sublime_plugin.WindowCommand):
     without the focus, so the keys stay in the file."""
 
     def run(self):
-        if _input_panel_up(self.window):
-            return sublime.status_message(_wait_for_prompt("Status"))
+        if V._input_panel_up(self.window):
+            return sublime.status_message(V._wait_for_prompt("Status"))
         window = self.window
         text = "\n".join(status.status_lines(window,
                                              status.subject_of(window)))
@@ -8408,8 +8387,8 @@ class PdfPaneReportBugCommand(sublime_plugin.WindowCommand):
     N1, settled by the coordinator)."""
 
     def run(self):
-        if _input_panel_up(self.window):
-            return sublime.status_message(_wait_for_prompt("Report a bug"))
+        if V._input_panel_up(self.window):
+            return sublime.status_message(V._wait_for_prompt("Report a bug"))
         window = self.window
         text, slot = status.report_text(window, status.subject_of(window))
         view = window.new_file()

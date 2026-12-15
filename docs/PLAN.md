@@ -126,6 +126,17 @@ and the attack probe beside it).
 - **The panel opens where the press was.** `Viewer._show_annot(annot, place)` takes the place `click` was pressed in
   (the tab's when None): the panel opens in that view's window, and the line is that place's alone
   (`Place._set_sync_status`). Its text is unchanged; it is true now.
+- **A press while an input box is up waits (A1, class 1, data loss).** le-rig2 on 271e418, 2026-12-15
+  (`~/.claude-scratch/pdfpane/le-rig2/answers.md`): with the note input box open and text typed, a press on an
+  annotation showed the annotation panel over it, the box's on_cancel ran as a plain cancel, and the typed text was
+  lost with no message, 8 of 8 (Add and Edit, 4215 and 4213); a press on bare page left the box and its text (the
+  control). **Fixed** by the rule Status and Report a bug already follow: when an input panel is up in the pressed
+  view's window (`window.active_panel() == "input"`), `_show_annot` shows no panel and says on that view's bar
+  *"PdfPane: the annotation's text would close the input box that is open -- click back into it and finish it, or
+  press Escape there, then click the annotation again"*. Nothing else about the press changes; a refused press on an
+  annotation over a link does not follow the link. `_input_panel_up` and `_wait_for_prompt` moved from pdfpane.py to
+  viewer.py (pdfpane imports viewer, not the other way round), one copy for the three callers; `_wait_for_prompt`
+  takes how to ask again (a palette command's *"run PdfPane: X again"* by default).
 - **One key for the three.** `pdfpane_matches_shown` and `pdfpane_status_shown` are merged into
   `pdfpane_panel_shown`, answered from `pdfpane.OWN_PANELS` (built from `matches.PANEL`, `status.PANEL` and
   `viewer.ANNOT_PANEL`); the clear binding's context in the three OS keymaps names it alone. `matches.shown()` stays
@@ -144,7 +155,10 @@ and the attack probe beside it).
   3b (E4: after a press with a search up, the clear binding's context fails on all three keymaps; after the panel is
   hidden it matches again), annot_probe 3c (E6: a clone in a second window -- a press there opens the panel in its
   window and says the line there only, and `pdfpane_panel_shown` holds for it; a press in the tab leaves the clone's
-  bar alone).
+  bar alone), annot_probe 3d (E7: an input box up in the pressed view's window -- no panel, the box's on_cancel not
+  run, the line on that view, no link followed; a box in another window does not stop a press), test_wiring W12 (the
+  helper read in viewer.py). The fakes model what Sublime does: showing a panel over an input box runs its on_cancel.
+  The rig rows (R0-R7 of the design's §7, R-A1) are VERIFY §35's one [dev rig] box.
 
 ## The 1.0 loose ends (2026-12-15)
 
