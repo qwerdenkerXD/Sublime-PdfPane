@@ -116,11 +116,16 @@ and the attack probe beside it).
   panel `output.pdfpane_note` (the *annotation panel*; not the note input box) and says *"PdfPane: Text annotation --
   escape to close"* on the bar; README promises "escape closes it". **N2:** with a search up and the focus in the
   tab, Escape ran `pdf_pane_find_clear`: the search went and the panel stayed, because no context key named that panel
-  (Find All's list and Status already had one each).
+  (Find All's list and Status already had one each). **N4:** a press in a clone of the PDF in a second window opened
+  the panel in the TAB's window and said *"escape to close"* on every view of the buffer, so the line lied in both
+  windows (attack 1 of rev 1, harness-run).
 - **The rule.** While one of PdfPane's own bottom panels -- Find All's list, PdfPane: Status, or the annotation panel
   -- is the panel shown in the window, Escape in a PDF tab of that window is Sublime's `hide_panel`: it closes that
   panel and keeps the search; a second Escape clears. Everywhere else Escape is unchanged: the find panel (F), an
   input box (the note's included, I), the console (C), other packages' panels.
+- **The panel opens where the press was.** `Viewer._show_annot(annot, place)` takes the place `click` was pressed in
+  (the tab's when None): the panel opens in that view's window, and the line is that place's alone
+  (`Place._set_sync_status`). Its text is unchanged; it is true now.
 - **One key for the three.** `pdfpane_matches_shown` and `pdfpane_status_shown` are merged into
   `pdfpane_panel_shown`, answered from `pdfpane.OWN_PANELS` (built from `matches.PANEL`, `status.PANEL` and
   `viewer.ANNOT_PANEL`); the clear binding's context in the three OS keymaps names it alone. `matches.shown()` stays
@@ -137,7 +142,9 @@ and the attack probe beside it).
   two bindings unchanged; E2: the query reads the tuple of the three constants), report_probe P-5 (E3: true for the
   three panels only; false for `find`, `input`, `console`, `output.exec`, none, a view with no window), annot_probe
   3b (E4: after a press with a search up, the clear binding's context fails on all three keymaps; after the panel is
-  hidden it matches again).
+  hidden it matches again), annot_probe 3c (E6: a clone in a second window -- a press there opens the panel in its
+  window and says the line there only, and `pdfpane_panel_shown` holds for it; a press in the tab leaves the clone's
+  bar alone).
 
 ## The 1.0 loose ends (2026-12-15)
 

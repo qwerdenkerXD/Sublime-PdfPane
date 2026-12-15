@@ -606,6 +606,58 @@ check("E4 and a second Escape clears the search (K1, 3 OSes)",
 v.search = None
 
 # ----------------------------------------------------------------------
+# 3c. a clone of the PDF in a second window (design le-escape rev 3, 5.4)
+# ----------------------------------------------------------------------
+# The panel opens in the window of the view the press landed in, and its
+# "escape to close" is said on that view only: in the tab's window it
+# would lie twice -- a panel the window pressed in does not have, and a
+# line in a window whose Escape cannot close it (E6; attack 1 of rev 1).
+window_b = FakeWindow()
+clone_view = FakeView()
+clone_view.id = lambda: 2
+clone_view.window_ = window_b
+clone_place = V.Place(v, clone_view, False)
+clone_place.live = lambda: True         # a window lists it
+v.places[clone_view.id()] = clone_place
+LINE = "PdfPane: Highlight annotation -- escape to close"
+
+
+def said(on_view):
+    return on_view._status.get("pdfpane_sync")
+
+
+for each in (view, clone_view):
+    each._status.clear()
+window.panel = window_b.panel = None
+del window.shown[:]
+v.click(mid[0] * scale + v.paper_left(),
+        v.layout.offsets()[0] + v.layout.chrome + mid[1] * scale,
+        place=clone_place)
+check("E6a a press in the clone opens the panel in ITS window (B)",
+      window_b.shown == ["output." + V.ANNOT_PANEL] and window.shown == [],
+      "A %s, B %s" % (window.shown, window_b.shown))
+check("E6a and the line is the clone's, not the tab's in window A",
+      said(clone_view) == LINE and said(view) is None,
+      "clone %r, tab %r" % (said(clone_view), said(view)))
+check("E6c Escape in the clone stands aside: pdfpane_panel_shown holds",
+      panel_shown(clone_view) is True and panel_shown(view) is False,
+      "clone %r, tab %r" % (panel_shown(clone_view), panel_shown(view)))
+for each in (view, clone_view):
+    each._status.clear()
+window.panel = window_b.panel = None
+del window.shown[:]
+del window_b.shown[:]
+press_annot()
+check("E6b a press in the tab opens the panel in window A",
+      window.shown == ["output." + V.ANNOT_PANEL] and window_b.shown == [],
+      "A %s, B %s" % (window.shown, window_b.shown))
+check("E6b and the clone in window B is not told 'escape to close'",
+      said(view) == LINE and said(clone_view) is None,
+      "tab %r, clone %r" % (said(view), said(clone_view)))
+del v.places[clone_view.id()]
+window.panel = None
+
+# ----------------------------------------------------------------------
 # 4. a backend that cannot read them
 # ----------------------------------------------------------------------
 class NoAnnots:

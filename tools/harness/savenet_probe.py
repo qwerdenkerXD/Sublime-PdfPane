@@ -29691,7 +29691,7 @@ def _(what, mode=None):
     hot = anchors(viewer)
     under = viewer.annot_at(0, *A_CENTRE)
     shown = []
-    viewer._show_annot = lambda annot: shown.append(annot)
+    viewer._show_annot = lambda annot, place=None: shown.append(annot)
     pt = page_point(viewer, *A_CENTRE)
     viewer.click(pt[0], pt[1])
     sublime.drain()
@@ -30010,7 +30010,7 @@ def _(cell):
     hot = anchors(viewer)
     centre = (x0 + 20.0, 792.0 - y0 - 20.0)
     shown = []
-    viewer._show_annot = lambda annot: shown.append(annot)
+    viewer._show_annot = lambda annot, place=None: shown.append(annot)
     pt = page_point(viewer, *centre)
     viewer.click(pt[0], pt[1])
     sublime.drain()

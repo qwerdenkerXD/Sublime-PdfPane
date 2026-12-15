@@ -13613,7 +13613,7 @@ class Viewer:
                 return None if self.marked_for_removal(annot) else annot
         return None
 
-    def _show_annot(self, annot):
+    def _show_annot(self, annot, place=None):
         """Show an annotation's full text, in a panel.
 
         **Not a popup**: `show_popup` is placed at a TEXT POINT, and this
@@ -13627,8 +13627,14 @@ class Viewer:
         of them. A panel is dismissed with escape, reuses itself by name, and
         holds selectable text like any other view -- which is the one thing
         the tooltip cannot do.
+
+        `place`: the place of the view pressed (the tab's when None). The
+        panel opens in that view's window and the line is said on that view
+        only, so its "escape to close" is true where it is read (design
+        le-escape rev 3, 5.4).
         """
-        window = self.view.window() or sublime.active_window()
+        place = place or self.tab_place
+        window = place.view.window() or sublime.active_window()
         if window is None:
             return
         head = "%s annotation, page %d" % (annot.kind, annot.page + 1)
@@ -13654,8 +13660,8 @@ class Viewer:
         panel.settings().set("word_wrap", True)
         panel.settings().set("gutter", False)
         window.run_command("show_panel", {"panel": "output." + ANNOT_PANEL})
-        self._set_sync_status("PdfPane: %s annotation -- escape to close"
-                              % annot.kind)
+        place._set_sync_status("PdfPane: %s annotation -- escape to close"
+                               % annot.kind)
 
     def _deliver_links(self, links, error):
         if error or links is None:
@@ -13762,7 +13768,7 @@ class Viewer:
             # page-sized focus band used to make, in miniature. The tab is
             # not a repetition either: its text can be selected and copied,
             # which a tooltip's cannot.
-            return self._show_annot(annot)
+            return self._show_annot(annot, place)
         index = self._link_at(page, x_pt, y_pt)
         if index is not None:
             return self._follow_link(page, index, place)
