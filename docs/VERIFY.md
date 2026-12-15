@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**106 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
+**105 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 105 boxes** — 44 for your eye (or feel),
-12 for your hands or your own setup, 9 decisions, 18 on another platform
+*Answered* like any tick. **Yours: 104 boxes** — 44 for your eye (or feel),
+11 for your hands or your own setup, 9 decisions, 18 on another platform
 (marked *(macOS)* or *(Linux)*) and 22 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -1226,15 +1226,6 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       Ubuntu-24.04's mutool (the Windows mutool could not be used; slower saves of large PDFs)", in (3) "…
       (mutool_path does not work; slower saves of large PDFs)". **Tell me** whether the box reads whole and well, and
       whether (3)'s long path is all right.
-- [ ] **A missing DLL in a Command Prompt** (winstatus, F7; README's sentence "When PdfPane says a Windows tool
-      ended with "a missing DLL", running that tool by its full path with `-v` in a Command Prompt shows Windows'
-      own message naming the DLL", unmeasured). A copy of v36's F10 fake lies on WSL's side: a 1 KB mutool.exe that
-      imports `zzpdfpane-missing.dll`, a DLL that exists nowhere. Open a Command Prompt (Win+R, `cmd`, Enter) and
-      run, with the quotes:
-      `"\\wsl.localhost\Ubuntu-24.04\home\franz\.claude-scratch\pdfpane\winstatus\missing-dll\mutool.exe" -v`.
-      **Works:** Windows' own message, a box or a line in the Command Prompt, names `zzpdfpane-missing.dll`. Close
-      the box with OK. **Send:** the message's title and text (a picture is fine), or that nothing named the DLL.
-      README's sentence rests on your answer.
 - [ ] **G6's panel, by your eye** (the dev rig's rerun on the fixed build, master 523a927, its measured half
       *Answered*; v32-F1). The crop `~/.claude-scratch/pdfpane/v35/shots/g6-panel-crop.png` (pixel-identical in all
       8 panel shots, 4 runs × 2, both builds, with the probe's hook and without, and to v32's replay crop); the full
@@ -1707,6 +1698,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] P (§34): a plain plugin reload, with an in-session Enable control: does the reload land 400 / 900, with no own move of Sublime after `_loaded` and the bar "Page 400 / 1321" throughout (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2)? | **Yes, 4 runs, 8 reloads.** The control Enable snapped 4/4 (both views to exactly P). carry_out carried 400 / 900, `_loaded` placed 433,735 / 977,235, the final keys and bar 400 / 900, 8/8; no own move of Sublime after `_loaded` in 0 of 16 view-cycles (watched 9.4–16.5 s); every page key written in the reload cycles 400 / 900. The control itself ended at page 7 / 15, as §34's B (with him). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 2 (runs `20261214-215343-`, `-223358-p-4215`, `-221238-`, `-225026-p-4213`). |
 | [dev rig] U and U-B (§34): an Upgrade 1.0.0 → 1.0.1 of the build's archive, with an in-session Enable control: does carry_out carry 400 / 900, `_loaded` place 400 / 900, and (O2) does Sublime move either view after the Upgrade's `_loaded` (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2 each)? | **Yes, 8/8; O2: no move, 0 of 16 view-cycles (watched 18.3–18.8 s).** The control snapped 8/8. CP-CARRY-OUT carried 400 / 900 and `_loaded` placed 433,735 / 977,235, 8/8; the bar 400 / 900 throughout. The first push after `_loaded` retires block 0 at +5.5…+17.1 ms, over the tab's pages layout (the clone's layout at that push unknown). O7: no push in any SYNTAX → CARRY-OUT gap (9.9–54.8 ms); a poll start in 2 sessions, `ensure_buffer` / `restyle` posts in 2. O1: the tab read "no reading" at the Upgrade's carry_out in 6/8; R2 carried 400 / 900 anyway. The second Enable: U back to 400 / 900 by the restore, U-B at 7 / 15 (as B). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 3. |
 | [dev rig] A, B, C, D (§34): R1 at a Package Control Disable / Enable — tab at 400 + clone at 900 (A), the renderer reload suppressed (B, the proxy for his folder install), no clone (C), the clone in the same group (D): does CP-CARRY-OUT carry 400 / 900, is nothing written from a "no reading" sample, does the bar name the page shown once the rows are back, and where does each view end (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2)? | **R1's checks pass, 16/16.** CP-CARRY-OUT at the Disable carried 400 / 900; the only bar line under "no reading" was the stored "Page 400"; once the rows were back the bar named the page shown. A, C, D end at 400 / 900 (12/12; the hold took the stored anchor inside R1's window, 16/16), after about 0.4 s of page 7 / 15 (C: page 4). **B ends at page 7 / 15, not the 448 / ≈15 the design named** (4/4; every Enable without the renderer reload's hold, 20/20): Sublime's second move no longer comes. Your decision: "Declare it" — Sublime's own Enable snap (PLAN, the declaration). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 1; frames `v40/shots/20261214-223643-b-4215/`, `v40/shots/20261214-214734-a-4215/`. |
+| A missing DLL in a Command Prompt (§32, Windows; README's sentence on "a missing DLL"): v36's F10 fake (1 KB, imports `zzpdfpane-missing.dll`, sha256 9fdc444e…6618) run by its full path with `-v` from a Command Prompt that the rig started minimized by `Start-Process` from a PowerShell with Explorer's error mode (0x8001, read from both), behind the box watch; does Windows name the DLL (the dev rig, 2026-12-15, at his "ok")? | **Yes, in a box; the Command Prompt prints nothing.** A box "mutool.exe - Systemfehler" (csrss's, one OK) read "Die Ausführung des Codes kann nicht fortgesetzt werden, da zzpdfpane-missing.dll nicht gefunden wurde. Durch eine Neuinstallation des Programms kann das Problem möglicherweise behoben werden." (his Windows is German); the run's stdout and stderr were empty; the status was -1073741515 (0xC0000135). The Command Prompt and mutool ran with error mode 0 (boxes shown), though their parent had 0x8001 (why is not measured; that your Win+R one does the same is inferred, one run). The box watch closed the box by WM_CLOSE after 3 s. README now says "box". Record: `~/.claude-scratch/pdfpane/vdll/logs/run-20261215-080130.log`, `boxwatch-20261215-080130.log`. |
 
 ## Standing platform facts
 

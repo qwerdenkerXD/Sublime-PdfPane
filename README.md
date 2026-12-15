@@ -257,7 +257,7 @@ same side. A path that does not run is said in the console, in
 the tool; on Windows one that does not run counts as none there, and the
 other side's is used. When PdfPane says a Windows tool ended with "a
 missing DLL", running that tool by its full path with `-v` in a Command
-Prompt shows Windows' own message naming the DLL. PdfPane looks for mutool and Poppler again when
+Prompt shows Windows' own box naming the DLL. PdfPane looks for mutool and Poppler again when
 `"backend"` or a tool path it reads changes, and for synctex at its next use
 after `"synctex"` or a synctex path changes; a restart looks again for all.
 A tab keeps the tool it opened with. Once another is set or found for its

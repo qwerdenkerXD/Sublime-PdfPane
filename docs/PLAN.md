@@ -177,15 +177,19 @@ WinGet's Packages folder holds only mutool and FFmpeg. Other places were not sea
 - **X-WSL-JS-STATUS:** through wsl.exe a JavaScript check's status is wsl.exe's own and reads "no output" or the
   line, as before (X-WSL-STATUS's reasoning).
 
-**VERIFY.** §32 gains *A missing DLL in a Command Prompt*, a box for his hands. It checks README's new sentence,
-which is unmeasured: F7 found that a Command Prompt's default error mode was never measured, and v32/v36 measured
+**VERIFY.** §32 gains *A missing DLL in a Command Prompt*, a box for his hands. It checked README's new sentence,
+unmeasured then: F7 found that a Command Prompt's default error mode was never measured, and v32/v36 measured
 only Sublime's error mode 0x8001, with no box. The fake is v36's F10 `missing_dll.exe` (1024 B, PE32+, imports
-`zzpdfpane-missing.dll`; sha256 9fdc444e…6618). Its copy is `~/.claude-scratch/pdfpane/winstatus/missing-dll/mutool.exe`,
-on WSL's side only, and must stay there until he answers.
+`zzpdfpane-missing.dll`; sha256 9fdc444e…6618). **Answered on the dev rig (2026-12-15, at his "ok"; VERIFY *Answered*):**
+run from a Command Prompt started as Win+R starts one, the fake made Windows show its own box, "mutool.exe -
+Systemfehler", naming `zzpdfpane-missing.dll`; the Command Prompt printed nothing; the status was 0xC0000135. The
+Command Prompt and mutool ran with error mode 0 although the PowerShell that started it (`Start-Process`) had
+Explorer's 0x8001; why is not measured. That his Win+R Command Prompt does the same is inferred from the same
+parent mode, one run. README now says "box" (my call). Record: `~/.claude-scratch/pdfpane/vdll/logs/`.
 
 **README.** One sentence, in the paragraph on tool paths that do not run ("on Windows one that does not run counts
 as none there"). It tells him to run the tool by its full path with `-v` in a Command Prompt, which shows Windows'
-own message naming the DLL. It names no install command.
+own box naming the DLL. It names no install command.
 
 **Calls** (the implementer's, under the spec; his to overrule):
 - **W1.** (b) is native only (`mode != "wsl"`), as (a) is. Premise: the spec checker found that a WSL mutool cannot
