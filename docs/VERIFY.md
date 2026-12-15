@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**106 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
+**105 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1313,30 +1313,6 @@ between the first SYNTAX→Plain and CP-CARRY-OUT (O7). **The control rule:** ev
 U-B) runs an Enable in the same session, and a run whose control did not snap is not counted (v37: the snap was
 absent in 7 consecutive cycles, cause not found).
 
-## 35. Escape over the annotation panel — new, 2026-12-15
-
-PLAN, *Escape closes the annotation panel first; the panel opens where the press was*. The headless half is
-test_wiring W6 and W12, report_probe P-5 and annot_probe's E4, E6 and E7; the rig half is the design's §7
-(`~/.claude-scratch/pdfpane/le-escape/design.md` rev 3) plus R-A1, on branch `le-escape`, 4215 and 4213.
-
-- [ ] [dev rig] **Escape and the annotation panel, on the build.** A PDF with a text annotation (verify.pdf page 16's
-      highlight, as le-rig2 A1 pressed it). **R0, R0′ on the base 8c6eee8 first**, to see the lies: search `the`,
-      press the annotation, focus in the tab, Escape -- `pdf_pane_find_clear` runs, `active_panel()` stays
-      `output.pdfpane_note`; and a clone in a second window, the annotation pressed there -- the panel opens in the
-      tab's window. **Then on the build:** R1 the same steps: Escape 1 is `hide_panel` (`active_panel()` None, the
-      highlights still up), Escape 2 `pdf_pane_find_clear` (this reads off P1, `active_panel()` is
-      `output.pdfpane_note` while shown, and P2, `hide_panel` closes it); R2 no search, Escape closes it; R3 a search
-      up, a click into the panel, Escape closes it and keeps the search; R4 Status rig P2's two arms and Find All R4's
-      tab-Escape arm as their records; R5 the find panel up (Escape 1 clears and keeps the panel, Escape 2
-      `hide_panel`) and a note input box up with the focus back in the file (Escape clears, the box keeps its text),
-      both as today; R6 R1 from a Split View clone; R7 the second window: a press in the clone opens the panel in the
-      clone's window, Escape 1 closes it there and keeps the search, Escape 2 clears, and a press in the tab puts no
-      *escape to close* on the clone's bar. **R-A1:** le-rig2's a1 job (Add and Edit) on the build: after the press
-      the box is still up with its typed text, 4 of 4, no on_cancel, and the bar says *PdfPane: the annotation's
-      text would close the input box that is open -- click back into it and finish it, or press Escape there, then
-      click the annotation again*. **Looks like:** the panel goes at the first Escape and the highlights at the
-      second; in R-A1 the box stays at the bottom with the text and the line above is in the bar.
-
 ## 7. Before release (M5), and only then
 
 - [ ] **"Open PDF…" at the end of the File menu: fine for release?** (your call).
@@ -1389,7 +1365,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | A clone made mid-session with Split View: what does it show, and is it a PdfPane tab (the rig)? | **No PdfPane tab** — `pdf_pane` None, `color_scheme` Mariana. But it is not empty: page 1 is drawn, with no title line, a gutter and *"Line 1, Column 1"* in the bar. Photograph kept; `PLAN.md`, *"Stage 1b, batch 1"*. |
 | Typing mid-page: does the view move before you stop? | **No, not even for a frame**, and then the first match from that page on is highlighted and scrolled to. |
 | Find and Find Prev, the panel's own buttons? | **One match each, in the order clicked** — so the buttons do report their landings in his editor, which is what the whole design rests on. |
-| The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. |
+| The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. *Not so any more (the dev rig, 2026-12-15, le-rig4 on 438c9b4, 4215 + 4213): turning a button ON is not read until the panel opens again, and deleting a letter of the query reads case + whole word; `PLAN.md`, *The 1.0 loose ends*, F-OPT.* |
 | Options set in another tab's find panel? | **Read by the calibration landing when the panel opens.** |
 | Find All, the button and its key? | **It counted every match in the document**, until Find All became the list of every match (2026-11-15, §13). |
 | [dev rig] R9, Find All's panel live: the find keys from the list, Escape in the PDF tab with the panel up, a stale panel shown from the switcher, `view.file_name()` per way of opening a PDF? | **Yes, each** (2026-11-15, 4215 and 4213): every find key lands in the PDF, and Ctrl+F, a word, alt+Enter lists the new word; Escape closes the list, a second clears the search; the stale panel is listed again with the caret on its row; the three spellings of the path agree on every route reached (File ▸ Open and drag and drop not reached). It also found the panel's *not in front* on screen nowhere, fixed the same day (v3.12, §13). Measured on d69c443; the find-all rig's README (`~/.claude-scratch/pdfpane/find-all/rig/README.txt`), *R9 -- the panel live*. |
@@ -1723,6 +1699,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] U and U-B (§34): an Upgrade 1.0.0 → 1.0.1 of the build's archive, with an in-session Enable control: does carry_out carry 400 / 900, `_loaded` place 400 / 900, and (O2) does Sublime move either view after the Upgrade's `_loaded` (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2 each)? | **Yes, 8/8; O2: no move, 0 of 16 view-cycles (watched 18.3–18.8 s).** The control snapped 8/8. CP-CARRY-OUT carried 400 / 900 and `_loaded` placed 433,735 / 977,235, 8/8; the bar 400 / 900 throughout. The first push after `_loaded` retires block 0 at +5.5…+17.1 ms, over the tab's pages layout (the clone's layout at that push unknown). O7: no push in any SYNTAX → CARRY-OUT gap (9.9–54.8 ms); a poll start in 2 sessions, `ensure_buffer` / `restyle` posts in 2. O1: the tab read "no reading" at the Upgrade's carry_out in 6/8; R2 carried 400 / 900 anyway. The second Enable: U back to 400 / 900 by the restore, U-B at 7 / 15 (as B). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 3. |
 | [dev rig] A, B, C, D (§34): R1 at a Package Control Disable / Enable — tab at 400 + clone at 900 (A), the renderer reload suppressed (B, the proxy for his folder install), no clone (C), the clone in the same group (D): does CP-CARRY-OUT carry 400 / 900, is nothing written from a "no reading" sample, does the bar name the page shown once the rows are back, and where does each view end (0f13134, 2026-12-14, 4215 ×2 + 4213 ×2)? | **R1's checks pass, 16/16.** CP-CARRY-OUT at the Disable carried 400 / 900; the only bar line under "no reading" was the stored "Page 400"; once the rows were back the bar named the page shown. A, C, D end at 400 / 900 (12/12; the hold took the stored anchor inside R1's window, 16/16), after about 0.4 s of page 7 / 15 (C: page 4). **B ends at page 7 / 15, not the 448 / ≈15 the design named** (4/4; every Enable without the renderer reload's hold, 20/20): Sublime's second move no longer comes. Your decision: "Declare it" — Sublime's own Enable snap (PLAN, the declaration). Record: `~/.claude-scratch/pdfpane/v40/answers.md`, Box 1; frames `v40/shots/20261214-223643-b-4215/`, `v40/shots/20261214-214734-a-4215/`. |
 | A missing DLL in a Command Prompt (§32, Windows; README's sentence on "a missing DLL"): v36's F10 fake (1 KB, imports `zzpdfpane-missing.dll`, sha256 9fdc444e…6618) run by its full path with `-v` from a Command Prompt that the rig started minimized by `Start-Process` from a PowerShell with Explorer's error mode (0x8001, read from both), behind the box watch; does Windows name the DLL (the dev rig, 2026-12-15, at his "ok")? | **Yes, in a box; the Command Prompt prints nothing.** A box "mutool.exe - Systemfehler" (csrss's, one OK) read "Die Ausführung des Codes kann nicht fortgesetzt werden, da zzpdfpane-missing.dll nicht gefunden wurde. Durch eine Neuinstallation des Programms kann das Problem möglicherweise behoben werden." (his Windows is German); the run's stdout and stderr were empty; the status was -1073741515 (0xC0000135). The Command Prompt and mutool ran with error mode 0 (boxes shown), though their parent had 0x8001. A control the same day: cmd.exe started by CreateProcess without ShellExecute kept 0x8001, and so did its children, so cmd does not reset the mode; the ShellExecute launch gave 0. Win+R also launches through ShellExecute, from Explorer, but that your Win+R Command Prompt gets mode 0 too is inferred, not measured. The same batch run on the real mutool captured its `-v` line through `2>&1` (the capture's positive control). The box watch closed the box by WM_CLOSE after 3 s. README now says "box". Record: `~/.claude-scratch/pdfpane/vdll/logs/run-20261215-080130.log`, `boxwatch-20261215-080130.log`. |
+| [dev rig] §35, Escape and the annotation panel (le-escape 438c9b4; R0 and R0′ on the base 8c6eee8; 4215 + 4213, 2 runs each): does the first Escape close the panel and keep the search, and does the panel open where the press was? | **Yes, every row 4/4 per build.** On the base both lies were seen (Escape 1 cleared the search with the panel up; a press in a second window's clone opened the panel behind, in the tab's window). On the build: Escape 1 is `hide_panel` and Escape 2 clears (R1, R6), no search or a click into the panel closes it (R2, R3), Status and Find All's list as their records (R4), the find panel and the note box as before (R5), the clone's window gets the panel and its own line (R7); R-A1: the box stays up with its typed text, no on_cancel, and the bar says the sentence. The *escape to close* line was seen outliving the panel by up to ~3 s, as declared. Record: `~/.claude-scratch/pdfpane/le-rig4/answers.md`. |
 
 ## Standing platform facts
 

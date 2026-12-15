@@ -158,7 +158,12 @@ and the attack probe beside it).
   bar alone), annot_probe 3d (E7: an input box up in the pressed view's window -- no panel, the box's on_cancel not
   run, the line on that view, no link followed; a box in another window does not stop a press), test_wiring W12 (the
   helper read in viewer.py). The fakes model what Sublime does: showing a panel over an input box runs its on_cancel.
-  The rig rows (R0-R7 of the design's §7, R-A1) are VERIFY §35's one [dev rig] box.
+  The rig rows (R0-R7 of the design's §7, R-A1) were VERIFY §35's one [dev rig] box.
+- **Measured on the dev rig** (le-rig4, 2026-12-15, 438c9b4 and the base 8c6eee8, 4215 + 4213, 2 runs each; record
+  `~/.claude-scratch/pdfpane/le-rig4/answers.md`): on the base both lies were seen, 4/4 (R0, R0′); on the build every
+  row read as the design says, 4/4 per build (R1-R7, R-A1). In R-A1 the focus is in the tab after the refused press,
+  not in the box; the bar's sentence says to click back into it, which is true. The *escape to close* line was seen
+  outliving the panel by up to ~3 s, the declared item above.
 
 ## The 1.0 loose ends (2026-12-15)
 
@@ -186,6 +191,23 @@ Sorted with him on 2026-12-15 ("ok, do it"): small fixes now, measurements befor
   second tab lets the first showing's on_cancel arrive 3 ms after the new show and clear the search (typing then
   finds nothing; Enter jumps to match 1 and closes the prompt); after alt+c, Find All from the prompt stops at page 1
   "the search was cleared". To be fixed (design first).
+- **A2, what a closed Viewer kept alive holds (dev rig le-rig2, 271e418, 4215 + 4213):** about 108-140 KB of Python
+  objects (verify.pdf, 70 pages; a live one holds ~1.2 MB), its page images, html and text stores already empty, held
+  only through 65 `_navigate` bound methods; no worker thread. They do not pile up: at most one per Disable/Enable
+  cycle, gone within 6 s of the tab being shown (20/20), and Close Selected Tabs kept 1-2 in 5 repeats on 4215, none
+  on 4213. Declared class 3 (memory only, bounded; no fix). Record `~/.claude-scratch/pdfpane/le-rig2/answers.md`.
+- **F-OPT, the find panel's option buttons are misread (dev rig le-rig4, 438c9b4, 4215 + 4213, 4 runs, every
+  sequence the same line for line).** Class 1 (a search runs with other options than the panel shows, and the header
+  says so as if it were the reader's choice); always fixed, design first. Measured:
+  - Turning case, whole word or regex ON, by its key or a click, is not read: the toggle's landing falls in the decoys'
+    current set (`research ... the options stay (anomaly=True)` for case; `stray -- the current set` for whole word and
+    regex), so Enter and Find All run without it. It is read only when the panel is opened again (its calibration
+    find). Turning one OFF is read.
+  - Deleting one letter of `the` makes PdfPane read case + whole word whatever the buttons show, nothing toggled
+    included (`research -- right after a keystroke; options now literal/case/whole word (predicted=True)`); typing the
+    letter back keeps it, and Find All's header reads `[case, whole word]`. With `t.e` a deletion changes nothing.
+  - VERIFY's answered row *The toggles, regex included?* (his §8 sitting, 2026-09-23) read each toggle searching again
+    with the option; so either something changed since, or the sitting's route differs. Not traced yet.
 
 ## The Windows-status wording: a native status in hex wherever a run ends, and in the JavaScript check (winstatus)  *(built 2026-12-14, branch `winstatus`)*
 
