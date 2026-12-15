@@ -1022,9 +1022,11 @@ sublime.status_message = lambda message: (
 #     filesystem whose share modes refuse nothing. While a fake hold is
 #     open, why_unwritable's open of that path fails with a sharing
 #     violation (32), as P16 measured; under the ineffective one it does not;
-#   * a raise out of a hook is printed, and the listeners after the
-#     raising one do not run (4213's sublime_plugin.run_view_callbacks);
-#     Sublime's write still comes, at the buffer's name (V310-9);
+#   * a raise (an Exception) out of one listener's hook is printed, and
+#     the next listener's still runs: sublime_plugin wraps each handler in
+#     add_profiling (a blocking one) or trap_exceptions (an _async one),
+#     which catch Exception per handler (`dispatch`); Sublime's write still
+#     comes, at the buffer's name (V310-9);
 #   * UNREAL options: a close in the gap before Sublime's write (row 152's
 #     second arm), never measured: every measured close came after the
 #     post; and an unkeyed view's pre before the keyed view's (row 168: a
@@ -1400,17 +1402,26 @@ class Recorder:
 OTHER = Recorder()
 
 
+def dispatch(name, view, handlers):
+    """One event to its listeners' handlers, in order, as sublime_plugin
+    dispatches it (run_view_callbacks): each handler is wrapped in
+    add_profiling, or trap_exceptions for an _async one, which catches an
+    Exception out of it, prints it and returns, so the next handler still
+    runs. A BaseException is not caught there and ends the dispatch. Each
+    raise printed is recorded in RAISED."""
+    for handler in handlers:
+        try:
+            handler()
+        except Exception:
+            RAISED.append((name, view.id()))
+            traceback.print_exc()
+
+
 def hook(view, name):
-    """One view callback, as 4213's run_view_callbacks runs it: PdfPane's
-    listener, then the others. A raise is printed, and the listeners after
-    it do not run."""
-    try:
-        getattr(L, name)(view)
-    except Exception:
-        RAISED.append((name, view.id()))
-        traceback.print_exc()
-        return
-    getattr(OTHER, name)(view)
+    """One view callback: PdfPane's listener, then the others (`dispatch`:
+    a raise in one is printed, and the next still runs)."""
+    dispatch(name, view, (lambda: getattr(L, name)(view),
+                          lambda: getattr(OTHER, name)(view)))
 
 
 def atomic(buf):
@@ -11635,8 +11646,8 @@ def _():
                   now is not None and now.buffer_is_ours(),
                   V.reading_back(heir), before, annots(path)))
     # (d) F2: a raise in the original's find wiring, at its close, does not
-    # skip the heir's attach (nor, in 4213, every package's on_pre_close
-    # after PdfPane's). Revert: the steps unguarded.
+    # skip the heir's attach (the rest of PdfPane's on_pre_close: Sublime
+    # runs the next package's anyway). Revert: the steps unguarded.
     reset()
     path = copy_of("r17 raise.pdf")
     view, viewer = open_tab(path)
@@ -12690,7 +12701,7 @@ def model_checks():
              and cause == ("held" if effective else None)
              and after == 0 and later is None,
              repr((check_code, cause, after, later)))
-    # A raise in a hook: printed, the listeners after it skipped, and
+    # A raise in a hook: printed, the next listener's hook still runs, and
     # Sublime's write still comes at the buffer's name (V310-9).
     path, view = text("raised.txt")
 
@@ -12703,13 +12714,39 @@ def model_checks():
         del L.on_pre_save
     raised = list(RAISED)
     del RAISED[:]
-    ends("a raise in on_pre_save: printed, the listeners after it skipped, "
-         "the write at the buffer's name",
+    ends("a raise in on_pre_save: printed, the next listener's on_pre_save "
+         "still runs, the write at the buffer's name",
          raised == [("on_pre_save", view.id())]
-         and ("on_pre_save", view.id()) not in OTHER.seen
+         and ("on_pre_save", view.id()) in OTHER.seen
          and ("on_post_save", view.id()) in OTHER.seen
          and read(path) == b"edited\n" and not BOXES,
          repr((raised, OTHER.seen)))
+    # The same for an _async hook (trap_exceptions): a raise in one
+    # listener's on_deactivated_async is printed, and the next listener's
+    # still runs (the world's async dispatch, run_async).
+    path, view = text("raised async.txt")
+    ran = []
+
+    class Raising(sublime_plugin.EventListener):
+        def on_deactivated_async(self, v):
+            raise RuntimeError("planted in on_deactivated_async (the "
+                               "model's check)")
+
+    class After(sublime_plugin.EventListener):
+        def on_deactivated_async(self, v):
+            ran.append(v.id())
+    world_on(savers=[Raising(), After()])
+    try:
+        world_deactivate(view)
+        world_settle()
+    finally:
+        world_off()
+    raised = list(RAISED)
+    del RAISED[:]
+    ends("a raise in on_deactivated_async: printed, the next listener's "
+         "still runs",
+         raised == [("on_deactivated_async", view.id())]
+         and ran == [view.id()], repr((raised, ran)))
 
 
 # ------------------------------------------- C0a: a view being read (NO-HEX)
@@ -13221,14 +13258,18 @@ def run_async():
     while ASYNC_DUE and not FROZEN[0] and not ASYNC.busy:
         view = ASYNC_DUE.pop(0)
 
-        def dispatch(view=view):
+        def handlers(view):
+            # Each saver's handler looked up when its turn comes, as before.
             for saver in list(SAVERS):
                 if isinstance(saver, sublime_plugin.ViewEventListener):
                     if saver.view is view:
-                        saver.on_deactivated_async()
+                        yield lambda saver=saver: saver.on_deactivated_async()
                 else:
-                    saver.on_deactivated_async(view)
-        ASYNC.run(dispatch)
+                    yield lambda saver=saver: saver.on_deactivated_async(view)
+
+        def deactivated(view=view):
+            dispatch("on_deactivated_async", view, handlers(view))
+        ASYNC.run(deactivated)
         sublime.drain()
 
 
