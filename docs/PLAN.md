@@ -106,7 +106,7 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
-## The prompt's late cancel (M1): a replaced showing's on_cancel never acts on the newer one; Find All that lists nothing keeps the prompt  *(built 2026-12-15, branch `le-m1`)*
+## The prompt's late cancel (M1): a replaced showing's on_cancel never acts on the newer one; Find All that lists nothing keeps the prompt  *(landed 584c778, 2026-12-15)*
 
 His "ok, do it" 2026-12-15 (the 1.0 loose ends, M1 below), from the xplat-k review's finding 2
 (`~/.claude-scratch/pdfpane/xplat-k/review.md`). The design is rev 3, `~/.claude-scratch/pdfpane/le-m1/design.md`
@@ -181,6 +181,12 @@ His "ok, do it" 2026-12-15 (the 1.0 loose ends, M1 below), from the xplat-k revi
   typing and Enter (and Escape on the plain ones), FA-keep palette and other tab, FA-list after alt+c, L15's two
   toggle routes. Every mutation of the design's table is red on its rows; `listed` widened to `<=` turns nothing red
   (`==` suffices). Logs: `~/.claude-scratch/pdfpane/le-m1/logs/`.
+- **Measured on the build (dev rig le-rig7, aa801c6 = 584c778's code, 4215 + 4213, 2 runs each,
+  `~/.claude-scratch/pdfpane/le-rig7/answers.md`):** every rig row of the design 4/4 as designed (VERIFY *Answered*,
+  §36). The old showing's cancel on RM-O came 2.65-4.16 ms after the new show under "input" and changed nothing. The
+  RM-T goto arm through File ▸ Open PDF… cannot happen as written: with the PDF open, Open focuses its tab and shows
+  no panel; dropped (the coordinator's call), its intent is RM-T foreign's, which passed. The design's "the first
+  Enter shows match 1" is wrong for every Enter (C0 too): typing already landed on match 1, so Enter goes to match 2.
 - **Seen, not changed.** In le-rig3 dnat (4/4), with Sublime's own regex button on, PdfPane's options read
   `regex=False`, so `the(` was searched literally. That is F-OPT (the 1.0 loose ends), not this step. Open: whether
   the input panel stays drawn beside a new results tab when Find All runs from the prompt with the tab form set is
