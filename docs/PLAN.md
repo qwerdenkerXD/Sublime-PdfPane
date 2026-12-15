@@ -278,7 +278,7 @@ Sorted with him on 2026-12-15 ("ok, do it"): small fixes now, measurements befor
   clone then its original, Reload then close, the PDF deleted then close, a plugin reload then close) and 0 of 5
   Package Control sessions (Disable, Enable, Remove, Install); the planted control was counted 4/4. Seen: a CLOSED
   Viewer with no thread can stay in memory, held only through a phantom's `on_navigate` bound method (Sublime's
-  side holding it is inferred); its size is not measured yet. Record `~/.claude-scratch/pdfpane/le-rig/answers.md`.
+  side holding it is inferred); its size is A2's below (about 108-140 KB). Record `~/.claude-scratch/pdfpane/le-rig/answers.md`.
 - **M3, a nameless tab at save:** no real route gives `on_pre_save` a tab with no name while PdfPane is loaded (the
   removal's kept tab is named again by the Install before it is focused, 5/5; Disable/Enable likewise; a deleted or
   renamed PDF keeps its old name). Only a planted `retarget('')` reaches it: the console then shows "the save's name
@@ -298,12 +298,29 @@ Sorted with him on 2026-12-15 ("ok, do it"): small fixes now, measurements befor
   - Turning case, whole word or regex ON, by its key or a click, is not read: the toggle's landing falls in the decoys'
     current set (`research ... the options stay (anomaly=True)` for case; `stray -- the current set` for whole word and
     regex), so Enter and Find All run without it. It is read only when the panel is opened again (its calibration
-    find). Turning one OFF is read.
+    find). Turning one OFF looked read here; le-rig6 (below) shows that held only with no keystroke before it.
   - Deleting one letter of `the` makes PdfPane read case + whole word whatever the buttons show, nothing toggled
     included (`research -- right after a keystroke; options now literal/case/whole word (predicted=True)`); typing the
     letter back keeps it, and Find All's header reads `[case, whole word]`. With `t.e` a deletion changes nothing.
   - VERIFY's answered row *The toggles, regex included?* (his §8 sitting, 2026-09-23) read each toggle searching again
-    with the option; so either something changed since, or the sitting's route differs. Not traced yet.
+    with the option; so either something changed since, or the sitting's route differs.
+  - **Diagnosed: not a regression** (`~/.claude-scratch/pdfpane/fopt-diag/diagnosis.md`, inferred from le-rig4's
+    logged selections; decoys.py's layout and starts are as at 8deb5b0). The decoder assumes a toggle searches again
+    from the `show_panel` origin. Sublime starts it where the last keystroke's search started; the origin holds only
+    with no keystroke since the panel opened (so the 09-23 toggles most likely came before any typing; inferred).
+    findui_probe's FakeFind toggles from the origin, which is why the probes stayed green.
+  - **Measured (dev rig le-rig6, 39f0839, 4215 + 4213, 4 runs, identical; `~/.claude-scratch/pdfpane/le-rig6/answers.md`):**
+    - after a keystroke, ON is not read in any sequence and OFF in 5 of 6 (case, whole word, regex; key and click);
+      the 6th, case OFF by key, read because a caret PdfPane set moved the start (inferred). A toggle with no
+      keystroke since opening is read, 12 of 12;
+    - Enter or shift+Enter, then a toggle: read (both confounded by a caret PdfPane set); a Find-button click, or a
+      click in the tab and back: not read;
+    - deleting a letter of `the`, `The`, `and` (and `te` by Left, Backspace) reads case + whole word; `of`, `page`,
+      `three` do not;
+    - the start rules, against every landing: a keystroke's search starts at the old park's begin moved by Sublime
+      through the suffix's replace (380 of 380); a toggle where the last keystroke's search started (64 of 76), or at
+      a selection PdfPane set since the last landing (76 of 76 together; the rig agent's inference). Sublime moves
+      every point after the suffix's start by the length change, clamped at that start (372 of 372).
 
 ## The Windows-status wording: a native status in hex wherever a run ends, and in the JavaScript check (winstatus)  *(built 2026-12-14, branch `winstatus`)*
 

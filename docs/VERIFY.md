@@ -1325,7 +1325,7 @@ check it on the build and on the other two systems. The fallback prompt needs Vi
       `listed` (`seq` no longer equals `shown`: after alt+c seq goes up and `shown` does not). RM-O and RM-O own tab
       (the prompt stays up after the replaced showing's cancel; Enter walks), RM-R page, RM-TF (no "the search was
       cleared"), RM-T esc, RM-R esc, RM-T goto (File ▸ Open PDF… with no click first, then Go to page after a click on
-      a.pdf's tab), RM-T foreign-in-field, RM-T find, RM-FA-empty, -space, -rx, -rxs and -list (Find All that lists
+      a.pdf's tab), RM-T foreign-in-field, RM-T find, RM-FA-empty (from the field's menu and once from the command palette), -space, -rx, -rxs and -list (Find All that lists
       nothing keeps the prompt working; a list closes it), RM-native, and the controls C0-C4 (C2: the planted
       `cancelled(shown-1)` is now ignored; C3: the planted `cancelled(shown)` still acts). Each row says what a working
       run looks like and which log line answers.
