@@ -720,8 +720,13 @@ class TestThePlatformWords(unittest.TestCase):
                "PdfPane lines from the console")
 
     def section(self):
+        """The README's Copy > Image section: from its heading (which may
+        carry an explicit anchor) to the next heading."""
         text = _read("README.md")
-        start = text.index("### Copy \u25b8 Image\n")
+        heading = re.search(r"(?m)^#{2,4} (?:<a name=\"[^\"]+\"></a>)?"
+                            r"Copy \u25b8 Image\n", text)
+        self.assertIsNotNone(heading, "README has no Copy \u25b8 Image heading")
+        start = heading.start()
         end = text.index("\n#", start + 1)
         return " ".join(text[start:end].split())
 
@@ -8662,52 +8667,25 @@ class TestToolTrouble(unittest.TestCase):
         self.assertIn("self._pause_absent()", _code(done))
 
     def test_tp25_the_readme_says_each_cause(self):
-        """tp25 (F4, row 27): README quotes Find All's pause for each of the
-        five synctex causes as matches.PAUSED writes it (a reason as "…",
-        a set path's short form put in), and says where a path that does
-        not run is said and when PdfPane looks again."""
+        """tp25 (F4, row 27), as the user README of 2026-12-16 words it:
+        README no longer quotes Find All's pause for each synctex cause:
+        the list's header says it, from matches.PAUSED, which
+        tools/harness/matches_probe.py reads in the header. README promises
+        that the header says why, where a path that does not run is said,
+        and when PdfPane looks again."""
         readme = " ".join(_read("README.md")
                           .replace("`", "").replace("**", "").split())
-        tree = _tree("matches.py")
-        paused = next(node.value for node in tree.body
-                      if isinstance(node, ast.Assign)
-                      and any(isinstance(t, ast.Name) and t.id == "PAUSED"
-                              for t in node.targets))
-        renderer = type("R", (), {
-            name: _constant("renderer.py", name)
-            for name in ("DID_NOT_ANSWER", "SEE_STATUS")})
-        paused = eval(compile(ast.Expression(paused), "PAUSED", "eval"),
-                      {"R": renderer})
-        # "tool" and "probe" name the PDF's place's setting
-        # (viewer.synctex_setting, F-H): this system's, quoted.
-        native = '"synctex_path"'
-        for cause, text in (
-                ("tool", paused["tool"] % native),
-                ("setting", paused["setting"] % "synctex_path does not work"),
-                ("probe_failed", paused["probe_failed"] % "…"),
-                ("probe", paused["probe"] % native % "…"),
-                ("setting_probe", paused["setting_probe"]
-                 % "synctex_path did not answer" % "…"),
-                # review F5: each cause's second text
-                ("setting, could not be started",
-                 paused["setting"] % "synctex_path could not be started"),
-                # re-check RC5: a native folder's pause has the tail
-                ("setting_probe, a native folder",
-                 paused["setting"] % "synctex_path could not be started"
-                 + ", then Find All again"),
-                ("setting_probe, WSL's own words", paused["setting_probe"]
-                 % "WSL could not be asked for synctex_path" % "…")):
-            with self.subTest(cause):
-                self.assertIn(text, readme)
         for sentence in (
+                "when synctex cannot be used, the header says why and what "
+                "to do.",
                 "A path that does not run is said in the console, in "
                 "PdfPane: Status, and wherever the missing tool is "
                 "reported.",
                 # The tool map: its maps feed the look too (R-LOOK).
-                'PdfPane looks for mutool and Poppler again when "backend" '
-                'or a tool path it reads changes, and for synctex at its '
-                'next use after "synctex" or a synctex path changes; a '
-                "restart looks again for all."):
+                "PdfPane looks for mutool and Poppler again when backend "
+                "or a tool path changes, and for synctex at its next use "
+                "after synctex or a synctex path changes; a restart looks "
+                "again for all."):
             self.assertIn(sentence, readme)
 
 

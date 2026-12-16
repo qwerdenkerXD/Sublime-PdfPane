@@ -807,7 +807,7 @@ the dev rig (RG5, 2026-12-08, *Answered*).
 - [ ] **Your eye, box b** (the rig cannot: it needs a Poppler for Windows, which this machine does not have;
       installing one is yours): a Windows PDF with only a Poppler for Windows found (mutool renamed away). **Looks
       like:** view only, one box with the b text, after a restart none.
-- [ ] **(macOS) (Linux) The README's commands** (OPEN-RD): each row of *Installing mutool* against that system's own docs (the
+- [ ] **(macOS) (Linux) The README's commands** (OPEN-RD): each row of the table in *Getting started ▸ 2. Install a PDF renderer* against that system's own docs (the
       winget id `ArtifexSoftware.mutool` is confirmed: `winget list`, 2026-12-04).
 
 ## 24. The tool map's palette and reopen — new, 2026-12-06
