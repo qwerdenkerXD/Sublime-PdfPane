@@ -779,8 +779,9 @@ class TestDecide(unittest.TestCase):
         (step 0 item 24): with In selection on, a toggle's re-search stays
         inside the parked current set. Also round 9's searches going on,
         and Find Prev from the current set's end. A toggle after a save's
-        relay landed here too (le-rig8 S0-SAVE(b), S0-D7w) until the relay
-        showed the panel again (fopt-save; PLAN, F-OPT, the save). It
+        relay landed here too (le-rig8 S0-SAVE(b), S0-D7w); since fopt-save the
+        relay shows the panel again, which takes the start back (INFERRED;
+        the rig's R-SAVE measures it; PLAN, F-OPT, the save). It
         reproduces, so it is handled as a re-search
         and flagged -- and the options stay, even though the landing would
         read case-sensitive. Since the suffix is laid by insert-then-erase

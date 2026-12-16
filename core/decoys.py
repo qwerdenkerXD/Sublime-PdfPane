@@ -814,8 +814,10 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
         # the host's own line, typed landings fall in the prev set (380 of
         # 380) and so do the toggles after them (76 of 76). A toggle after
         # a save's relay landed here, Wrap on and off (le-rig8 S0-SAVE(b),
-        # S0-D7w, S0-D6(c), S0-D7), until the relay showed the panel again
-        # (fopt-save: findui's _Tab.rewritten; PLAN, F-OPT, the save).
+        # S0-D7w, S0-D6(c), S0-D7); since fopt-save the relay shows the panel
+        # again, which takes the start back (INFERRED from Sublime's own
+        # show_panel, le-rig11 S0-RESHOW; the rig's R-SAVE measures it:
+        # findui's _Tab.rewritten; PLAN, F-OPT, the save).
         # What can still land here is a search whose start does not tell
         # the options apart: "In selection", which clamps the search to the
         # parked current set (round 21, step 0 item 24, for a toggle's

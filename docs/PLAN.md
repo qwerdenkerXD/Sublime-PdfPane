@@ -435,7 +435,7 @@ before (from the code).
 
 **After the build:** the rig's RW-1 to RW-10 (VERIFY §37); their answers come here.
 
-### F-OPT, the save: the find panel shown again after a save  *(built 2026-12-16, branch `fopt-save`)*
+### F-OPT, the save: the find panel shown again after a save  *(built 2026-12-16; landed on master)*
 
 **What and why.** F-OPT's OPEN item *The save*: after a save with the find panel up, a toggle pressed after the save's
 relay landed in the current set and was not read, Wrap on and off (le-rig8 S0-SAVE(b), S0-D6(c), S0-D7, S0-D7w; from
