@@ -24,9 +24,11 @@ way the editor was measured moving them (buffer_view.py):
     and parks are never decoded, and Sublime's regex engine has the last
     word on a witness.
 
-WHERE IT IS UNREAL. FakeFind below lands where the probe rounds measured
-Sublime landing, with Python's `re` (tests/find_stand_in.py), not Sublime's
-engine. When Sublime delivers a selection event is unmeasured, so the
+WHERE IT IS UNREAL. FakeFind below lands where the probe rounds and the
+dev rig measured Sublime landing, from one find start INFERRED from those
+landings (rule S, F-OPT), with Python's `re` (tests/find_stand_in.py), not
+Sublime's engine; it always wraps, and models neither of rule S's two
+exceptions that have no known mechanism (FakeFind's docstring). When Sublime delivers a selection event is unmeasured, so the
 checks the review of 2026-09-13 found timing-dependent run both ways:
 during the call that caused it, and on the next tick (Scene's `late`).
 Its viewport sets always take, where step 0 item 1 found about half of the
@@ -414,17 +416,28 @@ class Widget:
 
 
 class FakeFind:
-    """Sublime's find panel, as far as the probe rounds measured it.
+    """Sublime's find panel, as far as the dev rig measured it.
 
-    Find searches forward from the selection's larger end, Find Prev back
-    from its smaller; a toggle re-searches forward from rule 1's origin,
-    which Sublime records at show_panel and moves through edits; typing
-    searches from the origin the first time (step 0, item 9) and from inside
-    the parked current set after a typed landing (the rig, 2026-11-13; see
-    type() for where that falls short of the measurement); a folded match is
-    unfolded to show it (rule 2), and the found line is centred and the
-    match scrolled across to (rules 3 and 4). Nothing here knows what
-    PdfPane is.
+    ONE find start per view, `view.points["find start"]`, where rule S puts
+    it (F-OPT; INFERRED from the rig's landings, le-rig4, le-rig6 and
+    le-rig8 -- the start itself is never seen): show_panel sets it to the
+    selection's begin (opened()); every change of the field sets it to the
+    selection's begin BEFORE PdfPane's on_modified splices (type()); and
+    every edit moves it, by BufferView's map for named points, which pushes
+    a point at an insertion point past the new text (le-rig8 S0-D6). As-
+    you-type and a toggle's re-search start there, forward, wrapping; a
+    toggle never moves it (S0-B and S0-C read: a toggle and Find Prev leave
+    it, INFERRED from the reads). Find searches forward from the selection's
+    larger end, Find Prev back from its smaller; a folded match is unfolded
+    to show it (rule 2), and the found line is centred and the match
+    scrolled across to (rules 3 and 4).
+
+    Not modelled: Sublime's Wrap button off (this fake always wraps; a
+    wrap-off fake comes only with the design of its own fix), and the two
+    measured exceptions to rule S that have no known mechanism -- S0-D9's
+    read after the host went back twice and then forward, and the current-
+    set landing of a toggle after a save's relay (le-rig8). A mechanism made
+    up for them would be a guess. Nothing here knows what PdfPane is.
     """
 
     def __init__(self, window, widget):
@@ -432,8 +445,6 @@ class FakeFind:
         window.fake = self
         self.options = T.PLAIN
         self.landings = 0
-        self.fresh = True
-        self.typed_landed = False       # a typed landing since show_panel
         self.late = 0                   # ticks before a landing is reported
         self.applied_late = False       # the landing itself waits that long
         self.drop_events = 0            # landings whose event never comes
@@ -472,17 +483,8 @@ class FakeFind:
                 return found
         return None
 
-    # Where as-you-type starts after a find of Sublime's own -- our
-    # calibration, a button -- is unmeasured. False: still from rule 1's
-    # origin, until a typed landing; True: from that find's hit, the
-    # plan's "previous hit" start (review of step 6, R4 and R5). After a
-    # typed landing, typing searches from the park either way (type()).
-    typing_from_last = False
-
     def land(self, regions):
         self.landings += 1
-        if self.typing_from_last:
-            self.fresh = False
         if self.applied_late:
             later(lambda: self._apply(regions), self.late)
         else:
@@ -511,11 +513,11 @@ class FakeFind:
             view.selection.tell()
 
     def opened(self):
+        """show_panel: the find start at the selection's begin."""
         view = self.view()
         if view is not None:
-            view.points["origin"] = view.selection[0].b
-        self.fresh = True
-        self.typed_landed = False
+            sel = view.selection[0]
+            view.points["find start"] = min(sel.a, sel.b)
 
     def find(self, name):
         """Find, Find Prev or Find All: a key's command, a button, the Find
@@ -543,54 +545,35 @@ class FakeFind:
     button = find                       # a button dispatches nothing
 
     def toggle(self, flag):
-        """Re-search from rule 1's origin; in a tab where Sublime never
-        recorded one, from its caret (an assumption)."""
+        """Re-search from the find start, which it leaves where it is; in a
+        tab where Sublime never recorded one, from its caret (an
+        assumption)."""
         self.options = self.options._replace(
             **{flag: not getattr(self.options, flag)})
         view = self.view()
         sel = view.selection[0]
-        found = self.search(view.points.get("origin", max(sel.a, sel.b)))
+        found = self.search(view.points.get("find start", max(sel.a, sel.b)))
         if found:
             self.land([found])
 
     def type(self, text, lands=True):
+        """A change of the field: the find start taken from the selection
+        first, then PdfPane's on_modified (whose splices move it), then the
+        search from it. `lands` False: the search finds nothing, as the
+        first keystroke into an empty field never landed (step 0, item 6)."""
         view = self.view()
         self.widget.text = text
+        sel = view.selection[0]
+        view.points["find start"] = min(sel.a, sel.b)
         listener.on_modified(self.widget)
         if not text:
             # Clearing the query moves the view with no landing (item 2).
             view.set_viewport_position((0.0, view.y + 777.0))
             return
         if not lands:
-            return                      # the first keystroke never landed
-        if self.fresh:
-            start = view.points["origin"]
-        elif self.typed_landed:
-            # Measured on 4213 and 4215 (the dev rig, 2026-11-13, fa-isel,
-            # 4 runs; 2026-11-14, fa-isel2): a first letter lands in the
-            # prev set, and ANY change that leaves two characters or more
-            # in the field lands in the parked CURRENT set -- at a human
-            # pace, in a burst, after ctrl+a, or a paste, a paste as the
-            # first change after the panel opened included -- never where
-            # the previous hit's start puts it. Sublime's real start is a
-            # point it moved through our rewrite of the suffix by diffing
-            # the text (step 0, item 19), which nothing here models. This
-            # fake keys the park on a typed landing, not on the length, so
-            # a first change of two characters or more still searches from
-            # the origin here; the rows that need that route ("a paste as
-            # the first change") search from the park with type_from().
-            # The selection's smaller end, the park's, lands in the current
-            # set as measured, though on its first matching copy where the
-            # rig saw second copies too ("th" on (66, 68)).
-            sel = view.selection[0]
-            start = min(sel.a, sel.b)
-        else:
-            # A find of Sublime's own came first (typing_from_last).
-            start = view.points.get("last", view.points["origin"])
-        found = self.search(start)
+            return
+        found = self.search(view.points["find start"])
         if found:
-            self.fresh = False
-            self.typed_landed = True
             self.land([found])
 
 
@@ -2449,10 +2432,10 @@ for panel in F.FOREIGN_PANELS:
     settle()
     check("...and a toggle in the panel it left searches again",
           any(c[0] == "start" for c in fs.v.calls), repr(fs.v.calls))
-    # The origin is Sublime's, recorded when it showed the panel, so having
+    # The find start is Sublime's, set when it showed the panel, so having
     # one is part of what this asserts: without a swap there is no panel to
     # type into, and this must say so rather than raise out of the probe.
-    opened = "origin" in fs.view.points
+    opened = "find start" in fs.view.points
     if opened:
         with contextlib.redirect_stdout(io.StringIO()):
             fs.fake.type("lorem ")
@@ -2881,39 +2864,49 @@ for name, step in (("find_next", 1), ("find_prev", -1)):
           and len(FALLBACKS) == fallbacks and ("step", step) in s.v.calls,
           repr(s.v.calls))
 
+def type_from(s, text, start, reverse=False):
+    """A keystroke whose search starts at `start(s)`, read after our
+    on_modified laid the new suffix: Sublime's typing searching from
+    somewhere rule S does not put it (FakeFind's docstring)."""
+    s.widget.text = text
+    listener.on_modified(s.widget)
+    found = s.fake.search(start(s), reverse=reverse)
+    if found:
+        s.fake.land([found])
+
+
+def caret(s):
+    """The selection's larger end: the caret ctrl+i's incremental find
+    searches from, parked at the current set's end."""
+    return max(s.view.selection[0].a, s.view.selection[0].b)
+
+
 # R4, R5, R7: a find of Sublime's own between show_panel and the first
-# letter, under both models of where typing then starts.
-for follows in (False, True):
-    FakeFind.typing_from_last = follows
-    model = "typing from %s" % ("the last hit" if follows
-                                else "rule 1's origin")
-    s = Scene()                         # opened with a query: calibrated
-    with contextlib.redirect_stdout(io.StringIO()):
-        s.fake.type("lorem ")
-        settle()
-    check("reopened with a query, then a letter: no signal (%s, R4)" % model,
-          not F.fell_back(s.view), repr(FALLBACKS[-1:]))
-    s = Scene()
-    view2, v2 = tab(s.window)
-    reader_at(view2, v2)
-    listener.on_activated(view2)        # a tab switch with the panel up
-    with contextlib.redirect_stdout(io.StringIO()):
-        settle()
-        s.fake.type("lorem ")
-        settle()
-    check("a tab switch with the panel up, then a letter: no signal (%s, "
-          "R5)" % model, not F.fell_back(view2), repr(FALLBACKS[-1:]))
-    s = Scene()
-    s.window.run_command("show_panel", {"panel": "incremental_find"})
-    s.view.points["origin"] = max(s.view.selection[0].a,
-                                  s.view.selection[0].b)
-    s.fake.fresh = True                 # incremental find: from the caret
-    with contextlib.redirect_stdout(io.StringIO()):
-        s.fake.type("lorem ")
-        settle()
-    check("ctrl+i in the find field, then a letter: no signal (%s, R7)"
-          % model, not F.fell_back(s.view), repr(FALLBACKS[-1:]))
-FakeFind.typing_from_last = False
+# letter. (Until F-OPT a second model, typing from that find's hit, ran
+# beside this one; rule A measured where typing starts, and it is gone.)
+s = Scene()                         # opened with a query: calibrated
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("lorem ")
+    settle()
+check("reopened with a query, then a letter: no signal (R4)",
+      not F.fell_back(s.view), repr(FALLBACKS[-1:]))
+s = Scene()
+view2, v2 = tab(s.window)
+reader_at(view2, v2)
+listener.on_activated(view2)        # a tab switch with the panel up
+with contextlib.redirect_stdout(io.StringIO()):
+    settle()
+    s.fake.type("lorem ")
+    settle()
+check("a tab switch with the panel up, then a letter: no signal (R5)",
+      not F.fell_back(view2), repr(FALLBACKS[-1:]))
+s = Scene()
+s.window.run_command("show_panel", {"panel": "incremental_find"})
+with contextlib.redirect_stdout(io.StringIO()):
+    type_from(s, "lorem ", caret)   # incremental find: from the caret
+    settle()
+check("ctrl+i in the find field, then a letter: no signal (R7)",
+      not F.fell_back(s.view), repr(FALLBACKS[-1:]))
 # With a query in the field the calibration has disarmed rule 1 already.
 # The case only _panel_replaced covers: the panel opened on an empty field,
 # a first letter that did not land (step 0, item 6), and then ctrl+i, whose
@@ -2921,10 +2914,8 @@ FakeFind.typing_from_last = False
 s = Scene(query="")
 s.fake.type("l", lands=False)
 s.window.run_command("show_panel", {"panel": "incremental_find"})
-s.view.points["origin"] = max(s.view.selection[0].a, s.view.selection[0].b)
-s.fake.fresh = True
 with contextlib.redirect_stdout(io.StringIO()):
-    s.fake.type("lo")
+    type_from(s, "lo", caret)
     settle()
 check("ctrl+i after a first letter that did not land, then a letter: no "
       "signal (R7)", not F.fell_back(s.view), repr(FALLBACKS[-1:]))
@@ -3217,17 +3208,6 @@ check("and with a vim mode on, the prompt and the package",
 
 # -- the second review of step 6 -----------------------------------------------
 
-
-def type_from(s, text, start, reverse=False):
-    """A keystroke whose search starts at `start(s)`, read after our
-    on_modified laid the new suffix: Sublime's typing searching from
-    somewhere rule 1 does not say."""
-    s.widget.text = text
-    listener.on_modified(s.widget)
-    found = s.fake.search(start(s), reverse=reverse)
-    if found:
-        s.fake.fresh = False
-        s.fake.land([found])
 
 
 def outcome(s):
@@ -3818,22 +3798,33 @@ check("a KEYSTROKE with In Selection on lands in the current set",
       areas == [D.CURRENT], repr(areas))
 check("and rule 1 does not read that as the typed fallback signal",
       not F.fell_back(s.view) and not FALLBACKS, repr(FALLBACKS))
-# Not "In selection": a keystroke's landing in the park is find-as-you-
-# type's own with the option off too (the rig, 2026-11-13), so the line
-# would be a guess, and the search the reader sees is the coalesced one.
+# Not "In selection": a keystroke's landing in the park was find-as-you-
+# type's own with the option off too before the suffix was laid by
+# insert-then-erase (the rig, 2026-11-13; F-OPT), and _typed_in_park still
+# reads one so; the line would be a guess, and the search the reader sees
+# is the coalesced one.
 check("and it says the coalesced search's own line, not In selection",
       keyed_line(s) == "PdfPane: no match for 'lo'"
       and GONE not in STATUS,
       "keyed=%r said=%r" % (keyed_line(s), STATUS[-2:]))
 
 
-# Typing, In Selection OFF (the dev rig, 2026-11-13, job fa-isel, on 4213
-# and 4215): every keystroke after the first lands in the parked current
-# set, and master said "the search stayed inside the selection" 2 to 4
-# times per query -- a lie, class 1. Each way a query reaches the field is
-# run here, and each must (a) really land in the current set at least once,
-# or the check below it proves nothing; (b) say no In selection; and (c)
-# search what was typed, from the reader's page, with the options kept.
+# Typing, In Selection OFF. The dev rig, 2026-11-13, job fa-isel, on 4213
+# and 4215: every change that left two characters or more in the field
+# landed in the parked current set, and master said "the search stayed
+# inside the selection" 2 to 4 times per query -- a lie, class 1. That was
+# the in-place replace of the suffix carrying Sublime's start into the
+# current set (INFERRED, rule S); since the suffix is laid by insert-then-
+# erase (F-OPT) none is expected to land there, and none did on the rig
+# (le-rig8 S0-A: 284 of 284 later keystrokes in the prev set).
+# _typed_in_park stays the guard for one that does, so its rows plant the
+# start the replace carried there: each change that leaves two characters
+# or more searches from the park (type_from). Each way a query reaches the
+# field is run, and each must (a) really land in the current set at least
+# once, or the check below it proves nothing; (b) say no In selection; and
+# (c) search what was typed, from the reader's page, with the options
+# kept. The same typings through the fake's own start (rule S) follow: every
+# keystroke's landing in the prev set.
 class Areas:
     """decoys.decide, recorded: the area of each landing it was asked about,
     and whether it came right after a keystroke."""
@@ -3857,15 +3848,29 @@ class Areas:
         D.decide = self.real
 
 
-def human(s, texts):
-    for text in texts:                  # each keystroke's search runs
+def keyed(s, text):
+    """A keystroke, its search from the fake's own start (rule S)."""
+    s.fake.type(text)
+
+
+def from_park(s, text):
+    """A keystroke as the 2026-11-13 rig saw it before F-OPT's fix: a
+    change that leaves two characters or more searches from the park."""
+    if len(text) < 2:
         s.fake.type(text)
+    else:
+        type_from(s, text, lambda s: min(s.park()[0]))
+
+
+def human(s, texts, press=keyed):
+    for text in texts:                  # each keystroke's search runs
+        press(s, text)
         settle()
 
 
-def burst(s, texts):
+def burst(s, texts, press=keyed):
     for text in texts:                  # a tick apart, inside 180 ms
-        s.fake.type(text)
+        press(s, text)
         sublime.drain()
     settle()
 
@@ -3875,15 +3880,15 @@ TYPINGS = (
     # (searched and settled, not checked here), and the typing checked;
     # ctrl+a only selects the field's text, which changes nothing
     ("typed at a human pace into an empty field", "", [],
-     lambda s: human(s, ["l", "lo", "lor"])),
+     lambda s, press: human(s, ["l", "lo", "lor"], press)),
     ("typed in a burst into an empty field", "", [],
-     lambda s: burst(s, ["l", "lo", "lor"])),
+     lambda s, press: burst(s, ["l", "lo", "lor"], press)),
     ("typed at a human pace over the previous query", "lorem", [],
-     lambda s: human(s, ["i", "ip", "ips"])),
+     lambda s, press: human(s, ["i", "ip", "ips"], press)),
     ("typed in a burst after ctrl+a, a query typed before", "", ["d", "do"],
-     lambda s: burst(s, ["l", "lo", "lor", "lore"])),
+     lambda s, press: burst(s, ["l", "lo", "lor", "lore"], press)),
     ("pasted after ctrl+a, a query typed before", "", ["d", "do"],
-     lambda s: human(s, ["ipsum"])),
+     lambda s, press: human(s, ["ipsum"], press)),
 )
 for name, query, before, typing in TYPINGS:
     s = Scene(query=query)
@@ -3895,16 +3900,16 @@ for name, query, before, typing in TYPINGS:
     del STATUS[:]
     del FALLBACKS[:]
     with contextlib.redirect_stdout(io.StringIO()):
-        typing(s)
+        typing(s, from_park)
     areas.close()
     final = s.widget.text
-    check("%s: a keystroke landed in the current set" % name,
+    check("%s from the park: a keystroke landed in the current set" % name,
           areas.typed_current() >= 1, repr(areas.seen))
-    check("%s: and nothing says In selection" % name,
+    check("%s from the park: and nothing says In selection" % name,
           GONE not in STATUS
           and not BAR.reads(GONE, s.view), repr(STATUS))
-    check("%s: the query is searched from the reader's page, the "
-          "options kept, and no fallback" % name,
+    check("%s from the park: the query is searched from the reader's page, "
+          "the options kept, and no fallback" % name,
           s.v.calls and s.v.calls[-1] == ("start", final, stored, READER)
           and not any(c[0] == "step" for c in s.v.calls)
           and F.options(s.window) == stored
@@ -3912,10 +3917,40 @@ for name, query, before, typing in TYPINGS:
           and not FALLBACKS and not F.fell_back(s.view),
           "%r %r %r" % (s.v.calls[-2:], keyed_line(s), FALLBACKS))
 
+# The same typings through the fake's own start (F-OPT, rule S; INFERRED
+# from landings, measured on the suffix laid by insert-then-erase in
+# le-rig8 S0-A, 380 of 380 typed landings): every keystroke's landing lies
+# in the prev set, none in the current set, and each reads the options it
+# was typed with. Red under the suffix replaced in place again.
+p1_typed = []
+for name, query, before, typing in TYPINGS:
+    s = Scene(query=query)
+    searches_out_loud(s)
+    stored = F.options(s.window)
+    with contextlib.redirect_stdout(io.StringIO()):
+        human(s, before)
+    areas = Areas()
+    del STATUS[:]
+    del FALLBACKS[:]
+    with contextlib.redirect_stdout(io.StringIO()):
+        typing(s, keyed)
+    areas.close()
+    typed_areas = [area for area, typed in areas.seen if typed]
+    final = s.widget.text
+    if not (typed_areas and set(typed_areas) == {D.PREV}
+            and GONE not in STATUS and F.options(s.window) == stored
+            and s.v.calls and s.v.calls[-1] == ("start", final, stored,
+                                                READER)
+            and not FALLBACKS and not F.fell_back(s.view)):
+        p1_typed.append("%s: %r %r %r" % (name, areas.seen, s.v.calls[-1:],
+                                          FALLBACKS))
+check("typed through the find start: every keystroke's landing in the prev "
+      "set, the options kept", not p1_typed, "; ".join(p1_typed))
+
 # A paste as the FIRST change after the panel opened on the previous query
 # (the calibration's landing just made): measured landing in the current
-# set too (fa-isel's arm c, fa-isel2), a route this fake's type() does not
-# take by itself, so the search starts from the park here.
+# set too before F-OPT's fix (fa-isel's arm c, fa-isel2), so the search
+# starts from the park here, as in the rows above.
 s = Scene(query="lorem")
 searches_out_loud(s)
 stored = F.options(s.window)
@@ -4612,6 +4647,257 @@ check("NOTHING_TO_REPLACE says who is talking",
       P.NOTHING_TO_REPLACE.startswith("PdfPane: "), P.NOTHING_TO_REPLACE)
 check("and so does the swap's own message",
       P.SWAPPED_FOR_FIND.startswith("PdfPane: "), P.SWAPPED_FOR_FIND)
+
+
+# -- F-OPT: the panel's options read after a keystroke ----------------------
+#
+# docs/PLAN.md, F-OPT (design rev 2.3, ~/.claude-scratch/pdfpane/fopt/
+# design.md, section 8). The dev rig (le-rig4, le-rig6) found a toggle after
+# a keystroke unread, and a deletion reading options nobody set: the
+# in-place replace of the suffix carried Sublime's find start deep into the
+# current set (INFERRED, rule S). The suffix on its own line is now laid by
+# insert-then-erase, which sends that start to the suffix's first
+# character, where every toggle reads (le-rig8 S0-A). "Read" means what the
+# reader can check: PdfPane's options equal the buttons (the fake's), Find
+# All's header names exactly them, and Enter searches with them. Regex for
+# a query without metacharacters is the known limit, so the regex rows use
+# `t.e`. Each step settles, as a person's pace does, unless it ends in "!".
+
+F_KEYS = {"case": "toggle_case_sensitive", "whole_word": "toggle_whole_word",
+          "regex": "toggle_regex"}
+TYPE_THE = [("type", "t"), ("type", "th"), ("type", "the")]
+TYPE_TE = [("type", "t"), ("type", "t."), ("type", "t.e")]
+
+
+def f_step(s, step):
+    kind, arg = step[0].rstrip("!"), (step[1:] or (None,))[0]
+    if kind == "type":
+        s.fake.type(arg)
+    elif kind == "key":                 # the toggle's key: a command first
+        s.window.run_command(F_KEYS[arg])
+        s.fake.toggle(arg)
+    elif kind == "click":               # the button: no command at all
+        s.fake.toggle(arg)
+    elif kind == "enter":
+        P.PdfPaneFindStepCommand(s.widget).run(None, forward=True)
+    elif kind == "shift+enter":
+        P.PdfPaneFindStepCommand(s.widget).run(None, forward=False)
+    elif kind == "find":                # the Find button
+        s.fake.button("find_next")
+    elif kind == "tab and back":        # a click on the tab, then the field
+        listener.on_activated(s.view)
+        listener.on_activated(s.widget)
+    elif kind == "reopen":              # Escape twice, ctrl+f
+        s.window.run_command("hide_panel", {"cancel": True})
+        P.PdfPaneFindCommand(s.view).run(None)
+    else:
+        raise ValueError(step)
+    if not step[0].endswith("!"):
+        settle()
+
+
+def f_bits(flags):
+    return "".join(c if on else "." for c, on in
+                   zip("RCW", (flags.regex, flags.case, flags.whole_word)))
+
+
+def f_read(s):
+    """After a route: '' when the reader reads the buttons' options
+    everywhere, else what differs. Find All first (it moves no host), then
+    Enter."""
+    want = s.fake.options
+    got = F.options(s.window)
+    del s.v.calls[:]
+    s.fake.button("find_all")
+    settle()
+    listed = ("list",) in s.v.calls
+    header = F.matches._flag_words(s.v.search.flags) if s.v.search else None
+    P.PdfPaneFindStepCommand(s.widget).run(None, forward=True)
+    settle()
+    enter = s.v.search.flags if s.v.search else None
+    if got == want and listed and header == F.matches._flag_words(want) \
+            and enter == want:
+        return ""
+    return "buttons %s PdfPane %s header %r enter %s%s" % (
+        f_bits(want), f_bits(got), header, enter and f_bits(enter),
+        "" if listed else " (nothing listed)")
+
+
+def f_route(steps, read_after, query=""):
+    """`steps` from a panel opened on `query`, read after each step whose
+    index is in `read_after`, each in a scene of its own (Enter moves the
+    host): the misreadings, as 'step: what differs'."""
+    wrong = []
+    for at in read_after:
+        s = Scene(query=query)
+        with contextlib.redirect_stdout(io.StringIO()):
+            for step in steps[:at + 1]:
+                f_step(s, step)
+            said = f_read(s)
+        if said:
+            wrong.append("after %s: %s" % ("/".join(
+                str(x) for x in steps[at]), said))
+    return wrong
+
+
+# F1: typed letter by letter, each keystroke settled; ON, a letter, OFF.
+for flag, typed, more in (("case", TYPE_THE, "then"),
+                          ("whole_word", TYPE_THE, "then"),
+                          ("regex", TYPE_TE, "t.en")):
+    for via in ("key", "click"):
+        steps = typed + [(via, flag), ("type", more), (via, flag)]
+        wrong = f_route(steps, (len(typed), len(steps) - 1))
+        check("F1 %r typed, %s ON by %s, a letter, OFF: read"
+              % (typed[-1][1], flag, via), not wrong, "; ".join(wrong))
+
+# F1b: the typing window -- the toggle before the keystroke's coalesced
+# search, read through the typed branch. Headless only: no rig row has
+# placed a toggle within 0.18 s of a keystroke (PLAN's 2026-11-13
+# declaration stands).
+for flag, typed in (("case", TYPE_THE), ("whole_word", TYPE_THE),
+                    ("regex", TYPE_TE)):
+    for via in ("key", "click"):
+        steps = typed[:-1] + [("type!", typed[-1][1]), (via, flag)]
+        s = Scene(query="")
+        with contextlib.redirect_stdout(io.StringIO()):
+            for step in steps[:-1]:
+                f_step(s, step)
+            del F.TRACE[:]              # capped at TRACE_MAX: no index
+            typing = F._state(s.window).typing
+            f_step(s, steps[-1])
+            lines = [t for t in F.TRACE if t.startswith("landing")]
+            said = f_read(s)
+        typed_read = bool(lines) and "right after a keystroke; options now" \
+            in lines[-1]
+        check("F1b %r typed, %s ON by %s inside the typing window: read "
+              "through the typed branch" % (typed[-1][1], flag, via),
+              typing and typed_read and not said,
+              "typing=%r %r %s" % (typing, lines[-1:], said))
+
+# F2: deletions, nothing toggled: the options stay all off.
+wrong = []
+for steps in (TYPE_THE + [("type", "th")],
+              [("type", "T"), ("type", "Th"), ("type", "The"), ("type", "Th")],
+              [("type", "a"), ("type", "an"), ("type", "and"), ("type", "an")],
+              TYPE_THE + [("type", "te")]):
+    wrong += f_route(steps, (len(steps) - 1,))
+check("F2 Backspace on the/The/and, mid-word on the -> te: all off, the "
+      "header without brackets", not wrong, "; ".join(wrong))
+
+# F3: the host moved by Enter (5 -> 9) or shift+Enter (5 -> 1), then a
+# toggle: read, the fake wrapping. The route's proof is the host's page.
+for name, move, page in (("Enter", "enter", HIT[1]),
+                         ("shift+Enter", "shift+enter", HIT[-1])):
+    steps = TYPE_THE + [(move,), ("key", "case")]
+    s = Scene(query="")
+    with contextlib.redirect_stdout(io.StringIO()):
+        for step in steps[:-1]:
+            f_step(s, step)
+    moved_to = s.v.host_page
+    wrong = f_route(steps, (len(steps) - 1,))
+    check("F3 'the' typed, %s (host %d -> %d), case ON: read"
+          % (name, READER, page), moved_to == page and not wrong,
+          "host %r; %s" % (moved_to, "; ".join(wrong)))
+
+# F4: the next hit on the host's own page, as on the rig (le-rig6
+# Q2-findbtn), so a Find click leaves the host where it is.
+real_next = HIT[1]
+HIT[1] = READER
+for name, between in (("the Find button", ("find",)),
+                      ("a click on the tab and back", ("tab and back",))):
+    steps = TYPE_THE + [between, ("key", "case")]
+    wrong = f_route(steps, (len(steps) - 1,))
+    check("F4 'the' typed, %s, case ON: read" % name, not wrong,
+          "; ".join(wrong))
+HIT[1] = real_next
+
+# F8: le-rig6's Q1 route -- ON, reopen (the calibration reads it), a
+# letter, OFF -- by key and by click; read at the ON and the OFF step.
+for flag in ("case", "whole_word"):
+    for via in ("key", "click"):
+        steps = TYPE_THE + [(via, flag), ("reopen",), ("type", "then"),
+                            (via, flag)]
+        wrong = f_route(steps, (len(TYPE_THE) + 1, len(steps) - 1))
+        check("F8 'the', %s ON by %s, reopen, 'then', OFF: read" % (flag, via),
+              not wrong, "; ".join(wrong))
+
+
+# F6: the fake's fidelity. With the old in-place replace planted, the fake
+# lands where le-rig6 measured on 39f0839, relative to the suffix's start,
+# and the wiring reads what the rig read there: case ON an anomaly kept,
+# whole word and regex ON strays, Backspace case + whole word. Red when the
+# fake's toggle starts from rule 1's origin, or its points move by the trim
+# diff instead of rule S's map.
+def in_place(self, page, text, owner):
+    """Viewer._set_suffix's same-line branch as it was before F-OPT: one
+    in-place splice. Every other case goes to the real method."""
+    if not text or "\n" in text or self._host is None \
+            or self._host[0] != page:
+        return F_REAL_SET_SUFFIX(self, page, text, owner)
+    self.ensure_buffer()
+    if self._host is None or self._host[0] != page:
+        return F_REAL_SET_SUFFIX(self, page, text, owner)
+    old = self.suffix_region()
+    if not self._splice(page, old.begin(), old.end(), text):
+        self._rewrite_buffer("a splice of the host line did not take")
+        return None
+    self._host = (page, text)
+    self._shared.owner = owner if owner is not None else self.view.id()
+    region = sublime.Region(old.begin(), old.begin() + len(text))
+    for view in self._buffer_views():
+        view.fold(region)
+    return region
+
+
+def f_landed(s):
+    """The relative span of every landing of the fake, as it lands."""
+    spans = []
+    real_land = s.fake.land
+
+    def land(regions):
+        start = s.v.suffix_region().begin()
+        spans.append((regions[0][0] - start, regions[0][1] - start))
+        return real_land(regions)
+    s.fake.land = land
+    return spans
+
+
+F_REAL_SET_SUFFIX = V.Viewer._set_suffix
+V.Viewer._set_suffix = in_place
+fidelity = []
+for name, steps, want, reading in (
+        ("C-the typed", TYPE_THE, [(3, 4), (66, 68), (79, 82)], None),
+        ("case ON", TYPE_THE + [("key", "case")], [(85, 88)], "anomaly"),
+        ("whole word ON", TYPE_THE + [("key", "whole_word")], [(79, 82)],
+         "stray"),
+        ("t.e regex ON", TYPE_TE + [("key", "regex")], [(150, 153)], "stray"),
+        ("Backspace", TYPE_THE + [("type", "th")], [(34, 36)], ".CW"),
+        ("Q1 OFF", TYPE_THE + [("key", "case"), ("reopen",), ("type", "then"),
+                               ("key", "case")], [(86, 90)], None)):
+    s = Scene(query="")
+    with contextlib.redirect_stdout(io.StringIO()):
+        for step in steps[:-len(want)]:
+            f_step(s, step)
+        spans = f_landed(s)
+        del F.TRACE[:]                  # capped at TRACE_MAX: no index
+        for step in steps[-len(want):]:
+            f_step(s, step)
+    line = ([t for t in F.TRACE if t.startswith("landing")] or [""])[-1]
+    if reading == "anomaly":
+        read = "anomaly=True" in line and F.options(s.window) == T.PLAIN
+    elif reading == "stray":
+        read = ": stray --" in line and F.options(s.window) == T.PLAIN
+    elif reading == ".CW":
+        read = F.options(s.window) == T.Flags(case=True, whole_word=True)
+    else:
+        read = True
+    if spans != want or not read:
+        fidelity.append("%s: %r, want %r; %s %s" % (
+            name, spans, want, f_bits(F.options(s.window)), line[:90]))
+V.Viewer._set_suffix = F_REAL_SET_SUFFIX
+check("F6 the fake on the in-place replace lands at le-rig6's spans, and "
+      "the wiring reads what the rig read", not fidelity,
+      "; ".join(fidelity))
 
 
 # ======================================================================

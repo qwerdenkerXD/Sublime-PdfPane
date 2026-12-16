@@ -149,16 +149,19 @@ job in flight — that is how the links race above was reproduced.
   (strays, calibration, clones, two windows, a reload); what a tab on the
   prompt then does, and the palette entry that brings the panel back;
   below build 4149 and a vim mode; a landing in the current set, which a
-  press says "In selection" on and typing never does (the fake types as
-  the dev rig measured on 2026-11-13, later letters into the park); the
+  press says "In selection" on and typing never does (the fake's one find
+  start follows rule S, so its typing lands in the prev set, as the dev
+  rig measured on the suffix laid by insert-then-erase, le-rig8; the rows
+  of a keystroke's landing in the current set plant the park start the old
+  in-place replace carried there, as the rig saw on 2026-11-13); F-OPT's
+  rows, the panel's toggles read after typing, by key and by click; the
   replace panel, find_under and friends, the fold commands, copy and cut;
   Edit > Undo from the menu repaired and the decoys laid again, clones in
   one window and in two; and a restored suffix, folded or not. And the
   review of step 6's false fallbacks: the reader's wheel, a zoom, a
   refit or a reload during a restore after every kind of event, a Find
   click before the first keystroke landed, the first letter after a
-  find of Sublime's own under both models of where typing then starts
-  (`FakeFind.typing_from_last`), and ctrl+i in the field -- none of
+  find of Sublime's own, and ctrl+i in the field -- none of
   them may send a tab to the prompt. And what PdfPane: Status says about
   it (step 7): the prompt and its reason for a tab a signal sent there,
   each tab's own evidence, two tabs included, the build, and a vim mode. And
@@ -170,8 +173,11 @@ job in flight — that is how the links race above was reproduced.
   put the view; find_resources is asked on activation only; escape
   disarms rule 1.
 - `buffer_view.py` is not a probe: it is the view those checks need, with a
-  real buffer whose `replace` moves phantoms, folds, the selection and
-  named points the way the editor was measured moving them, and clones of
+  real buffer whose `replace` moves phantoms, folds and the selection the
+  way the editor was measured moving them, and its named points (FakeFind's
+  find start) by rule S's map, inferred from the dev rig's landings, a
+  point at an insertion point pushed past the new text (le-rig8 S0-D6),
+  and clones of
   it (`clone()`: two views on one buffer, as File ▸ New View into File
   makes), with folds kept by the buffer or, in a second mode, by each view (a fold that
   keeps its start through a replace would let a missing refold pass), a

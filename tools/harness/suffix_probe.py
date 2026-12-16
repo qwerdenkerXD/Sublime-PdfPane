@@ -293,6 +293,25 @@ for first, second in (("qlorem", "qlorem ipsum dolor"),
 check("X1 a re-lay on its own line leaves a point inside the old suffix at s",
       not x1, "%d off: %s" % (len(x1), "; ".join(x1[:3])))
 
+# X4: the fake's fidelity at an insertion point. le-rig8 S0-D6: with Wrap
+# off, a first letter after the field was emptied, and a toggle after an
+# opening away from the host, made no landing where a start left at the
+# insertion point predicts one; INFERRED, Sublime pushes such a point past
+# the inserted text. BufferView's named points follow that; a point at an
+# erase's start stays.
+xv = make(N)
+xv.set_suffix(2, "qlorem")
+erase_start = xv.line_start(2)
+xv.view.points["erase start"] = erase_start
+xv.view.points["insertion"] = xv.line_start(4)
+region = xv.set_suffix(4, "abc")    # the old host emptied, " abc" at L
+check("X4 a point where the host move inserts is pushed past the new text; "
+      "one at the erase's start stays",
+      xv.view.points["insertion"] == region.end()
+      and xv.view.points["erase start"] == erase_start,
+      "%r (end %d), %r (%d)" % (xv.view.points["insertion"], region.end(),
+                                xv.view.points["erase start"], erase_start))
+
 # -- what is not ours ------------------------------------------------------
 
 text = view.text

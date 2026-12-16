@@ -36,11 +36,21 @@ it takes the case that would hurt:
     decoder's own tests land with, with rule 6's quirk (LITERAL|WHOLEWORD
     finds nothing). UNREAL BY CONSTRUCTION: Python's `re`, not Sublime's
     engine, whose one check is in docs/VERIFY.md.
-  * The selection and the named `points` (a probe's stand-in for the points
-    Sublime keeps itself, rule 1's origin and its last landing) move through
-    an edit like a phantom does. Round 19 measured that for phantoms and
-    folds only; step 0, item 9 found both readings of a point at a replaced
-    region's start reproducing the same landings.
+  * The selection moves through an edit like a phantom does (round 19
+    measured that for phantoms and folds only).
+  * The named `points` (a probe's stand-in for the points Sublime keeps
+    itself: FakeFind's find start, and its last landing) move by rule S's
+    map, INFERRED from the dev rig's landings (le-rig4, le-rig6, le-rig8;
+    the points themselves are never seen), with a..b the edit's own region
+    and delta its length change: a point before a stays, and so does one at
+    a when the edit erases or replaces text (a < b); a point exactly at an
+    insertion point (a == b) is pushed past the inserted text, which
+    follows le-rig8 S0-D6 (a first letter and a toggle made no landing with
+    Wrap off where a point left at the insertion point predicts one; the
+    push is INFERRED from those no-landings); any other point goes to
+    max(a, p + delta). So an in-place replace carries a point inside it by
+    the length change, deep into the new text, and an erase sends it to
+    the erase's start.
   * A change of the selection calls `selection.changed()`, once per
     clear() or add() and once per edit or fold that moved it: Sublime's
     on_selection_modified. When and how is unmeasured, so a probe can have
@@ -545,13 +555,22 @@ class BufferView(Phantoms):
                 return point + delta
             return start
 
+        def carried(point):
+            # Rule S's map for the named points (the module's docstring):
+            # the edit's own region, no diff.
+            if point < a or (point == a and a < b):
+                return point
+            if point == a:
+                return point + len(text)        # pushed (le-rig8 S0-D6)
+            return max(a, point + delta)
+
         # The buffer's phantoms, once: every view of it shows them.
         at = self.store.phantoms.at
         for phantom_id, point in at.items():
             at[phantom_id] = moved(point)
         for view in list(self.store._views):
             for name, point in view.points.items():
-                view.points[name] = moved(point)
+                view.points[name] = carried(point)
             view._move_selection(moved)
         # Every view's folds when they are its own, the buffer's once.
         for view in ([self] if not self.store.per_view
