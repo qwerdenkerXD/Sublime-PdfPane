@@ -150,7 +150,7 @@ buttons' pixels, PdfPane's options, Enter's flags and Find All's header.
   | the fake's push at an insertion point back to "stays" | X4 only (so the push alone changes no findui_probe verdict) |
   | FakeFind's toggle back to rule 1's origin | F6 |
   | the fake's points back to the trim diff | F6, X4 |
-  | the fake's points not moved by edits | F3 (shown on findui_probe's F-OPT section alone: the whole probe stops earlier, in a row whose fallback empties the suffix), X1, X4 |
+  | the fake's points not moved by edits | F1, F1b, F3, F4, F6, F8 (shown on findui_probe's F-OPT section alone: the whole probe stops earlier, in a row whose fallback empties the suffix), X1, X4 |
   | `buffer_is_ours()` no longer comparing the host line's text | X3's same-length row |
   | the research starts emptied to the current set's start alone; a prev-set landing going on from the last landing read as Find going on | D1, each |
   | `moved()` pushing a point at an insertion point | D3 |
@@ -464,7 +464,7 @@ Sorted with him on 2026-12-15 ("ok, do it"): small fixes now, measurements befor
       `three` do not;
     - the start rules, against every landing: a keystroke's search starts at the old park's begin moved by Sublime
       through the suffix's replace (380 of 380); a toggle where the last keystroke's search started (64 of 76), or at
-      a selection PdfPane set since the last landing (76 of 76 together; the rig agent's inference). Sublime moves
+      a selection PdfPane set since the last landing (76 of 76 together; the rig agent's inference, refuted since: see F-OPT). Sublime moves
       every point after the suffix's start by the length change, clamped at that start (372 of 372).
 
 ## The Windows-status wording: a native status in hex wherever a run ends, and in the JavaScript check (winstatus)  *(built 2026-12-14, branch `winstatus`)*

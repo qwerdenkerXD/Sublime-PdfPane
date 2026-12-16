@@ -1798,10 +1798,12 @@ def landed(view):
     before = place.remembered_position()
     if not typed:
         # A find of Sublime's own came between show_panel and the first
-        # keystroke -- our calibration, a button. Whether the keystroke's
-        # search then starts at rule 1's origin or at that find's hit is
-        # unmeasured, so rule 1 no longer predicts it (review of step 6,
-        # R4 and R5).
+        # keystroke -- our calibration, a button. The keystroke's search
+        # then starts at neither rule 1's origin nor that find's hit but
+        # where rule S puts Sublime's one find start (INFERRED; the landings
+        # after a reopen's calibration are measured, le-rig6 Q1 and le-rig8
+        # S0-A), so rule 1 no longer predicts it (review of step 6, R4 and
+        # R5; docs/PLAN.md, F-OPT).
         tab.rule1 = False
     # A landing in the current set says nothing about rule 1: In
     # Selection's (`anomaly`), or a keystroke's own (`typed_park`, which

@@ -4813,7 +4813,8 @@ for name, between in (("the Find button", ("find",)),
 HIT[1] = real_next
 
 # F8: le-rig6's Q1 route -- ON, reopen (the calibration reads it), a
-# letter, OFF -- by key and by click; read at the ON and the OFF step.
+# letter, OFF -- by key and by click; read after the reopen's calibration
+# and at the OFF step.
 for flag in ("case", "whole_word"):
     for via in ("key", "click"):
         steps = TYPE_THE + [(via, flag), ("reopen",), ("type", "then"),

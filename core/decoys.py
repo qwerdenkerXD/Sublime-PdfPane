@@ -909,8 +909,9 @@ def moved(point, a, b, length):
     set_suffix inserts at a line start (a host move, an opening away from
     the host, the first letter into an empty field); a wrap-on search lands
     the same from there as from past the suffix (only empty lines and the
-    host space lie between, INFERRED), and with Wrap off the rig made no
-    landing there at all. So the
+    host space lie between, INFERRED) -- unless its regex can match a
+    newline (`\\s`, `\\W`, `[^x]`), which can stop on an empty line first --
+    and with Wrap off the rig made no landing there at all. So the
     difference is kept, not modelled. The other reading of a point at the
     start, pushed past the new text, reproduced the same landings in step 0
     item 9, so one was kept; S0-D6 is the rig's answer for Wrap off.
