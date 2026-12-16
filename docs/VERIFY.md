@@ -1177,7 +1177,9 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
 - [ ] **(macOS) LX3, Sublime's own read of your login profile, and PdfPane with none of its own** (part 2 §L.A; texts:
       LA-none, LA-synctex-none, CD-tex). PdfPane asks no login shell of its own on any OS: on macOS it relies on
       Sublime reading your login shell's environment when it starts (SublimeHQ's changelog, fetched, not measured on a
-      Mac). This box measures that, and it is a 1.0 gate. Setup: Poppler installed (`brew install poppler`);
+      Mac). This box measures that. It is a check, not a 1.0
+      gate: where Sublime does not read the profile, PdfPane's box says mutool was not found and points to PdfPane:
+      Choose the tools…. Setup: Poppler installed (`brew install poppler`);
       `brew install mupdf-tools && brew unlink mupdf-tools`; in a terminal, `brew --prefix mupdf-tools` prints a
       folder F: add `export PATH="F/bin:$PATH"`, with F written out, to `~/.zprofile` (to `~/.bash_profile` if your
       login shell is bash); quit Sublime (⌘Q). (a) Open Sublime from the Dock, and in its console type
@@ -1188,8 +1190,8 @@ Zugriff verweigert" (PLAN *Cross-platform fixes, part 1*, *On the dev rig (v33)*
       mutool on the PATH Sublime started with or in /opt/homebrew/bin, /usr/local/bin, /opt/local/bin or /usr/bin."
       (if G1 noted box b before, no box shows; the bar then ends "-- no mutool found"). Nothing names a login shell or
       profile. (d) Undo the `sleep`, the export and the unlink. **Send:** the three PATH lines; every console line
-      Sublime itself wrote about the shell or its environment in (c); the box text of (c). If (a) lacks F/bin, your
-      answer to question 3 (PdfPane asks no login shell) comes back to you with this result.
+      Sublime itself wrote about the shell or its environment in (c); the box text of (c). If (a) lacks F/bin, a
+      Mac user whose mutool only the profile names sees (c)'s box once and sets the path.
 - [ ] **(Linux) (macOS) FQ2, findpdf's list with `&`, `<`, `>` and two spaces in a path** (part 2 §Q; texts: FP-esc).
       Setup (the folder's name has two spaces between `>` and `two`): `mkdir 'x<y&z>  two' && cd 'x<y&z>  two'`, with
       a small `main.tex`; `pdflatex -synctex=1 main.tex`;

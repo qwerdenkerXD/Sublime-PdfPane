@@ -1222,7 +1222,9 @@ message is always fixed); no timers, never over 2 s, no modes.
   `_run_login_shell` are gone, and `find_tool` loses `probe_login_shell`: on every OS the native search is the bare
   name on the PATH Sublime started with, then `_candidate_dirs`, and nothing in core/ starts a login shell. On macOS
   Sublime itself reads the login shell's environment when it starts (SublimeHQ's changelog, builds 3143/3170/4180;
-  fetched, not measured on a Mac: VERIFY LX3, a 1.0 gate). The candidate folders and PdfPane: Choose the tools… stay.
+  fetched, not measured on a Mac: VERIFY LX3, a check, not a 1.0 gate -- where Sublime does not, PdfPane's box says mutool
+  was not found and points to PdfPane: Choose the tools…, which is why he dropped the login shell (his words 2026-12-16:
+  "if it's not found, the user will get a popup indicating to set the path")). The candidate folders and PdfPane: Choose the tools… stay.
   No text PdfPane's code shows changes; README (a macOS paragraph), install.txt and the settings comment say Sublime
   reads the login profile, and name no shell file. The login-shell guard stays (the coordinator's call); it refuses
   the login spellings it knows, not every one (*the review's fixes* below), and the LA rows' record is what catches
@@ -1405,8 +1407,8 @@ B4's neighbour (class 3, one line; the coordinator's call):
 the coordinator keeps wanted: a Windows crash code reading "Install mutool" is a lying message); (Linux) G1 (a) and G5 name the five
 folders; the "clipped?" boxes run once more with the longest new phrase. LX3, FQ2 and FQ-sp are added; G4 is
 rewritten for §K (its arms (b′), (b″) and (c′) added; (c′) is B4's check on a Mac), and K0 is answered (v38). FQ-sp found the collapse (v38); its rerun on §Q's spaces works (v39, fbeaaf2: two spaces 7 px, five 16, a tab 4 =
-the control's), and FQ2's two spaces should show as two. LX3 (Sublime's own read of the login profile) folds LA1 in and is a 1.0 gate: a red (a)
-sends question 3 back to him. The rest also adds [dev rig] K0 (the premise of §K) and rewrites (macOS) G1 (d)
+the control's), and FQ2's two spaces should show as two. LX3 (Sublime's own read of the login profile) folds LA1 in and is a check, not a 1.0 gate: a red (a)
+shows the box that points to Choose the tools… (his reason for the drop, 2026-12-16; §L.A). The rest also adds [dev rig] K0 (the premise of §K) and rewrites (macOS) G1 (d)
 (either launch text, by the PATH he sends). README says a user-prefix mutool is found only when none comes first,
 and that `"mutool_path"` is always preferred. Step (e) adds [dev rig] F10 (a mutool.exe missing a DLL first on the
 PATH, a set path to it, and a crashing one; the coordinator's call), run after landing; answered on the dev rig on
@@ -1414,8 +1416,8 @@ PATH, a set path to it, and a crashing one; the coordinator's call), run after l
 
 **Calls of the rest** (the coordinator's, made on his behalf; his to overrule; spec §9; the §K-only calls are listed
 after C32):
-- **C1.** The drop is built now, not after LX3; LX3 stays as the evidence in his Mac phase and as a 1.0 gate, and a
-  red LX3 sends question 3 back to him. Premise checked: his answer was given knowing LX3 was open. Keeping master's
+- **C1.** The drop is built now, not after LX3; LX3 stays as a check in his Mac phase, not a 1.0
+  gate: a red LX3 shows the box that points to Choose the tools… (his reason for the drop, 2026-12-16; §L.A). Premise checked: his answer was given knowing LX3 was open. Keeping master's
   darwin step meanwhile kept its known faults, and there are no users before 1.0.
 - **C2.** The login-shell guard (clipboard_guard `check_shell`) stays, though core/ starts no shell: it makes the
   reverts safe to run, and it keeps any future code from running his profile. (Narrowed by the review's fixes: it
