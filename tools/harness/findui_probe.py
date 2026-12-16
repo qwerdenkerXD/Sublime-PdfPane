@@ -414,6 +414,11 @@ class Window:
             self.panel = args["panel"]
             if self.panel == "find":
                 self.fake.opened()
+                # The field's whole text selected, as show_panel selects it
+                # (le-rig8 S0-F; le-rig11 S0-RESHOW (k): (3, 3) -> (0, 3)).
+                field = self.fake.widget
+                field.sel().clear()
+                field.sel().add(sublime.Region(0, len(field.text)))
                 if up and self.wrap and not before:
                     # W0-a(ii), W0-c: Wrap OFF -> ON with the panel already
                     # up re-searches once, from the find start show_panel
@@ -467,7 +472,31 @@ class Widget:
     def settings(self): return self._s
     def size(self): return len(self.text)
     def substr(self, region): return self.text[region.begin():region.end()]
-    def sel(self): return []
+
+    # The field's selection (fopt-save's keep_field reads and puts it
+    # back): a caret after the text until something sets it -- show_panel
+    # selects the whole text (Window.run_command), FakeFind.type leaves the
+    # caret after what it typed, a click places one (f_step "field click").
+    _selection = None
+
+    def sel(self):
+        if self._selection is None:
+            self._selection = WidgetSel([sublime.Region(len(self.text))])
+        return self._selection
+
+    def caret(self, point):
+        """A caret at `point`, as a click in the field places one."""
+        self.sel().clear()
+        self.sel().add(sublime.Region(point))
+
+    def selected(self):
+        return [(r.a, r.b) for r in self.sel()]
+
+
+class WidgetSel(list):
+    """A widget's Selection: clear and add, as sublime.Selection's."""
+    def clear(self): del self[:]
+    def add(self, region): self.append(region)
 
 
 class FakeFind:
@@ -499,10 +528,19 @@ class FakeFind:
     click's own re-search has no known rule (le-rig8 s0a: ON -> OFF 8 of
     16, OFF -> ON 16 of 16 but always after an unread alt+c).
 
-    Not modelled: the two measured exceptions to rule S that have no known
+    A save (lose_start(), the f_step "pre-save"): until the next
+    show_panel or field change, a toggle re-searches from the view
+    selection's begin. That is one start consistent with le-rig8's four
+    save rows, whose toggles after the relay landed in the current set
+    (S0-SAVE(b), S0-D6(c), S0-D7, S0-D7w): INFERRED, H-T; an untracked copy
+    taken at the save (H-S) fits them too, and neither is a mechanism. That
+    opened() re-takes the start after a save is the relay's re-show's
+    premise (fopt-save), built in here: le-rig11 S0-RESHOW measured it for
+    Sublime's own show_panel, R-SAVE measures PdfPane's.
+
+    Not modelled: the measured exception to rule S that has no known
     mechanism -- S0-D9's read after the host went back twice and then
-    forward, and the current-set landing of a toggle after a save's relay
-    (le-rig8) -- nor, with Wrap off, D5's second toggle and D6(b). A
+    forward -- nor, with Wrap off, D5's second toggle and D6(b). A
     mechanism made up for them would be a guess. Nothing here knows what
     PdfPane is.
     """
@@ -516,6 +554,7 @@ class FakeFind:
         self.applied_late = False       # the landing itself waits that long
         self.drop_events = 0            # landings whose event never comes
         self.poll_first = False         # the poll ticks before the handler
+        self.lost = set()               # view ids whose start a save took
 
     def view(self):
         return F.target_of(self.window)
@@ -581,12 +620,20 @@ class FakeFind:
         else:
             view.selection.tell()
 
+    def lose_start(self):
+        """A save: until the next opened() or type(), a toggle re-searches
+        from the selection's begin (INFERRED, H-T; the class docstring)."""
+        view = self.view()
+        if view is not None:
+            self.lost.add(view.id())
+
     def opened(self):
         """show_panel: the find start at the selection's begin."""
         view = self.view()
         if view is not None:
             sel = view.selection[0]
             view.points["find start"] = min(sel.a, sel.b)
+            self.lost.discard(view.id())
 
     def research(self):
         """Sublime's re-search of the field's query from the find start,
@@ -598,7 +645,11 @@ class FakeFind:
         if view is None:
             return
         sel = view.selection[0]
-        found = self.search(view.points.get("find start", max(sel.a, sel.b)))
+        if view.id() in self.lost:
+            found = self.search(min(sel.a, sel.b))
+        else:
+            found = self.search(view.points.get("find start",
+                                                max(sel.a, sel.b)))
         if found:
             self.land([found])
 
@@ -639,6 +690,17 @@ class FakeFind:
             **{flag: not getattr(self.options, flag)})
         self.research()
 
+    def keystroke(self, chars):
+        """`chars` typed into the field where its selection is: a selected
+        range replaced, at a caret inserted, the caret left after them; then
+        what type() does with the new text. type() itself sets the whole
+        text, which every row before fopt-save passes."""
+        text = self.widget.text
+        region = self.widget.sel()[0]
+        lo, hi = min(region.a, region.b), max(region.a, region.b)
+        self.type(text[:lo] + chars + text[hi:])
+        self.widget.caret(lo + len(chars))
+
     def type(self, text, lands=True):
         """A change of the field: the find start taken from the selection
         first, then PdfPane's on_modified (whose splices move it), then the
@@ -646,8 +708,10 @@ class FakeFind:
         first keystroke into an empty field never landed (step 0, item 6)."""
         view = self.view()
         self.widget.text = text
+        self.widget.caret(len(text))
         sel = view.selection[0]
         view.points["find start"] = min(sel.a, sel.b)
+        self.lost.discard(view.id())
         listener.on_modified(self.widget)
         if not text:
             # Clearing the query moves the view with no landing (item 2).
@@ -740,6 +804,11 @@ class Scene:
     def __init__(self, query="lorem", options=T.PLAIN, open_panel=True,
                  late=None, ticks=1):
         self.window = Window()
+        # The window the reader works in is the active one, as in the
+        # editor: sublime.active_window() is the stub's first window
+        # (make_active), and a row about another window in front says so.
+        sublime._windows.remove(self.window)
+        sublime._windows.insert(0, self.window)
         self.view, self.v = tab(self.window)
         # late: None; "landings", Sublime's reported `ticks` late; "all",
         # every selection event so; "applied", Sublime's landing itself
@@ -4777,6 +4846,50 @@ def f_step(s, step):
     elif kind == "reopen":              # Escape twice, ctrl+f
         s.window.run_command("hide_panel", {"cancel": True})
         P.PdfPaneFindCommand(s.view).run(None)
+    # -- the save (fopt-save): its keyed pre, the save open, X's end --------
+    elif kind == "pre-save":            # on_pre_save: the host line erased
+        s.v.clear_suffix(relay=True)
+        s.fake.lose_start()
+    elif kind == "gap":                 # the save open: no lay until its end
+        V.SAVES[s.view.buffer_id()] = P._Gap()
+    elif kind == "relay":               # the save's end: relay_host
+        V.SAVES.pop(s.view.buffer_id(), None)
+        V.relay_host(s.view)
+    elif kind == "reader up":           # the reader scrolls to page 2
+        reader_at(s.view, s.v, 2)
+    elif kind == "reader to 0 with the host on 1":
+        # S0-D7's geometry: ctrl+f on page 1 lays the host there, then the
+        # reader goes to page 0, where the relay lays it again.
+        reader_at(s.view, s.v, 1)
+        P.PdfPaneFindCommand(s.view).run(None)
+        settle()
+        reader_at(s.view, s.v, 0)
+    elif kind == "letter":              # a keystroke at the field's selection
+        s.fake.keystroke(arg)
+    elif kind == "front":               # this window is the active one
+        make_active(s.window)
+    elif kind == "field click":         # the find field's activation
+        s.window.focused = s.widget
+        listener.on_activated(s.widget)
+        if arg is not None:
+            s.widget.caret(arg)         # the click's caret
+    elif kind == "tab click":           # the tab's activation
+        listener.on_deactivated(s.widget)
+        s.window.focused = s.view
+        listener.on_activated(s.view)
+    elif kind == "switch away":         # another window or program in front
+        # The field deactivates (le-rig11 141117 line 86, a window switch;
+        # le-rig13 S0-APPSW, a program or a minimize); for a window the
+        # active window moves, for a program it does not.
+        if F.focused_widget(s.window) == s.widget.id():
+            listener.on_deactivated(s.widget)
+        if arg == "window":
+            s.other = getattr(s, "other", None) or Window()
+            make_active(s.other)
+    elif kind == "back":                # the return: the field re-activates
+        make_active(s.window)           # (le-rig11 S0-BGSHOW, both builds)
+        s.window.focused = s.widget
+        listener.on_activated(s.widget)
     else:
         raise ValueError(step)
     if not step[0].endswith("!"):
