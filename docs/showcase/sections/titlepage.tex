@@ -1,0 +1,41 @@
+% Page 1: the title page, with a coloured band across the top.
+\begin{titlepage}
+\begin{tikzpicture}[remember picture, overlay]
+  \fill[bandsea] (current page.north west) rectangle
+    ($(current page.north east) + (0,-9cm)$);
+  \fill[bandlight] ($(current page.north west) + (0,-9cm)$) rectangle
+    ($(current page.north east) + (0,-9.6cm)$);
+  \node[anchor=north west, text width=15cm, align=left, text=white]
+    at ($(current page.north west) + (2.5cm,-3cm)$)
+    {\fontsize{30}{36}\selectfont\bfseries Keeping the Light\\[4pt]
+     \fontsize{18}{22}\selectfont\mdseries Notes on Coastal Lighthouses};
+\end{tikzpicture}
+
+\vspace*{8.2cm}
+
+{\large The PdfPane authors\par}
+\vspace{2pt}
+{\large December 2026\par}
+
+\vspace{2.5cm}
+
+\begin{center}
+\begin{minipage}{0.82\textwidth}
+\textbf{Abstract.}\enspace
+A coastal light has one task: to be seen, and to be recognised, by a
+navigator who may be tired, wet and some distance off course. These notes
+follow that task from the tower to the eye. They describe how a beam is
+formed and timed, why its colour matters, how far it can be seen on a clear
+night and on a hazy one, and what the keepers once did to keep it burning.
+A short table gives typical ranges, two figures show how intensity and
+sweep combine, and a photograph shows a working tower at dawn. The text is
+written for the general reader, and every number in it is a round,
+illustrative value rather than a survey result.
+\end{minipage}
+\end{center}
+
+\vfill
+{\small\color{gray} A sample document for the PdfPane README.\par}
+\end{titlepage}
+% Number the pages as the viewer counts them, so the introduction is p. 2.
+\setcounter{page}{2}

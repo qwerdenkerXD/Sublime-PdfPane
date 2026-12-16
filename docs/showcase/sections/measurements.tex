@@ -1,0 +1,54 @@
+% Page 4: a numbered equation, an inline formula and a booktabs table.
+\clearpage
+\section{Measurements}\label{sec:measurements}
+
+\subsection{Range of a light}\label{sec:range}
+
+Two distances limit how far a light can be seen. The geographic range is
+set by the curve of the earth: a light at height $H$ metres seen from an
+eye at height $h$ metres clears the horizon up to roughly
+$d_g \approx 2.03\,(\sqrt{H} + \sqrt{h})$ nautical miles. A lighthouse
+on a cliff therefore reaches much further than one on a low sandbank, no
+matter how strong its lamp.
+
+\subsubsection{Atmospheric transmission}\label{sec:transmission}
+
+The luminous range is set by the lamp and the air. If $I$ is the
+intensity of the light in candela, $T$ the fraction of light the air
+passes over one nautical mile, and $d$ the distance, the illuminance at
+the observer is
+\begin{equation}\label{eq:allard}
+  E = \frac{I \, T^{d}}{d^{2}},
+\end{equation}
+with $d$ in metres in the denominator. The light is visible while $E$
+stays above the threshold of the eye, taken here as
+$2 \times 10^{-7}$ lux at night~\cite{iala}. Solving Equation~\eqref{eq:allard} for
+$d$ gives the ranges in Table~\ref{tab:range}.
+
+\begin{table}[h]
+\centering
+\caption{Luminous range for $T = 0.74$ (illustrative values).}
+\label{tab:range}
+\begin{tabular}{lrr}
+\toprule
+Light & Intensity (cd) & Range (nmi) \\
+\midrule
+Harbour light      & 1\,000      &  9.3 \\
+Sector light       & 10\,000     & 14.2 \\
+Coastal lighthouse & 100\,000    & 19.7 \\
+Landfall light     & 1\,000\,000 & 25.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Each tenfold increase in intensity buys only five or six more miles,
+because the loss in Equation~\eqref{eq:allard} grows with distance. That
+is why a landfall light is placed high as well as made bright: height is
+cheaper than power.
+
+The two ranges are read together. A navigator takes the smaller of the
+geographic and the luminous range as the distance at which the light
+should first appear, and the moment it rises over the horizon gives a
+rough position long before any other mark on the coast is visible. On a
+clear night the loom of a strong lighthouse, its glow reflected from the sky,
+can be seen even further, before the lamp itself is in sight.

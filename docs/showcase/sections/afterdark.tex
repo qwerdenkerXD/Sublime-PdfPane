@@ -1,0 +1,51 @@
+% Page 6: a slide-like page, light text on a dark background.
+\clearpage
+\pagecolor{nightsky}
+\thispagestyle{empty}
+\begingroup
+\color{nighttext}
+\hypersetup{linkcolor=bandlight}
+\section{After dark}\label{sec:dark}
+
+\vspace{0.8cm}
+{\fontsize{26}{32}\selectfont\bfseries\color{bandlight}
+Three questions at the helm\par}
+\vspace{1cm}
+
+{\Large
+\begin{itemize}[leftmargin=1.4em, itemsep=1.1em]
+  \item \textbf{Is it the right light?}\\
+        Count the flashes, time the period, compare the list.
+  \item \textbf{Which sector am I in?}\\
+        White is safe water; red or green means look again.
+  \item \textbf{How far off is it?}\\
+        Compare the range in Table~\ref{tab:range} with the height of eye.
+\end{itemize}
+\par}
+
+\vspace{2cm}
+\noindent{\large\bfseries Two lights, ten seconds each\par}
+\vspace{0.5cm}
+\begin{tikzpicture}[x=1.25cm, y=1.25cm]
+  % time axis, 0 to 10 seconds
+  \foreach \t in {0,2,...,10}
+    \node[nighttext!70!nightsky, font=\small] at (\t,-0.45) {\t\,s};
+  \draw[nighttext!40!nightsky] (0,-0.15) -- (10,-0.15);
+  % Fl 10s: one flash
+  \node[anchor=east, font=\large] at (-0.2,1.9) {Fl 10s};
+  \fill[nighttext!14!nightsky] (0,1.6) rectangle (10,2.2);
+  \fill[bandlight] (0,1.6) rectangle (0.5,2.2);
+  % Fl(2) 10s: two flashes
+  \node[anchor=east, font=\large] at (-0.2,0.6) {Fl(2) 10s};
+  \fill[nighttext!14!nightsky] (0,0.3) rectangle (10,0.9);
+  \fill[signalred!85] (0,0.3) rectangle (0.5,0.9);
+  \fill[signalred!85] (1.5,0.3) rectangle (2.0,0.9);
+\end{tikzpicture}
+
+\vfill
+\noindent{\large\color{nighttext!75!nightsky}
+A light is only useful to someone who knows what it is saying.\par}
+\vspace{0.5cm}
+\endgroup
+\clearpage
+\nopagecolor

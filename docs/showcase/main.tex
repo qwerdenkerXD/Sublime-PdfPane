@@ -1,0 +1,65 @@
+% The showcase document for PdfPane's README: one page per feature group,
+% split over \input'ed files so SyncTeX has a multi-file project to jump
+% into. Build with ./build.sh (pdflatex -synctex=1, twice).
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{url}
+\usepackage[
+  bookmarks=true,
+  bookmarksopen=true,
+  bookmarksnumbered=true,
+  bookmarksdepth=3,
+  colorlinks=true,
+  linkcolor=NavyBlue,
+  citecolor=ForestGreen,
+  urlcolor=Maroon,
+  pdftitle={Keeping the Light: Notes on Coastal Lighthouses},
+  pdfauthor={The PdfPane authors},
+  pdfsubject={A showcase document for PdfPane},
+]{hyperref}
+
+% No clock in the file: a rebuild of unchanged sources gives the same bytes.
+\pdfinfoomitdate=1
+\pdftrailerid{}
+
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+% Colours shared by the title band, the figures and the dark page.
+\definecolor{bandsea}{RGB}{14,74,110}
+\definecolor{bandlight}{RGB}{247,196,48}
+\definecolor{beamyellow}{RGB}{236,184,0}
+\definecolor{seablue}{RGB}{31,105,180}
+\definecolor{signalred}{RGB}{205,40,40}
+\definecolor{landgreen}{RGB}{96,150,72}
+\definecolor{nightsky}{RGB}{18,24,38}
+\definecolor{nighttext}{RGB}{232,236,242}
+
+\begin{document}
+
+\input{sections/titlepage}
+\input{sections/introduction}
+\input{sections/light}
+\input{sections/measurements}
+\input{sections/photograph}
+\input{sections/afterdark}
+\input{sections/references}
+\input{sections/appendix}
+
+\end{document}

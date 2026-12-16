@@ -1,0 +1,71 @@
+% Page 3: two coloured figures, a pgfplots chart and a TikZ diagram.
+\clearpage
+\section{Light and colour}\label{sec:light}
+
+A beam loses strength in two ways on its way to the observer: it spreads
+out, and the air absorbs and scatters part of it. Figure~\ref{fig:range}
+shows the second effect alone: the share of a lighthouse beam that the air
+lets through, from clear air to haze. Over twenty nautical miles clear air
+still passes about a quarter of it; haze takes almost all of it within
+ten.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.85\textwidth, height=6.4cm,
+  xlabel={Distance (nautical miles)},
+  ylabel={Share of light let through},
+  xmin=0, xmax=25, ymin=0, ymax=1.05,
+  legend pos=north east,
+  legend cell align=left,
+  grid=major, grid style={gray!25},
+]
+\addplot[beamyellow, line width=1.6pt, domain=0:25, samples=80]
+  {exp(-0.07*x)};
+\addlegendentry{Clear air}
+\addplot[seablue, line width=1.6pt, domain=0:25, samples=80]
+  {exp(-0.16*x)};
+\addlegendentry{Light haze}
+\addplot[signalred, line width=1.6pt, domain=0:25, samples=80]
+  {exp(-0.32*x)};
+\addlegendentry{Haze}
+\end{axis}
+\end{tikzpicture}
+\caption{How much of a beam's light the air lets through over distance,
+for three kinds of weather (illustrative values).}
+\label{fig:range}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=1.15]
+  % sea and land
+  \fill[seablue!30] (-1,-1.6) rectangle (11,2.4);
+  \fill[landgreen!70] (-1,-1.6) -- (-1,2.4) -- (0.6,2.4)
+    .. controls (1.4,1.2) and (0.4,0.2) .. (1.2,-1.6) -- cycle;
+  % three positions of the beam as it sweeps
+  \fill[beamyellow!30] (0.6,0.4) -- (10.5,2.4) -- (10.5,1.0) -- cycle;
+  \fill[beamyellow!55] (0.6,0.4) -- (10.5,0.9) -- (10.5,-0.3) -- cycle;
+  \fill[beamyellow!85] (0.6,0.4) -- (10.5,-0.4) -- (10.5,-1.6) -- cycle;
+  \draw[->, thick, signalred] (9.6,2.0) node[left] {sweep}
+    arc[start angle=10, end angle=-10, radius=9];
+  % the tower
+  \fill[white, draw=black] (0.35,-0.6) rectangle (0.85,0.25);
+  \fill[signalred] (0.35,-0.25) rectangle (0.85,-0.05);
+  \fill[beamyellow, draw=black] (0.6,0.4) circle (0.15);
+  % a ship in the beam
+  \fill[black!75] (7.2,-0.15) -- (8.2,-0.15) -- (8.0,-0.45) -- (7.4,-0.45)
+    -- cycle;
+  \node[font=\small, below] at (7.7,-0.45) {observer};
+\end{tikzpicture}
+\caption{A beam sweeping past a ship. The observer sees a flash each time
+the brightest part of the beam passes.}
+\label{fig:sweep}
+\end{figure}
+
+The sweep is what turns a steady lamp into a flashing light. The lens of a
+lighthouse does not make the lamp any brighter; it gathers light that would have
+gone in every direction and sends it out in a few narrow panels, so that
+a distant ship sees a short, bright flash each time a panel passes
+instead of a faint, constant glow.
