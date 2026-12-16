@@ -21,7 +21,7 @@ core/findui.py:126	stale_mark	settings.key	pdf_pane_find_prompt	P	per view
 core/findui.py:230	note_active	id.keyed	_WIDGETS[id]	N	a window's (or a widget's) state, not a view's
 core/findui.py:231	note_active	id.keyed	_FOCUS[id]	N	a window's (or a widget's) state, not a view's
 core/findui.py:235	note_active	getattr.name	element	N	a widget's element(), read by name on any view
-core/findui.py:243	note_active	timer.any	lambda: _reshow(window)	N	not bound to a view (a window, the generation, a job, a search generation)
+core/findui.py:291	note_active	timer.any	lambda: _pay_reshow(window)	N	not bound to a view (a window, the generation, a job, a search generation)
 core/findui.py:246	note_active	id.keyed	_FOCUS[id]	N	a window's (or a widget's) state, not a view's
 core/findui.py:251	note_active	getattr.name	element	N	a widget's element(), read by name on any view
 core/findui.py:254	note_active	id.keyed	_FOCUS[id]	N	a window's (or a widget's) state, not a view's
