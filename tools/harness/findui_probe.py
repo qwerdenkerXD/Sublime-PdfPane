@@ -28,8 +28,9 @@ WHERE IT IS UNREAL. FakeFind below lands where the probe rounds and the
 dev rig measured Sublime landing, from one find start INFERRED from those
 landings (rule S, F-OPT), with Python's `re` (tests/find_stand_in.py), not
 Sublime's engine; it always wraps, and models neither of rule S's two
-exceptions that have no known mechanism (FakeFind's docstring). When Sublime delivers a selection event is unmeasured, so the
-checks the review of 2026-09-13 found timing-dependent run both ways:
+exceptions that have no known mechanism (FakeFind's docstring). When
+Sublime delivers a selection event is unmeasured, so the checks the review
+of 2026-09-13 found timing-dependent run both ways:
 during the call that caused it, and on the next tick (Scene's `late`).
 Its viewport sets always take, where step 0 item 1 found about half of the
 +0 ms sets lost; that half is tests/test_viewport.py's. The editor's
