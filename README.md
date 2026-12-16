@@ -28,10 +28,11 @@ the `.tex` to the place it was typeset, and back.
 - **Highlights and notes** — read the comments others left in a PDF, add
   your own, and save them into the PDF with `ctrl+s`.
   [More](#highlights-and-notes)
-- **And** clickable links, encrypted PDFs, printing through your browser,
-  a page exported as PNG. [More](#printing-and-exporting)
+- **And** [clickable links](#the-mouse), [encrypted PDFs](#encrypted-pdfs),
+  [printing through your browser, a page exported as
+  PNG](#printing-and-exporting).
 - **Windows, macOS and Linux** — on Windows with tools installed in Windows,
-  in WSL, or both. [More](#requirements)
+  in WSL, or both. [More](#windows-and-wsl)
 
 ## <a name="getting-started"></a>Getting started
 
@@ -67,23 +68,25 @@ package list. On Windows, `scoop install mupdf` from the `extras` bucket
 works too, without admin rights.
 
 **Writing LaTeX on Debian or Ubuntu?** You probably have MuPDF already: TeX
-Live's `texlive-binaries` depends on `dvisvgm`, which depends on
-`mupdf-tools`. Run **PdfPane: Status** before installing anything; its
-*Tools* part says what was found.
+Live's `texlive-binaries` brings in `dvisvgm`, which brings in `mupdf-tools`
+(as recommended packages). Run **PdfPane: Status** before installing anything;
+its *Tools* part says what was found.
 
 Then **restart Sublime** (on a Mac, quit it with ⌘Q and open it again):
 PdfPane looks for the tools when it starts.
 
 ### <a name="open-a-pdf"></a>3. Open a PDF
 
-Click a PDF in the side bar, choose *File ▸ Open PDF…*, or run **PdfPane:
-Open PDF** from the command palette. Goto Anything does not list PDFs:
-Sublime's default `binary_file_patterns` leaves them out.
+Open it as any file: click it in the side bar, or use *File ▸ Open File…*.
+**PdfPane: Open PDF** (also *File ▸ Open PDF…*) takes a typed path. Goto
+Anything does not list PDFs: Sublime's default `binary_file_patterns` leaves
+them out.
 
 If the status bar says `view only (Poppler)`, no mutool was found; with no
 renderer at all, the first PDF you open says what PdfPane looked for and
-where. [Troubleshooting](#troubleshooting) has the usual causes; **PdfPane:
-Status** says what PdfPane found and uses.
+where, and offers to turn `auto_open_pdfs` off.
+[Troubleshooting](#troubleshooting) has the usual causes; **PdfPane: Status**
+says what PdfPane found and uses.
 
 ## <a name="reading"></a>Reading
 
@@ -116,7 +119,7 @@ Inside a PdfPane tab:
 | `ctrl+r` | Outline |
 | `up` / `down` | Scroll |
 | `left` / `right` | Scroll sideways, when the page is wider than the window |
-| `pageup` / `pagedown` | The page above / the next page, at its top (`pageup` from the middle of a page goes to its top first) |
+| `pageup` / `pagedown` | The page above / the next page, at its top (`pageup` from the middle of a page goes to its top first; `pagedown` on the last page goes to its bottom) |
 | `space` / `shift+space` | Scroll a screen |
 | `home` / `end` | The first page / the last page |
 | `alt+left` / `alt+right` | Back / forward, after a jump |
@@ -131,7 +134,9 @@ Inside a PdfPane tab:
 
 On macOS, `super+` replaces `ctrl+`, except: back and forward are
 `ctrl+super+left` / `ctrl+super+right`, finding from the first page is
-`ctrl+super+g`, and the find field's toggles are `super+alt+r` / `c` / `w`.
+`ctrl+super+g`, the find field's and the find prompt's toggles are
+`super+alt+r` / `c` / `w`, and Sublime's replace key, `ctrl+h` elsewhere, is
+`super+alt+f`.
 `super+g`, Sublime's Find Next on a Mac, is Go to page in a PDF tab; `f3` and
 `shift+f3` walk the matches.
 
@@ -150,11 +155,10 @@ command palette under `PdfPane:`.
 - **Right-click** a page for PdfPane's menu: copy, highlight, notes, back and
   forward, *Contents* (the outline) and, in a LaTeX build, *Open the source of
   this line*.
-- **Elsewhere on the page** a click does nothing: a page is a picture, and
-  there is no selecting text by dragging (copy with the right-click menu
-  instead). A left click on a page also does not take the focus. In a split
-  window, give the PDF the focus by right-clicking it, or by clicking right of
-  the paper or below the last page.
+- **Elsewhere on the page** a click does nothing: a page is a picture
+  ([copy](#copying) from the right-click menu). A left click on a page also
+  does not take the focus. In a split window, give the PDF the focus by
+  right-clicking it, or by clicking right of the paper or below the last page.
 
 ### <a name="zoom-and-split-view"></a>Zoom, fit and Split View
 
@@ -220,8 +224,10 @@ visible while you type it.
 Opening a big file costs time and memory for a moment, because Sublime reads
 the whole file first: a 50 MB PDF shows its first page after about 5 s and
 needs about 800 MB at its peak; a 200 MB one about 15 s and 3 GB. Once open,
-the tab holds far less. A PDF opened with **PdfPane: Open PDF**, rather than
-the way Sublime opens any file, holds more while it is open.
+the tab holds far less: about 62 MB and 121 MB. A PDF opened by typing its
+path into **PdfPane: Open PDF** holds several times more while it is open,
+about 400 MB and 1.5 GB: open a big PDF from the side bar or *File ▸ Open
+File…* instead.
 
 Sublime also lays out a heavy PDF for a while after it opens — seconds, up to
 about 40 s for a scan of several hundred megabytes. A jump in that time (a
@@ -287,6 +293,9 @@ PdfPane switches Sublime's **Wrap** option on whenever the find panel opens
 over a PDF tab, because its search always goes round the whole document.
 Wrap belongs to the window, so it stays on for that window's other tabs too.
 
+<details>
+<summary><b>What the rest of the find panel does over a page</b></summary>
+
 What the panel offers that means nothing over a page of pixels says so
 rather than doing nothing:
 
@@ -294,8 +303,8 @@ rather than doing nothing:
   Find, Find Prev, Find All and toggles find nothing in a PDF tab (Sublime
   says *"Unable to find … in selection"*); `enter` and `shift+enter` still
   search. Turn it off to use the buttons again.
-- **`ctrl+h`** opens the find panel, not the replace panel: *"this is a
-  reader; nothing to replace"*.
+- **`ctrl+h`** (`super+alt+f` on a Mac) opens the find panel, not the replace
+  panel: *"this is a reader; nothing to replace"*.
 - **A replace or incremental find panel** left open over another tab
   is swapped for the find panel when you click into a PDF tab: *"that panel
   cannot search a PDF page; the find panel took its place"*.
@@ -306,14 +315,16 @@ rather than doing nothing:
 - **`ctrl+c` and `ctrl+x`** leave the clipboard alone: *"Nothing is selected
   on the page; right-click a word to copy a sentence or paragraph"*.
 
+</details>
+
 **PdfPane's own find prompt** replaces the panel while Vintage or
 NeoVintageous is enabled (their `n`, `N` and `/` search the buffer
-themselves), on a Sublime older than build 4149, and in a tab where the panel
-stopped behaving as PdfPane expects — then the status bar says so, and
-**PdfPane: Try the native find panel again** brings the panel back. The
-prompt is one line: `enter` and `shift+enter` walk the matches, and `alt+r`,
-`alt+c` and `alt+w` toggle the modes. **PdfPane: Status** says which of the
-two each tab uses.
+themselves), and in a tab where the panel stopped behaving as PdfPane
+expects — then the status bar says so, and **PdfPane: Try the native find
+panel again** brings the panel back. The prompt is one line: `enter` and
+`shift+enter` walk the matches, and `alt+r`, `alt+c` and `alt+w` (on a Mac
+`super+alt+r` / `c` / `w`) toggle the modes. **PdfPane: Status** says which
+of the two each tab uses.
 
 ### <a name="find-all"></a>Find All
 
@@ -347,9 +358,11 @@ the header says why and what to do.
 - **`"tab"`**: a tab of its own beside the PDF, one per search. A results tab
   **freezes** when the PDF is rebuilt or closed: its rows say `(old)`, they no
   longer move the page, and its source links still open the lines of that
-  build. A tab frozen because you closed its PDF opens it again from a row,
-  as long as the file has not changed. After a restart, a results tab comes
-  back (frozen) only when Sublime's `hot_exit` is on.
+  build. A tab frozen because you closed its PDF opens it again from a row, as
+  long as the file has not changed. A results tab looks up its rows' sources
+  one at a time, the rows on screen first; on a big list that takes a while.
+  After a restart, a results tab comes back (frozen) only when Sublime's
+  `hot_exit` is on.
 
 ## <a name="copying"></a>Copying
 
@@ -405,8 +418,9 @@ stays in the `.tex`. In the palette,
 **PdfPane: Forward search (LaTeX) — show this line in the PDF**
 does the same for the line the caret is on, also in an `.Rnw`.
 
-A greyed row says what is missing: *-- it has no SyncTeX data*, *-- synctex
-was not found*, *-- not built yet*, or that a path you set does not work.
+The row is there in `.tex`, `.ltx`, `.latex` and `.dtx` files. A greyed row
+says what is missing: *-- it has no SyncTeX data*, *-- synctex was not
+found*, *-- not built yet*, or that a path you set does not work.
 
 **Which PDF.** PdfPane takes, in this order: `pdf_pane_pdf` if you set it;
 `% !TEX root` and `% !TEX output_directory` if the file declares them; a PDF
@@ -421,19 +435,23 @@ forgets it.
 
 To name the PDF for a whole project, put it in the `settings` block of your
 `.sublime-project`, where a relative path is taken from the project file's
-folder:
+folder, so it names one PDF from every chapter:
 
 ```json
 "settings": { "pdf_pane_pdf": "build/thesis.pdf" }
 ```
 
+Set anywhere else (your User settings, a syntax's settings), a relative
+`pdf_pane_pdf` is taken from each `.tex`'s own folder.
+
 ### <a name="inverse-search"></a>From the PDF to the `.tex`
 
 Right-click a line on the page and choose *Open the source of this line*: the
 `.tex` that produced it opens at that line, the right file of a multi-file
-project. The PDF stays on screen: with a `.tex` beside the PDF, a source in
-another file takes the `.tex`'s place there (the `.tex` stays open behind
-it); otherwise the source opens as a new pane left of the PDF. A
+project. It answers for the nearest line of text, so on blank paper, a margin
+or a figure it does nothing. The PDF stays on screen: with a `.tex` beside the
+PDF, a source in another file takes the `.tex`'s place there (the `.tex` stays
+open behind it); otherwise the source opens as a new pane left of the PDF. A
 double-click on a source link in [Find All](#find-all) does the same.
 
 ### <a name="synctex-keys"></a>Keys and gestures
@@ -477,15 +495,14 @@ text (`escape` closes it).
 
 A highlight can carry a comment of its own, which most readers show only as
 plain highlighting. Right-click one: the menu says *Add a note to this
-Highlight*, or *Edit this note* when it has one.
+highlight*, or *Edit this note* when it has one.
 
 An annotation the page does not draw — hidden, meant only for print, or in a
 layer that is switched off — is left alone: no comment, no menu row, and a
 save never touches it. A note the file locks reads like any other, but the
-menu rows that would change it are greyed, with the reason. An annotation the
-file keeps inside its page's list rather than as an object of its own (some
-tools write them) is shown with its comment, but cannot be removed or edited
-here.
+menu rows that would change it are greyed, with the reason. Some tools write
+annotations in a form PdfPane can show but not change: they show with their
+comment, but cannot be removed or edited here.
 
 ### <a name="making-marks"></a>Making marks
 
@@ -517,23 +534,15 @@ never writes the tab over your PDF.
 Unsaved marks stay with the tab. Close it and Sublime asks whether to save. A
 tab with unsaved marks whose PDF cannot be opened (missing, half-written by a
 build, encrypted after a restart) stays open with its marks; **PdfPane:
-Reload** opens it again.
-
-A mark is tied to its object in the file, so a save changes exactly the marks
-you changed. **If another program changes the PDF** while you have unsaved
-changes, a change that no longer fits the file is held back, never applied to
-another mark: the status bar says *N of your change(s) do not fit thesis.pdf
-as it reads now*, and the next save lists in the console any that still do
-not fit, with any text you typed. A note changed by another program while its
-panel is open is not overwritten either: `enter` writes nothing, and your text
-goes to the console. A new mark made just as another program replaces the
-file waits: *being read back -- mark again in a moment*.
+Reload** opens it again, and it reopens by itself when you come back to it
+once its file is complete again.
 
 **Do not let another program write the PDF while PdfPane saves into it** (a
 save takes a fraction of a second, longer for large files or through WSL).
 PdfPane cannot notice it: your marks may go into the other program's
 version, that version may be lost, or your marks may be lost although the
-save said it wrote them.
+save said it wrote them. The tab may then show pages of two versions until
+you reload.
 
 **File ▸ Save As…** writes a copy with your marks to the file you name, and
 the tab moves to the copy; your PDF is unchanged.
@@ -543,17 +552,32 @@ the tab moves to the copy; your PDF is unchanged.
 *Save As* writes a whole new, repaired file with your marks, leaving the
 original untouched.
 
-**A large PDF and MuPDF in WSL** (on Windows): the save works on a copy on
-WSL's own disk, where mutool is fast, and appends only the new marks to your
-PDF. If WSL cannot make that copy, the save is slow and says *WSL could not
-make the save's working copy -- saved in place (slow); the console says why*.
-Saving into a very large PDF holds Sublime for a moment: a few seconds at
-200 MB. mutool gets 120 s for a save, enough below a few gigabytes
+<details>
+<summary><b>Saving: other programs, large files, power loss</b></summary>
+
+A save changes exactly the marks you changed. **If another program changes the
+PDF** while you have unsaved changes, a change that no longer fits the file is
+held back, never applied to another mark: the status bar says *N of your
+change(s) do not fit thesis.pdf as it reads now*, and the next save lists in
+the console any that still do not fit, with any text you typed. A note changed
+by another program while its panel is open is not overwritten either: `enter`
+writes nothing, and your text goes to the console. A new mark made just as
+another program replaces the file waits: *being read back -- mark again in a
+moment*.
+
+**A large PDF on a Windows drive, saved with MuPDF in WSL**: the save works on
+a copy on WSL's own disk, where mutool is fast, and appends only the new marks
+to your PDF. If WSL cannot make that copy, the save is slow and says *WSL
+could not make the save's working copy -- saved in place (slow); the console
+says why*. Saving into a very large PDF holds Sublime for a moment: a few
+seconds at 200 MB. mutool gets 120 s for a save, enough below a few gigabytes
 ([what a longer one says](#when-a-save-cannot-write)).
 
 A power loss or crash in the middle of a save's final write can leave a PDF
 that opens as it was but that PdfPane cannot save into again until another
 program re-saves it (`mutool clean` does).
+
+</details>
 
 <a name="when-a-save-cannot-write"></a>
 <details>
@@ -583,13 +607,14 @@ whatever box Sublime shows for it, and the marks stay in the tab until the
 file is back. With `save_on_focus_lost` on, a close can bring up *Save As*
 dialogs for saves Sublime had queued: cancel them.
 
-**A save that takes too long.** mutool gets 120 s. When it ends without
-saying it saved, the status bar says what the file shows: the file is as it
-was and your marks are kept; or *cannot tell whether this save wrote your
-marks -- they stay unsaved here; Reload shows what thesis.pdf holds* — if
-Reload shows the file has them, *Discard … unsaved changes* keeps the file's,
-since a new save would add a new mark a second time; or *the save was stopped
-while writing thesis.pdf -- it may be damaged*.
+**A save that takes too long.** mutool gets 120 s, and Sublime waits the whole
+time: past a few seconds Windows may offer to close it — wait instead. When it
+ends without saying it saved, the status bar says what the file shows: the
+file is as it was and your marks are kept; or *cannot tell whether this save
+wrote your marks -- they stay unsaved here; Reload shows what thesis.pdf
+holds* — if Reload shows the file has them, *Discard … unsaved changes* keeps
+the file's, since a new save would add a new mark a second time; or *the save
+was stopped while writing thesis.pdf -- it may be damaged*.
 
 **Save As.** When the copy cannot be put where you asked, your marks stay
 unsaved and the status bar says what PdfPane found there — for example *the
@@ -599,19 +624,27 @@ read-only; clear that, then Save As again*. Whenever the copy (your PDF with
 your marks) does not reach the file you named, PdfPane keeps it in your TEMP
 folder as `pdfpane-saveas-….pdf` and names it on the status bar and in the
 console. PdfPane never deletes such a copy: delete it yourself once you no
-longer need it. A Save As onto your own PDF under another name (another
-letter case, a mapped drive, a link) is a save of that PDF: it gets your
-marks.
+longer need it. Onto an existing file, Sublime may show its *Unable to save*
+box although PdfPane's copy then lands there: the status bar's line is the
+true one.
+
+A Save As onto your own PDF's name in another letter case is a save of that
+PDF. Onto your PDF under any other name (a mapped drive, a link), Sublime
+writes there and PdfPane puts its copy over that write. Either way your PDF
+ends up holding your marks; the status bar says the original *is unchanged*
+only where PdfPane can tell the file you named is another file.
 
 **Another plugin's save.** If another package's save handler points the tab
 back at your PDF after PdfPane sent the save elsewhere, Sublime writes the
-tab's page text over the PDF. PdfPane cannot stop it, and says so: *thesis.pdf
-was overwritten with this tab's page text (3 annotation changes lost) --
-probably another plugin's save; this save kept no copy: rebuild it or restore
-a backup*. Undo cannot bring the PDF back; rebuild it or restore it. After a
-*Save As*, your annotated copy is kept in TEMP and the console says how to put
-it back: close the tab without saving, copy that file over the original,
-reopen it. Until the PDF is back, no mark can be added.
+tab's page text over the PDF. PdfPane cannot stop it, and in all but a few
+rare cases (PdfPane off or Sublime crashing during the write, a save while the
+tab is still reading the PDF back) says so: *thesis.pdf was overwritten with
+this tab's page text (3 annotation changes lost) -- probably another plugin's
+save; this save kept no copy: rebuild it or restore a backup*. Undo cannot
+bring the PDF back; rebuild it or restore it. After a *Save As*, your
+annotated copy is kept in TEMP and the console says how to put it back: close
+the tab without saving, copy that file over the original, reopen it. Until the
+PDF is back, no mark can be added.
 
 </details>
 
@@ -636,9 +669,11 @@ PDF that does not allow printing is refused, even when opened with its owner
 password.
 
 The pages are written to your temp folder (on Linux to `~/Downloads` when it
-exists, as Sublime does). The next print, closing Sublime, or the next start
-removes them, so the last print's pages — those of a protected PDF too, in
-plain images — stay on disk until then.
+exists, as Sublime does). The next print removes every earlier print except
+the last finished one, so a browser tab still open on an older print loses
+its pages; the next start removes them all. So the last print's pages — a
+protected PDF's too, as plain images — stay on disk until the next start (on
+Linux a file manager may also have made thumbnails of them).
 
 **PdfPane: Export page as PNG** saves the current page as a PNG, in the
 document's own colours and at the size it has on your screen. **PdfPane: Open
@@ -688,11 +723,12 @@ in external viewer** hands the file to your system's PDF viewer.
 | SyncTeX, Copy ▸ Image | yes | — |
 
 `"backend": "auto"` (the default) uses MuPDF and falls back to Poppler. A tab
-drawn with Poppler says `view only (Poppler)` on the status bar, and the
-console names what is missing. When that is because no mutool was found, the
-status bar says so (`-- no mutool found`; on Windows `-- no mutool on the
-PATH Sublime started with`), and a box says once what PdfPane looked for and
-what to do.
+drawn with Poppler says `view only` on the status bar, and the console names
+what is missing. When no mutool was found, the bar says `view only (Poppler)
+-- no mutool found` (on Windows `-- no mutool on the PATH Sublime started
+with`), and a box says once what PdfPane looked for and what to do. With
+`"backend": "poppler"` set, the bar says `view only (poppler)`, and there is
+no box.
 
 ### <a name="where-pdfpane-looks-for-the-tools"></a>Where PdfPane looks for the tools
 
@@ -716,17 +752,19 @@ PdfPane looks for mutool and Poppler again when `backend` or a tool path
 changes, and for synctex at its next use after `synctex` or a synctex path
 changes; a restart looks again for all. An open tab keeps the tool it opened
 with: **PdfPane: Reopen with the tool now set** switches it, keeping its
-unsaved marks, page and zoom.
+unsaved marks, page and zoom, but not its undo or back history.
 
 ### <a name="windows-and-wsl"></a>Windows and WSL
 
 On Windows, each PDF uses the tools of the place it lies in: a PDF inside a
 WSL distribution (`\\wsl.localhost\<name>\…`) uses that distribution's, a
-PDF on Windows uses Windows' — and when its own place has none, the other
-side's, which PdfPane finds by itself. That works well; the cost is slower
-saves of large PDFs, and a box says so once, with what to install, while the
-status bar keeps saying it (`a.pdf: Windows mutool (no mutool in Debian;
-slower saves of large PDFs)`).
+PDF on Windows uses Windows'. When its own place has none, PdfPane finds the
+other side's by itself: the Windows tools for a PDF inside a distribution,
+the tools in WSL's *default* distribution for a PDF on Windows (for a mutool
+in another distribution, set `mutool_path`, as below). That works well; the
+cost is slower saves of large PDFs, and a box says so once, with what to
+install, while the status bar keeps saying it (`a.pdf: Windows mutool (no
+mutool in Debian; slower saves of large PDFs)`).
 
 Paths are translated both ways, so a TeX Live inside WSL and a PDF on the
 Windows side need no setup. On Windows, `mutool_path`, `pdftoppm_path` and
@@ -879,11 +917,10 @@ tab focused, `${file}` is therefore the PDF, not the `.tex` beside it.
 ### <a name="the-pages-right-click-menu"></a>The page's right-click menu
 
 Right-click a page and the menu is PdfPane's own,
-`PdfPane Context.sublime-menu`: PdfPane sets the view setting
-`context_menu` to that file's name, and Sublime then draws it over a page
-*instead of* its own `Context.sublime-menu`. Cut, Paste, Select All, Goto
-Definition and the other entries for text have nothing to act on in a page,
-and are not drawn there.
+`PdfPane Context.sublime-menu`, which Sublime draws over a page *instead of*
+its own `Context.sublime-menu`. Cut, Paste, Select All, Goto Definition and
+the other entries for text have nothing to act on in a page, and are not drawn
+there.
 
 <!-- MENU: PENDING RIG CHECK -->
 <!-- For the coordinator: the placement sentence below is RQ3's, measured
@@ -897,20 +934,20 @@ The menu's places carry ids, for entries of your own:
 
 | Id | Where |
 | --- | --- |
-| `pdfpane_discard` | The line before *Discard … unsaved changes* |
-| `pdfpane_copy` | The line before *Copy* |
+| `pdfpane_discard` | The separator before *Discard … unsaved changes* |
+| `pdfpane_copy` | The separator before *Copy* |
 | `pdfpane_copy_menu` | The *Copy* submenu itself |
-| `pdfpane_copy_units` | The line inside *Copy*, between the text and *Image* |
-| `pdfpane_nav` | The line before *Back* and *Forward* |
-| `pdfpane_contents` | The line before *Contents* |
-| `pdfpane_source` | The line before *Open the source of this line* |
+| `pdfpane_copy_units` | The separator inside *Copy*, between the text and *Image* |
+| `pdfpane_nav` | The separator before *Back* and *Forward* |
+| `pdfpane_contents` | The separator before *Contents* |
+| `pdfpane_source` | The separator before *Open the source of this line* |
 
 To add entries, make a file of the same name,
 `Packages/User/PdfPane Context.sublime-menu`. Sublime merges it into
 PdfPane's, as it merges every package's file of one name: an entry with
 `"id": "pdfpane_copy_menu"` and `"children"` adds those children to the
 *Copy* submenu; an entry with no id goes at the top of the menu, and one
-with an id of its own at the end, below a line. This one brings back two
+with an id of its own at the end, below a separator. This one brings back two
 entries of Sublime's own menu, one at the end and one in *Copy*:
 
 ```json
@@ -938,23 +975,23 @@ PdfPane's replaces there.
 place, every open PDF tab's state, the find UI each uses, print and copy,
 and SyncTeX for the file in front.
 
-**PdfPane: Report a bug** opens a tab with what an issue needs: Sublime's
-build, the OS, PdfPane's version, the display scale, the status and the find
-log, and a slot for console lines you paste yourself. **Read it before you
-send it**: it carries the names of your open PDFs, your user name inside file
-paths, the full path of every file you switched to lately, the search in
-each PDF, and the section titles of your open PDFs; console lines can quote
-your note texts.
+**PdfPane: Report a bug** opens a tab with what an issue needs, and the link
+to open a new issue on GitHub: Sublime's build, the OS, PdfPane's version, the
+display scale, the status and the find log, and a slot for console lines you
+paste yourself. **Read it before you send it**: it carries the names of your
+open PDFs, your user name inside file paths, the full path of every file you
+switched to lately, the search in each PDF, and the section titles of your
+open PDFs; console lines can quote your note texts.
 
 - **A PDF opens as lines of binary text instead of pages.** `auto_open_pdfs`
   is off, the tab was opened with **PdfPane: Open as Text**, or PdfPane could
   not open the file. Do not save that view; **PdfPane: Open PDF** or *Open in
   PdfPane* in the side bar shows the pages.
 - **The pages show, but search finds nothing and the right-click menu is one
-  entry long.** The status bar says `view only (Poppler)`: no mutool was
-  found. [Install MuPDF](#install-a-renderer) and restart Sublime, or point
-  PdfPane to it with **PdfPane: Choose the tools…**. With `"backend":
-  "poppler"` set, that setting is the cause.
+  entry long.** The status bar says `view only (Poppler) -- no mutool found`:
+  [install MuPDF](#install-a-renderer) and restart Sublime, or point PdfPane
+  to it with **PdfPane: Choose the tools…**. If it says `view only
+  (poppler)`, the setting `"backend": "poppler"` is the cause.
 - **A Windows tool "ended with a missing DLL".** Run that tool by its full
   path with `-v` in a Command Prompt: Windows' own box names the DLL.
 - **Forward or inverse search does nothing.** Run **PdfPane: Status** in the
@@ -1003,8 +1040,9 @@ restarts; its status line says what to do.
   … Unable to find …"* boxes, and then PdfPane writes it again; deleted while
   Sublime runs, every switch to a PDF tab brings such a box and the pages sit
   on white until the next start.
-- **Your temp folder**: prints, removed by the next print or start, and a
-  small `pdfpane-instance-….lock` per running Sublime that has printed; and
+- **Your temp folder**: prints (the next print removes all but the last
+  finished one, the next start removes them all), and a small
+  `pdfpane-instance-….lock` per running Sublime that has printed; and
   `pdfpane-saveas-….pdf`, an annotated copy a Save As could not deliver, which
   is yours and never deleted.
 
@@ -1013,18 +1051,14 @@ restarts; its status line says what to do.
 - **No text selection by dragging, and no forms.** A page is a picture, and
   Sublime gives a package no drag over it. Copy from the right-click menu, or
   extract the text into a tab.
-- **One tab per document.** Opening an open PDF again goes to its tab; use
-  Split View for a second view.
 - **Search matches within a line.** A phrase broken across a line ending is
   not found, as in most PDF readers. Stepping through matches counts per
-  page; Find All gives the total.
+  page; Find All gives the total. Find All's list has no filter.
 - **The find panel leaves a trace.** While a search is up, the page title
   holding it shows a faint `…`. *Edit ▸ Copy* from the menu copies that hidden
   line, where `ctrl+c` does not, and *Find in Files* over open files can match
   it. A regular expression anchored with `^` or `$` makes the panel's buttons
   and toggles do nothing; typing still searches.
-- **Find All with *In selection* on does nothing**: Sublime keeps the search
-  inside the selection. Find All's list has no filter.
 - **A source link names only the file**, so two `intro.tex` in different
   folders look the same until you open one.
 - **SyncTeX answers for lines that produced no output**: a forward search
@@ -1035,7 +1069,10 @@ restarts; its status line says what to do.
 - **The display's scale is read on Windows only.** On a Mac's Retina display
   the pages are probably drawn at half the screen's pixels and look soft; on
   Linux a `ui_scale` of 0 is read as no scaling. A Split View on a monitor of
-  another scale than the tab's window shows the tab's pages, stretched.
+  another scale than the tab's window shows the tab's pages, stretched. A
+  scale that needs more than 8 of Sublime's pixels to land on a whole screen
+  pixel (a custom 115 %, or 125 % with a `ui_scale` of 1.25) leaves the pages
+  soft.
 - **Tested on Windows.** The find panel and Find All's clicks should behave
   the same on macOS and Linux, and are untested there. A tab where the find
   panel misbehaves falls back to PdfPane's find prompt and says so.
@@ -1056,6 +1093,9 @@ Your own settings stay: `Packages/User/PdfPane.sublime-settings`,
 key bindings. Delete them yourself for a complete removal. Annotated copies
 in your TEMP folder (`pdfpane-saveas-….pdf`) are yours, and stay.
 
+<details>
+<summary><b>Removing it any other way</b></summary>
+
 On Windows, if you delete `PdfPane.sublime-package` from `Installed Packages`
 while Sublime runs, PdfPane notices: it closes its tabs and deletes its
 colour schemes, but keeps its records. Package Control installs it again at
@@ -1068,9 +1108,15 @@ a reinstall gives back with their marks. Delete `Packages/User/PdfPane/` and
 the cache folder's `PdfPane/` yourself, and close any PDF tab that comes back
 as plain text without saving it.
 
+</details>
+
+## <a name="how-it-works"></a>How it works, and contributing
+
+How PdfPane works inside, and why it is built that way, is in
+[docs/HOW-IT-WORKS.md](https://github.com/qwerdenkerXD/sublime-pdfpane/blob/master/docs/HOW-IT-WORKS.md).
+Report bugs with **PdfPane: Report a bug**
+([Troubleshooting](#troubleshooting)).
+
 ## <a name="license"></a>License
 
 MIT. See `LICENSE`.
-
-How PdfPane works inside, and why it is built that way:
-[docs/HOW-IT-WORKS.md](https://github.com/qwerdenkerXD/sublime-pdfpane/blob/master/docs/HOW-IT-WORKS.md).

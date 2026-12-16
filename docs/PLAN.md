@@ -106,6 +106,15 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## A "print at low resolution only" permission prints  *(found 2026-12-16, README rewrite)*
+
+The README since d2c74e4 said such a PDF is refused, as one with no print permission. Measured with mutool 1.23.10
+on a test PDF encrypted with P = -2052 (print bit set, high-quality bit clear): `hasPermission("print")` is true,
+`hasPermission("print-hq")` false. PdfPane's print check (core/renderer.py, the PRINT 0/1 script) asks only
+"print", so the print goes ahead at 300 dpi (read from the code; no print of such a PDF was run; Poppler not
+checked). The README no longer claims a refusal, and HOW-IT-WORKS says what happens. Open for him: honour the
+restriction (refuse, or print at a low resolution), or declare it.
+
 ## F-OPT: the find panel's option buttons read after a keystroke (the suffix laid by insert-then-erase)  *(built 2026-12-16, branch `fopt-p1`)*
 
 **What and why.** F-OPT (the 1.0 loose ends below), class 1: after a keystroke, a toggle of case, whole word or regex

@@ -1679,10 +1679,13 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
                     self.assertIn(self.IN_THE_FIELD, action, key)
 
     def test_the_build_the_find_panel_needs_is_the_code_s(self):
+        """install.txt names the build the find panel needs. README does
+        not since 2026-12-16: it requires 4213, past NATIVE_BUILD, so the
+        older-build case cannot arise for its readers."""
         build = re.search(r"(?m)^NATIVE_BUILD = (\d+)$",
                           _read("findui.py")).group(1)
-        for name in ("README.md", os.path.join("messages", "install.txt")):
-            self.assertRegex(_read(name), r"\b%s\b" % build, name)
+        name = os.path.join("messages", "install.txt")
+        self.assertRegex(_read(name), r"\b%s\b" % build, name)
 
     #: How README spells each find-family panel that can be up when a PDF
     #: tab becomes the find panel's target.
@@ -8668,9 +8671,8 @@ class TestToolTrouble(unittest.TestCase):
 
     def test_tp25_the_readme_says_each_cause(self):
         """tp25 (F4, row 27), as the user README of 2026-12-16 words it:
-        README no longer quotes Find All's pause for each synctex cause:
-        the list's header says it, from matches.PAUSED, which
-        tools/harness/matches_probe.py reads in the header. README promises
+        README no longer quotes Find All's pause for each synctex cause;
+        the list's header says it, from matches.PAUSED. README promises
         that the header says why, where a path that does not run is said,
         and when PdfPane looks again."""
         readme = " ".join(_read("README.md")

@@ -226,7 +226,9 @@ print rules took 96 s over WSL's link and 0.28 s there). Poppler prints
 without layer print states and without `/UserUnit`, a CropBox larger than the
 MediaBox comes out differently from MuPDF's, and a printable link with a
 border and no appearance prints its border. A "print at low resolution only"
-permission is refused like no permission.
+permission is not honoured: mutool's `hasPermission("print")`, which decides
+the refusal, is true for it (mutool 1.23.10, measured 2026-12-16), so such a
+PDF prints like any other (read from the code; no print of one was run).
 
 ## Opening from other packages
 
