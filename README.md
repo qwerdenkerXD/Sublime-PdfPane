@@ -922,33 +922,18 @@ its own `Context.sublime-menu`. Cut, Paste, Select All, Goto Definition and
 the other entries for text have nothing to act on in a page, and are not drawn
 there.
 
-<!-- MENU: PENDING RIG CHECK -->
-<!-- For the coordinator: the placement sentence below is RQ3's, measured
-for a same-named Context.sublime-menu (4215 + 4213; this repo's
-Context.sublime-menu header, docs/PLAN.md): no id lands at the TOP, a new
-id at the very end below a separator. Measure it for PdfPane
-Context.sublime-menu too, and whether an entry beside a separator id
-(pdfpane_nav, pdfpane_source ...) lands there; then say how, or drop the
-table's separator rows. -->
-The menu's places carry ids, for entries of your own:
-
-| Id | Where |
-| --- | --- |
-| `pdfpane_discard` | The separator before *Discard … unsaved changes* |
-| `pdfpane_copy` | The separator before *Copy* |
-| `pdfpane_copy_menu` | The *Copy* submenu itself |
-| `pdfpane_copy_units` | The separator inside *Copy*, between the text and *Image* |
-| `pdfpane_nav` | The separator before *Back* and *Forward* |
-| `pdfpane_contents` | The separator before *Contents* |
-| `pdfpane_source` | The separator before *Open the source of this line* |
-
-To add entries, make a file of the same name,
+To add entries of your own, make a file of the same name,
 `Packages/User/PdfPane Context.sublime-menu`. Sublime merges it into
-PdfPane's, as it merges every package's file of one name: an entry with
-`"id": "pdfpane_copy_menu"` and `"children"` adds those children to the
-*Copy* submenu; an entry with no id goes at the top of the menu, and one
-with an id of its own at the end, below a separator. This one brings back two
-entries of Sublime's own menu, one at the end and one in *Copy*:
+PdfPane's menu; every entry of PdfPane's stays:
+
+- an entry with no `"id"` appears near the top, after *Highlight this word*
+  and *Add a note here*;
+- an entry with an `"id"` of its own appears at the end of the menu;
+- an entry with `"id": "pdfpane_copy_menu"` and `"children"` adds those
+  children to the *Copy* submenu, after its text rows.
+
+This one brings back two entries of Sublime's own menu, one at the end and
+one in *Copy*:
 
 ```json
 [
@@ -961,13 +946,12 @@ entries of Sublime's own menu, one at the end and one in *Copy*:
 ]
 ```
 
-Another package can ship a `PdfPane Context.sublime-menu` the same way.
-A menu entry has no `"context"` key: where it shows is up to its command's
+Another package can ship a `PdfPane Context.sublime-menu` the same way. A menu
+entry has no `"context"` key: where it shows is up to its command's
 `is_visible`, so an entry whose command is always visible shows on every
-page. Entries that you or another package add to Sublime's
-`Context.sublime-menu` are not drawn over a page, since that is the menu
-PdfPane's replaces there.
-<!-- /MENU -->
+page. Entries that you or another package add to Sublime's own
+`Context.sublime-menu` are not drawn over a page, since PdfPane's menu
+replaces that one there.
 
 ## <a name="troubleshooting"></a>Troubleshooting
 
