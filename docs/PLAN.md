@@ -221,7 +221,7 @@ an option that Enter and Find All do not use meanwhile. No README line.
   inside the show_panel (le-rig11 W0-a(ii), W0-c; 4/4, 4213 + 4215), and PdfPane restarts its search from the page
   being read, as after a click on Wrap today: the current match becomes the first one from that page on (measured as
   state, W0-a(ii)), the view goes there, the status bar names it, and the next search starts from the page at the top
-  of the view, that page or the one before it (Place.third_down, remembered_page); after a ctrl+h, that line replaces
+  of the view, that page or the one before it (from the code: Place.third_down, remembered_page; INFERRED, RW-10(e) measures it); after a ctrl+h, that line replaces
   "nothing to replace". When the PDF tab has no decoys laid (it just became the target, or
   came back from the fallback), a regex that can match an empty line may leave Sublime's own scroll standing.
 - **X-WRAP-TOGGLE (class 3, UX only).** Another package's `toggle_wrap` over a PDF tab can turn Wrap off with the
@@ -233,8 +233,8 @@ an option that Enter and Find All do not use meanwhile. No README line.
   certain, at every find opening in a PDF tab and every activation that makes a PDF tab the panel's target with the
   panel up: class 2 for those readers. Nothing reads Wrap (W4), so PdfPane cannot know what to put back. README states
   it.
-- **X-WRAP-ARGUE (class 3 by rarity).** Part B's "no loop" holds for PdfPane alone. A listener ordered before PdfPane
-  that rewrites every show_panel for find to drop `wrap` or set it False is answered by part B in turn, and each
+- **X-WRAP-ARGUE (class 3 by rarity).** Part B's "no loop" holds for PdfPane alone. Any other listener (before or after PdfPane: on the re-dispatch
+  with `wrap: True` PdfPane answers None, so a later listener sees the command too) that rewrites every show_panel for find to drop `wrap` or set it False is answered by part B in turn, and each
   answer is dispatched again (W0-c): a ping-pong whose end PdfPane does not control; whether Sublime caps the
   re-dispatch is unmeasured. No such package is known. Overriding an explicit `wrap: False` (a reading of "whenever"
   in his option, not his word) is what makes the False form possible.
@@ -287,7 +287,7 @@ the result: it is not only declared.
   `20261215-194406` (answers.md 459-461).
 - The rig's after-build rows, R-A and R-WALK on this branch (VERIFY §37).
 
-### Wrap ON in PdfPane tabs (his decision 2026-12-16, "Turn wrap on.")  *(built 2026-12-16, branch `fopt-wrap`)*
+### Wrap ON in PdfPane tabs (his decision 2026-12-16, "Turn wrap on.")  *(built 2026-12-16; landed on master)*
 
 **What and why.** F-OPT's Wrap-off item (OPEN above): with Sublime's Wrap button OFF, a toggle pressed after the search
 went back to an earlier page made no landing, so PdfPane never heard it until the next keystroke that landed, a reopen
@@ -359,7 +359,8 @@ show_panel runs through the hook again and is then performed once. Its FakeFind 
 as on a fresh start): a show_panel with `wrap` sets it, `toggle_wrap` flips it, `click_wrap()` is the button (no
 command, no hook, no re-search), every search but Find All uses it, and a show_panel that turns it OFF -> ON with the
 panel up re-searches once from the find start it set (W0-a(ii), W0-c). savenet_probe's `world_widget_open` runs the
-same re-dispatch (part B answers its show_panel for find in rows 341 and 344).
+same re-dispatch (part B answers its show_panel for find in rows 341 and 344). native_probe and matches_probe need
+none: native_probe sends no show_panel for find, and matches_probe's window calls no hook with one.
 - W-1 to W-10 (findui_probe) and W-11 (matches_probe, the Find All list's handoff), FT-REPLACE's expected arguments:
   every find panel PdfPane asks for carries `wrap: True`.
 - WF-0 (the fake itself), WF-1 to WF-3 (Wrap OFF, then an opening or a tab switch: Wrap ON, and a toggle after a lay on

@@ -1351,8 +1351,8 @@ step-0 commit (le-rig8 S0-A, all of it read), and the boxes below check the buil
       landing after the first says `right after a keystroke; options unchanged`; and the deletions (`the`, `The`,
       `and`, `te`) keep all off. Regex on a query without metacharacters is outside it (the known limit). The answers
       go to PLAN.
-- [ ] [dev rig] **Wrap ON in PdfPane tabs on the build** (PLAN, *Wrap ON in PdfPane tabs*; branch `fopt-wrap`'s
-      head; 4215 and 4213, 2 counted runs per build; le-rig11's kit, `~/.claude-scratch/pdfpane/le-rig11/`:
+- [ ] [dev rig] **Wrap ON in PdfPane tabs on the build** (PLAN, *Wrap ON in PdfPane tabs*; the master commit that
+      added it; 4215 and 4213, 2 counted runs per build; le-rig11's kit, `~/.claude-scratch/pdfpane/le-rig11/`:
       `probe/le11_probe.py`, `tools/`, the jobs from `mk11.py`). Wrap read by `btn()` (x 118, y 1038; ON (69,75,84),
       OFF (46,50,56), sum >= 190, gated on the find panel up, the window in front, full screen), set OFF by a
       pixel-gated click on `le8.find.wrap` [130,1038]. The rows and their Works / Stops are the design's section 8
