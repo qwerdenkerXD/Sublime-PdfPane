@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**111 boxes are open. The 4 marked [dev rig] are the dev rig's, not yours.** The
+**109 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1342,51 +1342,6 @@ findui_probe F1, F1b, F2, F3, F4, F6, F8 and its typing rows, and suffix_probe X
 where Sublime's find starts) is inferred from landings measured on Windows only; the dev rig measured the fix on its
 step-0 commit (le-rig8 S0-A, all of it read), and the boxes below check the build there and on the other two systems.
 
-- [ ] [dev rig] **R-A and R-WALK on the build** (branch `fopt-p1`'s head; 4215 and 4213, 2 counted runs per build;
-      le-rig6's kit: `~/.claude-scratch/pdfpane/le-rig6/` `probe/le6_probe.py`, `tools/lerun6.sh`,
-      `tools/batch6.sh`). R-A is S0-A again, the whole `jobs/fopt.json` job; R-WALK is its Q2's four sequences again
-      (Enter, shift+Enter, the Find button, a click on the tab and back, each then case ON by key). **A working run
-      looks like** S0-A's on fopt-s0: every pixel reading equals PdfPane's options; every Find All header names exactly
-      the buttons' options; every toggle's line is `research -- the prev set; options now <the buttons'>`; every typed
-      landing after the first says `right after a keystroke; options unchanged`; and the deletions (`the`, `The`,
-      `and`, `te`) keep all off. Regex on a query without metacharacters is outside it (the known limit). The answers
-      go to PLAN.
-- [ ] [dev rig] **Wrap ON in PdfPane tabs on the build** (PLAN, *Wrap ON in PdfPane tabs*; the master commit that
-      added it; 4215 and 4213, 2 counted runs per build; le-rig11's kit, `~/.claude-scratch/pdfpane/le-rig11/`:
-      `probe/le11_probe.py`, `tools/`, the jobs from `mk11.py`). Wrap read by `btn()` (x 118, y 1038; ON (69,75,84),
-      OFF (46,50,56), sum >= 190, gated on the find panel up, the window in front, full screen), set OFF by a
-      pixel-gated click on `le8.find.wrap` [130,1038]. The rows and their Works / Stops are the design's section 8
-      (`~/.claude-scratch/pdfpane/fopt-wrap/design.md`), in short:
-      **RW-1, RW-2** (S0-D1, S0-D2, key and click, Wrap clicked OFF and the panel closed before ctrl+f): Wrap reads ON
-      right after ctrl+f, the toggle lands in the prev set and is read (buttons, PdfPane, Enter and Find All's header
-      `.C.`), no landing but the calibration before the first keystroke.
-      **RW-3** (D3 both, D4 both, D5, D6(a), D6(b), D8 the same way): Wrap ON after the opening, every toggle read.
-      **RW-4** (ctrl+f, Wrap clicked OFF with the panel up, D1's route: unread, the control; then ctrl+f in the field):
-      Wrap ON; one `_panel_opening` and one calibration, read from the find trace's `show_panel for find: answered
-      with wrap` or `DevrigCommandLog`, not WCMD; X-WRAP-FLIP's one research landing; a toggle after a backward lay
-      read.
-      **RW-5** (after RW-1, a text tab in the same window, the panel up): Wrap reads ON.
-      **RW-6** (the panel over a text tab, Wrap clicked OFF, a click on the PDF tab with a live search; (b) regex `^$`
-      and `\n`; (c) ctrl+tab): Wrap ON, no landing but the calibration, the view and the find line as before.
-      **Stops:** a research landing (X-WRAP-FLIP's class goes back to design); in (b) a scroll of Sublime's that stands
-      is recorded, a research landing or a false line stops.
-      **RW-7** ((a) Wrap OFF with the panel up, esc, ctrl+h from the tab: Wrap ON, no landing but the calibration,
-      "nothing to replace" stays; (b) Wrap OFF, ctrl+h in the field: the hook's view of Sublime's `show_panel
-      replace`, the flip's research landing, the bar before and after). **Stops:** a false line or a fallback.
-      **RW-8** (case and whole word ON by click, Wrap OFF, ctrl+f: `.CWP.H`; regex ON with `t.e`: `R..P.H`).
-      **RW-9** (W0-b's key and W0-m's menu route, each with Wrap OFF and the panel closed): Wrap ON, one
-      `_panel_opening`, one calibration, no other landing, a toggle after a backward lay read.
-      **RW-10** (X-WRAP-FLIP's visible effect, his eye: (a) S0-D1's geometry, page 1's first match off screen, Wrap
-      clicked OFF, ctrl+f in the field; (b) the reader after the host's page; (c) a letter and ctrl+f inside 180 ms;
-      (d) controls: a click on Wrap OFF, then a click back ON with no other key; (e) the reader's page without a
-      match; (f) ctrl+f while the PDF tab holds the keyboard, if the rig finds a way): read the trace, the viewer's
-      position before / right after / 1 s after, the find line, the cursor and the host page, frames (`record:
-      true`). **A working run looks like:** the view goes to the first match from the page being read on, a third
-      down, its highlight the current one, the line names it; no fallback, Wrap ON, the options equal the buttons, one
-      calibration, every line on screen names what the view shows. **Stops:** a false line, a fallback, options that
-      differ from the buttons, a second calibration, a view that ends anywhere but that match or where it was.
-      Controls in every run: S0-D0, le-rig10's C0, and the first reading on a fresh Data/ `...P.H`. The answers go
-      to PLAN.
 - [ ] [dev rig] **The save on the build** (PLAN, *F-OPT, the save*; the build's commit, on top of Wrap ON; 4213 and
       4215, 2 counted runs each; le-rig11's kit, `probe/le11_probe.py` and `tools/mk11.py`, pinned at the build; Wrap
       read by the pixel at x 118, y 1038; a "Wrap OFF" row clicks Wrap OFF after opening). The rows and their Works /
@@ -1857,3 +1812,5 @@ one build, which is why they stay:
   phantoms.** A set only owns what it put up itself, so a second one stacks
   rather than replaces — and if something holds the first alive it will
   never collect and never erase either. Keep and reuse ONE per view.
+| [dev rig] §37, R-A and R-WALK on master (P1 since e2ef195; master 0b58c72; 4215 + 4213, 2 counted runs each, le-rig15, `~/.claude-scratch/pdfpane/le-rig15/answers.md`): does S0-A's whole job and Q2's walk read every toggle on master? | Yes, 4/4: pixels = PdfPane 544/544, Find All headers 100/100, toggles in the prev set 76/76, typed landings `options unchanged` 284/284, deletions all off 16/16 — the same as le-rig8's S0-A; every R-WALK toggle read (`.C.` on buttons, PdfPane, Enter, `[case]`). |
+| [dev rig] §37, Wrap ON in PdfPane tabs on the build (master 0b58c72; 4215 + 4213, 2 counted runs each, le-rig15): RW-1 to RW-10 | No Stops fired; every row's end state the same in all 4 runs. RW-1/2/3/5/8/9: Wrap ON after every opening, one calibration, every toggle read. RW-4: the field's ctrl+f answered with wrap, one research landing, the unread case read. RW-6 (a)(c): no research landing, view and line kept; (b) `^$` scrolls and stands (from the re-show's own calibration landing, not a research), line "no match". RW-7 (a) "nothing to replace" stays; (b) one research, the line names the match shown. RW-10 (a)(b)(c)(e): one calibration, options = buttons, the view ends on the match PdfPane names (highlights gone ~0.1 s, the view on the match ~0.3-0.5 s later; sheets `le-rig15/rw10/`); (f) ctrl+f with the tab holding the keyboard: NO research landing, the view stays. |

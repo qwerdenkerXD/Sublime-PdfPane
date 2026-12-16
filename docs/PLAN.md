@@ -239,7 +239,7 @@ raise it).
   inside the show_panel (le-rig11 W0-a(ii), W0-c; 4/4, 4213 + 4215), and PdfPane restarts its search from the page
   being read, as after a click on Wrap today: the current match becomes the first one from that page on (measured as
   state, W0-a(ii)), the view goes there, the status bar names it, and the next search starts from the page at the top
-  of the view, that page or the one before it (from the code: Place.third_down, remembered_page; INFERRED, RW-10(e) measures it); after a ctrl+h, that line replaces
+  of the view, that page or the one before it (from the code: Place.third_down, remembered_page; RW-10(e), le-rig15: the view goes to the next page with a match); after a ctrl+h, that line replaces
   "nothing to replace". When the PDF tab has no decoys laid (it just became the target, or
   came back from the fallback), a regex that can match an empty line may leave Sublime's own scroll standing.
 - **X-WRAP-TOGGLE (class 3, UX only).** Another package's `toggle_wrap` over a PDF tab can turn Wrap off with the
@@ -326,7 +326,7 @@ answer 2026-12-16).
   with Wrap (the model, unmeasured). No gain or loss is claimed.
 - Seen once, outside F-OPT, not investigated: the status line "(page 69's text could not be read)" in run
   `20261215-194406` (answers.md 459-461).
-- The rig's after-build rows, R-A and R-WALK on this branch (VERIFY §37).
+- The rig's after-build rows R-A and R-WALK, on master 0b58c72 (le-rig15, 2026-12-16, 4215 + 4213, 2 counted runs each): every reading as le-rig8's S0-A (pixels = PdfPane 544/544, headers 100/100, toggles read 76/76, deletions all off 16/16); every R-WALK toggle read.
 
 ### Wrap ON in PdfPane tabs (his decision 2026-12-16, "Turn wrap on.")  *(built 2026-12-16; landed on master)*
 
@@ -433,7 +433,7 @@ S0-D1's typing research never reveals a hit in findui_probe's stock stub. WF-4 a
 `remembered_page()` is the page at the view's top, so a match in the top third of the view leaves it on the page
 before (from the code).
 
-**After the build:** the rig's RW-1 to RW-10 (VERIFY §37); their answers come here.
+**After the build** (le-rig15, 2026-12-16, master 0b58c72, 4215 + 4213, 2 counted runs each, `~/.claude-scratch/pdfpane/le-rig15/answers.md`): no Stops criterion fired; RW-1 to RW-9 work as section 8 of the design says (Wrap ON after every opening, one calibration, every toggle read; RW-4's field ctrl+f answered with wrap and re-dispatched once). RW-6(b): with `^$` the view scrolls and stands, from the re-show's own calibration landing (not a research, as the design had it); the line says "no match". RW-10, X-WRAP-FLIP on screen: right after the key every match highlight goes, and 0.3-0.5 s later the view is on the first match from the page being read, in the current colour, the line naming it; (c) the flip's landing inside the typing window is taken as typed; (e) the reader's page without a match: the view goes to the next page with one; (f) ctrl+f while the PDF tab holds the keyboard makes NO research landing (the design inferred one) and the view stays.
 
 ### F-OPT, the save: the find panel shown again after a save  *(built 2026-12-16; landed on master)*
 
