@@ -11,6 +11,8 @@ The reason it exists: if you write LaTeX in Sublime, recompiling should update
 the PDF you are already looking at, in place, without losing your scroll
 position.
 
+![A PDF in a PdfPane tab, with Sublime's dark Mariana scheme](docs/images/overview.png)
+
 ## What it does
 
 - Continuous scroll through the whole document, fit to the window width
@@ -27,6 +29,10 @@ position.
   file on disk is not a whole PDF)
 - Zoom — fit the width, a whole page or the height — go to page, PDF
   outline, keyboard scrolling
+
+  ![The outline (ctrl+r): moving through its entries previews each page behind it](docs/images/outline.gif)
+
+  ![Go to page (ctrl+g)](docs/images/goto.png)
 - Each page is headed by a small title — the page number and the outline
   section at that page — in the strip above it; a long section is cut and
   shown whole on hover. The status bar names the section too, and a
@@ -52,8 +58,12 @@ position.
   blue); a strongly coloured paper such as Solarized Dark pulls dark figure
   colours toward its own. A page with no dominant tone, as most photographs,
   is left as it is
+
+  ![Select Page Appearance previewing original, scheme, readable and invert](docs/images/appearance.gif)
 - Text extraction for the current page or the whole document, into a normal
   tab you can select and copy from
+
+  ![Right-click a word: Copy ▸ Word, Line, Sentence, Paragraph, All text on this page](docs/images/copy-word.png)
 - Search the text and highlight the matches on the page itself, with
   Sublime's own find panel. It searches as you type, and its buttons and
   toggles work -- Find, Find Prev, Find All, regular expressions, case and
@@ -64,14 +74,20 @@ position.
   ligatures, curly quotes and dashes fold to what you type, and a German
   document is searchable in every spelling of its own words — `Größe`,
   `Grösse`, `Grosse` and `Groesse` all find each other
+
+  ![Searching as you type in Sublime's own find panel; Enter steps through the matches](docs/images/search.gif)
 - Copy a picture off the page: right-click it and choose *Copy ▸ Image* —
   see [Copy ▸ Image](#copy--image)
+
+  ![Copy ▸ Image on a photograph](docs/images/copy-image.png)
 - Clickable cross-references: a link in the PDF jumps to its page, an
   external one shows its address on hover and asks before it opens in
   your browser
 - SyncTeX both ways for LaTeX: jump from a `.tex` line to the place it was
   typeset, and click a line of the page to open the source that produced
   it — the right file of a multi-file project, at the right line
+
+  ![Forward search from the .tex context menu, then a right-click on the page opens the source](docs/images/synctex.gif)
 - Print the pages: *File ▸ Print…* in a PDF tab opens them in your browser,
   whose print dialog does the rest, as Sublime prints any other file — see
   [Printing](#printing). Export the current page as a PNG, in the
@@ -115,6 +131,8 @@ position.
   memory only: after a restart such an edit cannot be undone, and ctrl+z says
   so. Every write is an append, so the document you had is still at the head
   of the document you get.
+
+  ![A highlight not yet saved, and a note on hover](docs/images/marks.png)
 
   A mark is named by its object in the file, never by its text or its
   place, so a save changes exactly the marks you changed. **If another
@@ -531,6 +549,8 @@ document: a header naming the search, then one row per match — its page and
 the line of text around it, the match outlined — and, in a LaTeX build with
 SyncTeX data, the `.tex` line it came from, in a column of its own between
 the page and the text.
+
+![Find All: every match with its page, the .tex line it came from, and the text](docs/images/find-all.png)
 
 ```
 Find All  "anchor"  in pgfmanual.pdf  — reading  keep in a tab
