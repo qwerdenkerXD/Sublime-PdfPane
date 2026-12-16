@@ -775,12 +775,13 @@ class TestDecide(unittest.TestCase):
 
     def test_a_landing_in_the_current_set_never_writes_the_options(self):
         """What can land in the current set is a search whose start does not
-        tell the options apart. Measured: a toggle after a save's relay
-        (le-rig8 S0-SAVE(b), S0-D7w; why it starts there is unknown, OPEN),
-        and this row's own case, round 21 (step 0 item 24): with In
-        selection on, a toggle's re-search stays inside the parked current
-        set. Also round 9's searches going on, and Find Prev from the
-        current set's end. It reproduces, so it is handled as a re-search
+        tell the options apart. Measured: this row's own case, round 21
+        (step 0 item 24): with In selection on, a toggle's re-search stays
+        inside the parked current set. Also round 9's searches going on,
+        and Find Prev from the current set's end. A toggle after a save's
+        relay landed here too (le-rig8 S0-SAVE(b), S0-D7w) until the relay
+        showed the panel again (fopt-save; PLAN, F-OPT, the save). It
+        reproduces, so it is handled as a re-search
         and flagged -- and the options stay, even though the landing would
         read case-sensitive. Since the suffix is laid by insert-then-erase
         a keystroke's landing is not expected here (le-rig8 S0-A)."""

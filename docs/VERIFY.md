@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**110 boxes are open. The 3 marked [dev rig] are the dev rig's, not yours.** The
+**111 boxes are open. The 4 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1387,6 +1387,36 @@ step-0 commit (le-rig8 S0-A, all of it read), and the boxes below check the buil
       differ from the buttons, a second calibration, a view that ends anywhere but that match or where it was.
       Controls in every run: S0-D0, le-rig10's C0, and the first reading on a fresh Data/ `...P.H`. The answers go
       to PLAN.
+- [ ] [dev rig] **The save on the build** (PLAN, *F-OPT, the save*; the build's commit, on top of Wrap ON; 4213 and
+      4215, 2 counted runs each; le-rig11's kit, `probe/le11_probe.py` and `tools/mk11.py`, pinned at the build; Wrap
+      read by the pixel at x 118, y 1038; a "Wrap OFF" row clicks Wrap OFF after opening). The rows and their Works /
+      Stops are the design's section 6.2 (`~/.claude-scratch/pdfpane/fopt-save/design.md`), in short:
+      **R-SAVE** (le-rig8's s0a save rows S0-SAVE(a0), (a), (b), S0-D6(c), S0-D7, S0-D7w, the field focused). **A
+      working run looks like:** after RELAY `_Tab.rewritten`, one WCMD `show_panel {"panel": "find", "reverse": false,
+      "wrap": true}`, then one calibration line, no `focus_view`, FIELD-FOCUSED true throughout; in S0-SAVE(a) the
+      calibration says `options now ...` and, with a live search, one `act research` follows (`calibration read
+      options the live search was not made with: searched again`); in the Wrap-OFF rows Wrap reads ON after the relay
+      and the flip's landing comes inside the show_panel with one `act research`, the flip's; every toggle after the
+      relay says `research -- the prev set; options now <the button's>`; buttons, PdfPane, Enter's flags, Find All's
+      header and the live search's flags agree at every reading; RX `field_sel` after the relay is (3, 3), as before
+      the save; at the five save scenes' cleanup reopens RX `cleanup-open`'s options equal the live search's flags.
+      **S1-FIELD** (`thi` uncommitted, ctrl+s in the field, then `s`: the field `thi`, then `this`; then case ON
+      reads). **S1-TAB** (ctrl+s from the tab: the trace says the re-show waits, no WCMD show_panel, the page and view
+      as before; then a click in the field: one show_panel, `field_sel` the click's caret, alt+w reads). **S1-BG** (two
+      windows as S0-BGSHOW: (a) save_on_focus_lost with A's tab focused, a click on B: B stays in front, no WCMD in A;
+      back to A, a click in A's field pays; (b) A's field focused, Save All in B: first whether A's PDF is saved at all
+      (no PDFPANE_PRE_SAVE for it is recorded as data, not a pass), then A not raised, and the return, by
+      bring_to_front and by a click into A's field, pays; (c) a clone of A's PDF in B saved from B, the same route
+      check first). **S1-SOFL-OPEN** (ctrl+f from a dirty tab with save_on_focus_lost on: one more show_panel at the
+      relay, no further save in 5 s). **S1-GAP-LIVE** (S0-GAPLEN's burst on the 338-page fixture, and Enter before the
+      save with alt+c alone in the gap: one `act research` after the relay, everything `[case]`, the current hit a case
+      match; frames for his eye). **S1-OPEN-ACT** (case toggled over a code tab, then a click on the PDF tab: no `act
+      research`, the view unchanged). **S1-CLOSED**, **S1-MENU** (if the rig can drive File > Save), **S1-REFUSED**
+      (save_on_focus_lost off; the tab's ctrl+s on a held PDF: no PDFPANE_PRE_SAVE within 5 s, the hold named).
+      **Stops:** any WCMD show_panel in a window not in front, a `front` reading of A after a save started from B, a
+      new top-level window (a file dialog: the rig closes nothing in it), a fallback, options that differ from the
+      buttons. R-A and R-WALK run on the same commit, unchanged. Frames of S0-SAVE(b) and S1-TAB for his eye: is the
+      re-show visible? The answers go to PLAN.
 - [ ] **(Linux) (macOS) F-OPT, a toggle after typing.** On a PDF tab, open the find panel, type `the`, turn case on (its
       button, or alt+c; super+alt+c on macOS), then press the panel's Find All button. **Works:** Find All's header
       names `[case]`. Also: switch Wrap off in the panel over a text file, click a PDF tab and press ctrl+f

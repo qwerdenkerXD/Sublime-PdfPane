@@ -461,6 +461,9 @@ class Widget:
         self._s = sublime._Settings()
         self._s.set("is_widget", True)
     def id(self): return self._id
+    # Its own buffer, as a real widget's (on_deactivated reaches
+    # matches.deactivated, which asks it).
+    def buffer_id(self): return 100000 + self._id
     def sheet_id(self): return 0            # a widget (pwfocus's view_kind)
     def sheet(self): return None
     def window(self): return self._window
@@ -4854,14 +4857,17 @@ def f_step(s, step):
         V.SAVES[s.view.buffer_id()] = P._Gap()
     elif kind == "relay":               # the save's end: relay_host
         V.SAVES.pop(s.view.buffer_id(), None)
+        s.focus_at_relay = F.focused_widget(s.window)   # F, for the route
         V.relay_host(s.view)
     elif kind == "reader up":           # the reader scrolls to page 2
         reader_at(s.view, s.v, 2)
     elif kind == "reader to 0 with the host on 1":
-        # S0-D7's geometry: ctrl+f on page 1 lays the host there, then the
-        # reader goes to page 0, where the relay lays it again.
+        # S0-D7's geometry: ctrl+f in the field on page 1 (Sublime's own
+        # show_panel) lays the host there, then the reader goes to page 0,
+        # where the relay lays it again.
         reader_at(s.view, s.v, 1)
-        P.PdfPaneFindCommand(s.view).run(None)
+        s.window.run_command("show_panel", {"panel": "find",
+                                            "reverse": False})
         settle()
         reader_at(s.view, s.v, 0)
     elif kind == "letter":              # a keystroke at the field's selection
@@ -5023,6 +5029,604 @@ for flag in ("case", "whole_word"):
               not wrong, "; ".join(wrong))
 
 
+# -- F-OPT, the save: the relay's re-show (fopt-save) ------------------------
+#
+# docs/PLAN.md, F-OPT, "The save"; design ~/.claude-scratch/pdfpane/
+# fopt-save/design.md rev 3.1, section 5. A save's keyed pre erases the host
+# line (pre-save), the save stays open (gap: no lay until its end), and X's
+# end relays (relay: the tick after, _Tab.rewritten lays it again). After
+# it a toggle landed in the current set, unread (le-rig8; FakeFind's
+# lose_start, INFERRED H-T). With the panel up, the field holding the
+# keyboard in the window in front, the relay shows the panel again
+# (_reshow with keep_field), whose calibration reads a toggle pressed in
+# the gap and, for that calibration only, redoes a live search made with
+# other options (C-ACT). Anywhere else the re-show is owed to the field's
+# next activation (reshow_owed, note_active). Every row first checks its
+# route ran: the relay reached rewritten, and the focus is the row's.
+
+SAVE = [("pre-save",), ("gap",), ("relay",)]
+# The field holds the keyboard, as after ctrl+f on the rig (FIELD-FOCUSED,
+# le-rig11): its activation. The fake's show_panel activates nothing
+# (activate_on_show), and Scene's ctrl+f from the tab ran note_active on
+# the tab, which drops F.
+FIELD = [("field click", None)]
+FTHE = FIELD + TYPE_THE
+CACT = "calibration read options the live search was not made with"
+WAITS = "the relay's re-show waits"
+
+
+def fs_run(steps, query="", scene=None):
+    """`steps` run in a Scene of their own (or `scene`), quietly; the
+    scene. Each step settles unless it ends in "!"."""
+    s = scene or Scene(query=query)
+    with contextlib.redirect_stdout(io.StringIO()):
+        for step in steps:
+            f_step(s, step)
+    return s
+
+
+def fs_traced(s, steps):
+    """`steps` run in `s` with the trace emptied first; its lines."""
+    del F.TRACE[:]                      # capped at TRACE_MAX: no index
+    fs_run(steps, scene=s)
+    return list(F.TRACE)
+
+
+# The route's mark, whatever rewritten's body does: every view whose
+# _Tab.rewritten the relay reached (view ids are unique across scenes).
+FS_REWRITTEN = []
+FS_REAL_REWRITTEN = F._Tab.rewritten
+
+
+def fs_rewritten(self):
+    FS_REWRITTEN.append(self.view.id())
+    return FS_REAL_REWRITTEN(self)
+
+
+F._Tab.rewritten = fs_rewritten
+
+
+def relayed(s, view=None, field=True):
+    """The row's route ran: the relay reached rewritten for `view` (the
+    scene's tab), with F naming the field (`field`) or nothing at the
+    relay."""
+    return (view or s.view).id() in FS_REWRITTEN \
+        and getattr(s, "focus_at_relay", "unset") \
+        == (s.widget.id() if field else None)
+
+
+def fs_route_ran(steps, field=True):
+    """`steps` through their relay, in a scene of their own: did the route
+    run? For the rows f_route reads, which build their own scenes."""
+    last = max(i for i, step in enumerate(steps) if step[0] == "relay")
+    return relayed(fs_run(steps[:last + 1]), field=field)
+
+
+def researches(lines):
+    return [line for line in lines if line.startswith("act research")]
+
+
+def starts(s):
+    """The searches started, as (query, flags): the page is the reader's,
+    which a walk may have moved."""
+    return [c[1:3] for c in s.v.calls if c[0] == "start"]
+
+
+# FS1: `the` typed, a save from the field, then case / whole word ON, OFF.
+for flag in ("case", "whole_word"):
+    for via in ("key", "click"):
+        steps = FTHE + SAVE + [(via, flag), (via, flag)]
+        ran = fs_route_ran(steps)
+        wrong = f_route(steps, (len(FTHE) + 3, len(steps) - 1))
+        check("FS1 'the', a save from the field, %s ON then OFF by %s: read "
+              "after each" % (flag, via), ran and not wrong,
+              "ran %r; %s" % (ran, "; ".join(wrong)))
+
+# FS2: the toggle inside the gap (the line erased, the save open), then OFF
+# after the relay: read after the relay and at OFF.
+for flag in ("case", "whole_word"):
+    for via in ("key", "click"):
+        steps = FTHE + [("pre-save",), ("gap",), (via, flag),
+                            ("relay",), (via, flag)]
+        ran = fs_route_ran(steps)
+        wrong = f_route(steps, (len(FTHE) + 3, len(steps) - 1))
+        check("FS2 'the', %s ON by %s inside the save's gap, then OFF: read "
+              "after the relay and at OFF" % (flag, via), ran and not wrong,
+              "ran %r; %s" % (ran, "; ".join(wrong)))
+
+# FS3: the re-show from the field: one show_panel, the field's caret kept,
+# no focus_view, the keyboard still the field's.
+s = fs_run(FTHE)
+focus_calls = spy_focus(s.window)
+before = s.widget.selected()
+shown = len(s.window.finds_shown())
+lines = fs_traced(s, SAVE)
+check("FS3 a save from the field, panel up: exactly one show_panel after "
+      "the relay, the field's selection (3, 3) before and after, no "
+      "focus_view, the keyboard the field's",
+      relayed(s) and len(s.window.finds_shown()) == shown + 1
+      and before == s.widget.selected() == [(3, 3)] and focus_calls == []
+      and same(s.window.focused, s.widget)
+      and F.focused_widget(s.window) == s.widget.id(),
+      repr((len(s.window.finds_shown()) - shown, before,
+            s.widget.selected(), focus_calls, s.window.focused)))
+
+# FS5 / FS5b: the relay lays on the reader's page -- after a scroll to page
+# 2, or S0-D7's geometry (the host on page 1, the reader on page 0).
+for name, move, page in (("FS5 the reader up on page 2", "reader up", 2),
+                         ("FS5b S0-D7's geometry: the host on page 1, the "
+                          "reader on page 0", "reader to 0 with the host on 1",
+                          0)):
+    for flag in ("case", "whole_word"):
+        steps = FTHE + [(move,)] + SAVE + [("key", flag)]
+        s = fs_run(steps[:-1])
+        host = s.v.host_page
+        wrong = f_route(steps, (len(steps) - 1,))
+        check("%s, a save (the relay lays there), %s ON: read"
+              % (name, flag), relayed(s) and host == page and not wrong,
+              "host %r; %s" % (host, "; ".join(wrong)))
+
+# FS6: a letter typed after the re-show is appended (keep_field), and the
+# next toggle reads -- no fallback.
+for flag in ("case", "whole_word"):
+    steps = FTHE + SAVE + [("letter", "n"), ("key", flag)]
+    s = fs_run(steps[:-1])
+    field = s.widget.text
+    wrong = f_route(steps, (len(steps) - 1,))
+    s = fs_run(steps)
+    fell = F.fallback_reason(s.view)
+    check("FS6 'the', a save, 'n' typed: the field reads 'then' (appended), "
+          "then %s ON: read, no fallback" % flag,
+          relayed(s) and field == "then" and not wrong and fell is None,
+          "%r; %s %r" % (field, "; ".join(wrong), fell))
+
+# FS8: a clone in the same window owns the line (C6b's set-up): a save,
+# then a toggle in the clone, read; one show_panel; the target the clone.
+for flag in ("case", "whole_word"):
+    s = Scene()
+    view_c = s.view.clone()
+    view_c._window = s.window
+    s.window._views.append(view_c)
+    view_c.settings().set("pdf_pane_view", True)
+    view_c.extent = s.view.extent
+    view_c.bottom_margin = 3.0
+    view_c.row_tops = lambda row, s=s: s.v.layout.offsets()[row] \
+        if row < N else s.v.layout.total_height()
+    view_c.selection.changed = \
+        lambda view_c=view_c: listener.on_selection_modified(view_c)
+    with contextlib.redirect_stdout(io.StringIO()):
+        listener.on_activated(view_c)
+        settle()
+        listener.on_activated(s.widget)
+        F.act(s.window, "next")             # F3: the clone takes the line
+        settle()
+    owned = s.v.owns_suffix(view_c)
+    shown = len(s.window.finds_shown())
+    lines = fs_traced(s, SAVE)
+    shows = len(s.window.finds_shown()) - shown
+    with contextlib.redirect_stdout(io.StringIO()):
+        f_step(s, ("key", flag))
+        said = f_read(s)
+    check("FS8 a clone in the same window owns the line: a save, %s ON in "
+          "the clone: read; one show_panel; the target stays the clone"
+          % flag, owned and relayed(s, view_c) and shows == 1 and not said
+          and F._same_view(F.target_of(s.window), view_c),
+          repr((owned, shows, said, F.target_of(s.window))))
+
+# FS9: a keystroke whose coalesced search is still pending, then a save:
+# the pending act runs once, with the options read; one show_panel; C-ACT
+# adds nothing (the live search is the old query's); then case ON reads.
+s = fs_run(FIELD + TYPE_THE[:-1])
+del s.v.calls[:]
+shown = len(s.window.finds_shown())
+lines = fs_traced(s, [("type!", "the"), ("pre-save!",), ("gap!",),
+                      ("relay!",)])
+pending = F._state(s.window).typing
+del F.TRACE[:]
+with contextlib.redirect_stdout(io.StringIO()):
+    settle()                            # the relay's tick, then the typing's
+lines += list(F.TRACE)
+found = starts(s)
+with contextlib.redirect_stdout(io.StringIO()):
+    f_step(s, ("key", "case"))
+    said = f_read(s)
+check("FS9 a coalesced search pending at the save: it runs once, with the "
+      "options read; one show_panel; no C-ACT; then case ON reads",
+      pending and relayed(s) and len(s.window.finds_shown())
+      == shown + 1 and found == [("the", T.PLAIN)]
+      and not any(CACT in line for line in lines) and not said,
+      repr((pending, len(s.window.finds_shown()) - shown, found, said)))
+
+
+# -- G-BG: the re-show only in the window in front, the field holding the
+# keyboard; else owed to the field's next activation ------------------------
+
+def fs_owes(s):
+    return F._state(s.window).reshow_owed
+
+
+# BG-0: Sublime's active_window() is a fresh wrapper of the same window:
+# the gate compares ids, so R re-shows.
+s = fs_run(FTHE)
+real_active = sublime.active_window
+sublime.active_window = lambda w=s.window: sublime.fresh(w)
+try:
+    shown = len(s.window.finds_shown())
+    lines = fs_traced(s, SAVE)
+finally:
+    sublime.active_window = real_active
+check("BG-0 active_window() a fresh wrapper of the same window: R re-shows "
+      "(one show_panel)", relayed(s)
+      and len(s.window.finds_shown()) == shown + 1 and not fs_owes(s),
+      repr((len(s.window.finds_shown()) - shown, fs_owes(s))))
+
+# BG-1: a switch to another window inside the gap (the field deactivated,
+# the active window moved): no show_panel, no find_next, no focus_view in
+# this window; owed.
+BG1 = FTHE + [("pre-save",), ("gap",), ("switch away", "window"),
+                  ("relay",)]
+s = fs_run(FTHE)
+focus_calls = spy_focus(s.window)
+shown, finds = len(s.window.finds_shown()), s.window.commands.count(
+    "find_next")
+lines = fs_traced(s, BG1[len(FTHE):])
+check("BG-1 a switch to another window inside the gap: no show_panel, no "
+      "find_next, no focus_view there; the re-show owed",
+      relayed(s, field=False)
+      and any("not the active window" in line for line in lines)
+      and len(s.window.finds_shown()) == shown
+      and s.window.commands.count("find_next") == finds
+      and focus_calls == [] and fs_owes(s),
+      repr((len(s.window.finds_shown()) - shown, focus_calls, fs_owes(s),
+            [line for line in lines if WAITS in line])))
+
+# BG-2: BG-1, then back: the field re-activates and pays -- one show_panel,
+# one calibration, the field's selection kept -- then a toggle reads.
+for via in ("key", "click"):
+    s = fs_run(BG1)
+    owed = fs_owes(s)
+    before = s.widget.selected()
+    shown = len(s.window.finds_shown())
+    calibrations = F._state(s.window).calibrations
+    fs_run([("back",)], scene=s)
+    paid = (len(s.window.finds_shown()) - shown,
+            F._state(s.window).calibrations - calibrations,
+            s.widget.selected(), fs_owes(s))
+    with contextlib.redirect_stdout(io.StringIO()):
+        f_step(s, (via, "case"))
+        said = f_read(s)
+    check("BG-2 BG-1, then back (the field re-activates): one show_panel, "
+          "one calibration, the field's selection as before; case ON by %s "
+          "reads" % via, relayed(s, field=False)
+          and owed and paid == (1, 1, before, False)
+          and before == [(3, 3)] and not said, repr((owed, paid, said)))
+
+# BG-3: the active window, the TAB holding the keyboard: a save shows
+# nothing and owes; a click in the field pays with the click's caret kept,
+# and whole word then reads.
+s = fs_run(FTHE + [("tab click",)])
+focus_calls = spy_focus(s.window)
+shown = len(s.window.finds_shown())
+lines = fs_traced(s, SAVE)
+at_relay = (len(s.window.finds_shown()) - shown, list(focus_calls),
+            s.window.focused, fs_owes(s))
+fs_run([("field click", 3)], scene=s)
+paid = (len(s.window.finds_shown()) - shown, s.widget.selected(),
+        fs_owes(s))
+with contextlib.redirect_stdout(io.StringIO()):
+    f_step(s, ("key", "whole_word"))
+    said = f_read(s)
+check("BG-3 the tab holding the keyboard, a save: no show_panel, no "
+      "focus_view, the keyboard the tab's, owed; a click in the field: one "
+      "show_panel, the field (3, 3); whole word ON reads",
+      relayed(s, field=False)
+      and any("the keyboard is not in the find field" in line for line in lines)
+      and at_relay[:2] == (0, []) and same(at_relay[2], s.view)
+      and at_relay[3] and paid == (1, [(3, 3)], False) and not said,
+      repr((at_relay, paid, said)))
+
+# BG-4: a debt, then ctrl+f (an opening pays it), then the field's
+# activation: one show_panel at the ctrl+f, none at the activation.
+s = fs_run(FTHE + [("tab click",)] + SAVE)
+owed = fs_owes(s)
+shown = len(s.window.finds_shown())
+with contextlib.redirect_stdout(io.StringIO()):
+    P.PdfPaneFindCommand(s.view).run(None)  # ctrl+f in the tab
+    settle()
+at_open = len(s.window.finds_shown()) - shown
+fs_run([("field click", None)], scene=s)
+check("BG-4 a debt, ctrl+f, then the field's activation: one show_panel at "
+      "the ctrl+f, none at the activation", relayed(s, field=False)
+      and owed and at_open == 1
+      and len(s.window.finds_shown()) - shown == 1 and not fs_owes(s),
+      repr((owed, at_open, len(s.window.finds_shown()) - shown)))
+
+# BG-5 (pin of the rejected design, the debt as hooked = False): BG-3's
+# debt, then Go to page's input panel over find: the park collapses, as the
+# 2026-11-22 rule does (_input_panel_over_find reads `hooked`).
+s = fs_run(FTHE + [("tab click",)] + SAVE)
+s.window.activate_input = "inside"
+owed = fs_owes(s)
+park = s.park()
+parked = bool(park) and park == s.selection() and park[0][0] != park[0][1]
+with contextlib.redirect_stdout(io.StringIO()):
+    P.PdfPaneGotoPageCommand(s.view).run(None)
+check("BG-5 a debt, then Go to page over the find panel: the park collapses",
+      relayed(s, field=False) and owed and parked and collapsed(s, park),
+      "%r -> %r" % (park, s.selection()))
+
+# BG-6: a live search, a gap toggle, a switch to another window inside the
+# gap, the relay, then the return: the payment's calibration reads the
+# toggle, and nothing is searched there (X-SAVE-GAP's declared residue).
+s = fs_run(FTHE + [("enter",)])
+searched = s.v.search.flags if s.v.search else None
+lines = fs_traced(s, [("pre-save",), ("gap",), ("key", "case"),
+                      ("switch away", "window"), ("relay",)])
+owed = fs_owes(s)
+del s.v.calls[:]
+shown = len(s.window.finds_shown())
+lines = fs_traced(s, [("back",)])
+check("BG-6 a gap toggle, a switch away inside the gap, the return: the "
+      "payment reads the toggle; no research there, the live search's flags "
+      "unchanged", relayed(s, field=False) and owed and searched == T.PLAIN
+      and len(s.window.finds_shown()) == shown + 1
+      and F.options(s.window) == s.fake.options == CASE
+      and not researches(lines) and starts(s) == []
+      and s.v.search.flags == T.PLAIN,
+      repr((owed, len(s.window.finds_shown()) - shown,
+            F.options(s.window), researches(lines), s.v.calls,
+            s.v.search and s.v.search.flags)))
+
+# BG-7: the field held the keyboard, then another PROGRAM in front inside
+# the gap (the field deactivated, active_window() unchanged): owed.
+s = fs_run(FTHE)
+shown = len(s.window.finds_shown())
+lines = fs_traced(s, [("pre-save",), ("gap",), ("switch away", "program"),
+                      ("relay",)])
+check("BG-7 another program in front inside the gap (the field "
+      "deactivated, the window still the active one): no show_panel, owed",
+      relayed(s, field=False) and same(sublime.active_window(), s.window)
+      and any("the keyboard is not in the find field" in line
+              for line in lines)
+      and len(s.window.finds_shown()) == shown and fs_owes(s),
+      repr((len(s.window.finds_shown()) - shown, fs_owes(s))))
+
+# BG-8: a debt; the field's activation and the tab's in the same tick: the
+# payment's tick finds the keyboard in the tab and shows nothing, the debt
+# kept; a click in the field then pays.
+s = fs_run(FTHE + [("tab click",)] + SAVE)
+shown = len(s.window.finds_shown())
+with contextlib.redirect_stdout(io.StringIO()):
+    f_step(s, ("field click!", None))
+    f_step(s, ("tab click",))           # settles: the payment's tick
+at_tick = (len(s.window.finds_shown()) - shown, s.window.focused,
+           fs_owes(s))
+fs_run([("field click", 3)], scene=s)
+check("BG-8 a debt; the field's and the tab's activation in one tick: no "
+      "show_panel, the keyboard the tab's, still owed; a click in the field "
+      "pays (one show_panel)", relayed(s, field=False)
+      and at_tick[0] == 0 and same(at_tick[1], s.view)
+      and at_tick[2] and len(s.window.finds_shown()) == shown + 1
+      and not fs_owes(s), repr((at_tick, len(s.window.finds_shown())
+                                - shown, fs_owes(s))))
+
+
+# -- C-ACT: R's own calibration redoes a live search left stale -------------
+
+# CA-1: a live search, a toggle in the gap, the relay: one research after
+# R's calibration; the live search's flags == PdfPane's == the buttons'.
+for flag, want in (("case", CASE), ("whole_word", T.Flags(whole_word=True))):
+    s = fs_run(FTHE + [("enter",)])
+    lines = fs_traced(s, [("pre-save",), ("gap",), ("key", flag),
+                          ("relay",)])
+    check("CA-1 a live search, %s ON inside the gap, the relay: one "
+          "research after R's calibration; the live search has it" % flag,
+          relayed(s) and len(researches(lines)) == 1
+          and any(CACT in line for line in lines)
+          and s.v.search.flags == F.options(s.window) == s.fake.options
+          == want, repr((researches(lines), s.v.search.flags,
+                         F.options(s.window))))
+
+# CA-1b: S0-GAPLEN's burst -- the toggle, then Enter inside the gap: Enter
+# steps with the old options; after the relay the live search has the
+# toggle.
+s = fs_run(FTHE + [("enter",)])
+del s.v.calls[:]
+fs_run([("pre-save",), ("gap",), ("key", "case"), ("enter",)], scene=s)
+in_gap = (list(s.v.calls), s.v.search.flags)
+lines = fs_traced(s, [("relay",)])
+check("CA-1b case ON then Enter inside the gap: Enter steps with the old "
+      "options; after the relay the live search has case",
+      relayed(s) and in_gap == ([("step", 1)], T.PLAIN)
+      and len(researches(lines)) == 1
+      and s.v.search.flags == F.options(s.window) == CASE,
+      repr((in_gap, researches(lines), s.v.search.flags)))
+
+# CA-2 (pin): a save with nothing changed and a live search: no research.
+s = fs_run(FTHE + [("enter",)])
+del s.v.calls[:]
+lines = fs_traced(s, SAVE)
+check("CA-2 a save with a live search and no option changed: R's "
+      "calibration searches nothing", relayed(s)
+      and not researches(lines) and starts(s) == [],
+      repr((researches(lines), s.v.calls)))
+
+# CA-3 (pin: C-ACT only at R's calibration): a live search of `lorem`
+# without case, an option changed elsewhere, then an opening that re-shows:
+# its calibration reads case and nothing is searched, the view unmoved.
+
+
+def ca3_view_toggle(s):
+    """case flipped with the keyboard in the PDF tab: Sublime flips the
+    option and searches nothing (X-TOGGLE-FROM-VIEW)."""
+    fs_run([("tab click",)], scene=s)
+    s.fake.options = s.fake.options._replace(case=not s.fake.options.case)
+
+
+for scene in ("a", "b", "c"):
+    s = Scene().walking()
+    with contextlib.redirect_stdout(io.StringIO()):
+        if scene == "a":                # case over a code tab
+            code = code_tab(s.window)
+            listener.on_activated(code)
+            settle()
+            s.fake.toggle("case")
+        elif scene == "b":              # case from the tab
+            ca3_view_toggle(s)
+        else:                           # a second PDF tab reads case
+            other, o = tab(s.window)
+            reader_at(other, o, 3)
+            listener.on_activated(other)
+            settle()
+            F.act(s.window, "next")
+            settle()
+            s.fake.toggle("case")
+            settle()
+        at = s.view.viewport_position()
+        del s.v.calls[:]
+        if scene == "b":                # ctrl+f in the tab
+            P.PdfPaneFindCommand(s.view).run(None)
+        else:                           # a click on the PDF tab
+            listener.on_activated(s.view)
+        settle()
+    check("CA-3 (%s) a live search without case, case read at an opening "
+          "(%s): no search, the view where it was" % (scene, {
+              "a": "over a code tab, then a click on the PDF tab",
+              "b": "toggled from the tab, then ctrl+f",
+              "c": "read in a second PDF tab, then a click on the first"}[
+                  scene]),
+          F.options(s.window) == CASE and s.v.search.flags == T.PLAIN
+          and starts(s) == [] and s.view.viewport_position() == at,
+          repr((F.options(s.window), s.v.search.flags, s.v.calls,
+                s.view.viewport_position(), at)))
+
+# CA-4 (pin): a gap toggle and NO live search: R starts none.
+s = fs_run(FIELD, query="the")
+lines = fs_traced(s, [("pre-save",), ("gap",), ("key", "case"), ("relay",)])
+check("CA-4 a gap toggle with no live search: R starts no search",
+      relayed(s) and F.options(s.window) == CASE
+      and s.v.search is None and starts(s) == [],
+      repr((F.options(s.window), s.v.search, s.v.calls)))
+
+# CA-5 (pin): FS9's pending coalesced search plus a gap toggle: one
+# start_search, the coalesced one, with the options read -- no C-ACT.
+s = fs_run(FIELD + TYPE_THE[:-1])
+del s.v.calls[:]
+lines = fs_traced(s, [("type!", "the"), ("pre-save!",), ("gap!",),
+                      ("key!", "case"), ("relay!",)])
+del F.TRACE[:]
+with contextlib.redirect_stdout(io.StringIO()):
+    settle()
+lines += list(F.TRACE)
+check("CA-5 a coalesced search pending and a gap toggle: one start_search, "
+      "the coalesced one, with case; no C-ACT",
+      relayed(s) and starts(s) == [("the", CASE)]
+      and not any(CACT in line for line in lines),
+      repr((s.v.calls, [line for line in lines if CACT in line])))
+
+# CA-6: one item queued before R's calibration lands -- a toggle, Enter or
+# Find All in the tick between R's show_panel and _hear: exactly one
+# start_search after the relay; Enter keeps its step, Find All its list.
+
+
+def ca6_inject(s, press):
+    """`press` run right after R's show_panel, inside the relay's tick."""
+    real = s.window.run_command
+
+    def run_command(name, args=None):
+        out = real(name, args)
+        if name == "show_panel" and (args or {}).get("panel") == "find":
+            s.window.run_command = real
+            press()
+        return out
+    s.window.run_command = run_command
+    return real
+
+
+for name, press, want in (
+        ("a toggle (X-SAVE-TICK)",
+         lambda s: (s.window.run_command("toggle_whole_word"),
+                    s.fake.toggle("whole_word")),
+         lambda c: [k[0] for k in c] == ["start"]),
+        ("Enter", lambda s: P.PdfPaneFindStepCommand(s.widget).run(
+            None, forward=True),
+         lambda c: [k[0] for k in c] == ["start", "step"]),
+        ("Find All", lambda s: F.act(s.window, "all"),
+         lambda c: [k[0] for k in c] == ["start", "list"])):
+    s = fs_run(FTHE + [("enter",)])
+    fs_run([("pre-save",), ("gap",), ("key", "case")], scene=s)
+    del s.v.calls[:]
+    real = ca6_inject(s, lambda s=s, press=press: press(s))
+    with contextlib.redirect_stdout(io.StringIO()):
+        f_step(s, ("relay",))
+    s.window.run_command = real
+    check("CA-6 %s queued before R's calibration lands: exactly one "
+          "start_search after the relay" % name, relayed(s)
+          and want(s.v.calls)
+          and s.v.search.flags == F.options(s.window) == s.fake.options,
+          repr((s.v.calls, F.options(s.window))))
+
+# CA-7: Wrap OFF before the save (the button), a gap toggle, the relay: R's
+# show_panel turns Wrap ON, whose re-search inside it is queued; C-ACT adds
+# none -- one research (X-WRAP-FLIP).
+s = fs_run(FTHE + [("enter",)])
+s.fake.click_wrap()
+wrap_off = not s.window.wrap
+fs_run([("pre-save",), ("gap",), ("key", "case")], scene=s)
+del s.v.calls[:]
+lines = fs_traced(s, [("relay",)])
+check("CA-7 Wrap OFF, a gap toggle, the relay: Wrap ON after, exactly one "
+      "research", relayed(s) and wrap_off and s.window.wrap
+      and len(starts(s)) == 1
+      and len(researches(lines)) == 1
+      and s.v.search.flags == F.options(s.window) == CASE,
+      repr((wrap_off, s.window.wrap, s.v.calls, researches(lines))))
+
+# CA-8 (pin of X-CACT-STALE): an unread toggle from the tab, a click into
+# the field, a save from the field: R's calibration reads case and C-ACT
+# searches once.
+s = Scene().walking()
+ca3_view_toggle(s)
+fs_run([("field click", None)], scene=s)
+del s.v.calls[:]
+lines = fs_traced(s, SAVE)
+check("CA-8 an unread toggle from the tab, a click in the field, a save: "
+      "R's calibration reads case, C-ACT searches once",
+      relayed(s) and len(researches(lines)) == 1
+      and starts(s) == [("lorem", CASE)],
+      repr((researches(lines), s.v.calls)))
+
+# CA-9 (the mark's reset): R's calibration lands nowhere (labelled: the
+# fake's In Selection lands in the current set and is acted on, where the
+# rig's lands nowhere, so the landing is suppressed here instead), then a
+# stale live search (CA-3 (b)'s toggle from the tab), then ctrl+f: nothing
+# searched from the relay on.
+s = fs_run(FIELD, scene=Scene().walking())
+real_find = s.fake.find
+
+
+def swallow_one(name, s=s):
+    s.fake.find = real_find             # the calibration's find_next only
+    if name != "find_next":
+        real_find(name)
+
+
+s.fake.find = swallow_one
+del s.v.calls[:]
+lines = fs_traced(s, SAVE)
+# The swallow ran, and the mark is still up: no landing consumed it.
+swallowed = s.fake.find is real_find \
+    and F._state(s.window).research_if_stale
+ca3_view_toggle(s)
+with contextlib.redirect_stdout(io.StringIO()):
+    P.PdfPaneFindCommand(s.view).run(None)
+    settle()
+check("CA-9 R's calibration lands nowhere, then a stale live search, then "
+      "ctrl+f: no start_search", relayed(s) and swallowed
+      and F.options(s.window) == CASE and starts(s) == [],
+      repr((swallowed, F.options(s.window), s.v.calls)))
+
+
 # F6: the fake's fidelity. With the old in-place replace planted, the fake
 # lands where le-rig6 measured on 39f0839, relative to the suffix's start,
 # and the wiring reads what the rig read there: case ON an anomaly kept,
@@ -5099,6 +5703,42 @@ V.Viewer._set_suffix = F_REAL_SET_SUFFIX
 check("F6 the fake on the in-place replace lands at le-rig6's spans, and "
       "the wiring reads what the rig read", not fidelity,
       "; ".join(fidelity))
+
+
+# FS0: the fake's fidelity to le-rig8's save rows. With the relay as it was
+# before fopt-save planted (a lay, no re-show), a toggle after a save lands
+# where the rig measured, relative to the suffix's start, and is not read:
+# whole word on S0-SAVE(b)'s route (same page) at (74, 77), case on S0-D7's
+# route (the host on page 1, the relay laying on page 0) at (85, 88) --
+# the rig's (75, 78) and (86, 89) from the line's start. Red when the
+# fake's lose_start does nothing.
+def fs0_rewritten(self):
+    """_Tab.rewritten as it was on 0b58c72: laid again, nothing shown."""
+    window = self.view.window()
+    if not self.active() or window is None \
+            or window.active_panel() != "find":
+        return
+    view, viewer = F._target(window)
+    text = F.field_text(window)
+    if viewer is not None and F._same_view(view, self.view) and text:
+        F._ensure_suffix(window, view, viewer, text)
+
+
+FS0_SPY = F._Tab.rewritten               # fs_rewritten
+F._Tab.rewritten = fs0_rewritten
+fs_fidelity = []
+for flag, route, want in (
+        ("whole_word", [], [(74, 77)]),
+        ("case", [("reader to 0 with the host on 1",)], [(85, 88)])):
+    s = fs_run(TYPE_THE + route + SAVE)
+    spans = f_landed(s)
+    fs_run([("key", flag)], scene=s)
+    if spans != want or F.options(s.window) != T.PLAIN:
+        fs_fidelity.append("%s: %r, want %r; %s" % (
+            flag, spans, want, f_bits(F.options(s.window))))
+F._Tab.rewritten = FS0_SPY
+check("FS0 the fake after a save, the relay as it was: le-rig8's "
+      "current-set spans, unread", not fs_fidelity, "; ".join(fs_fidelity))
 
 
 # ======================================================================

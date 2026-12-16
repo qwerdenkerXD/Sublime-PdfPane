@@ -812,11 +812,12 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
         # would have gone" (findui.landed). Measured on the suffix laid by
         # insert-then-erase (le-rig8 S0-A): after a keystroke's re-lay on
         # the host's own line, typed landings fall in the prev set (380 of
-        # 380) and so do the toggles after them (76 of 76). What can still
-        # land here is a search whose start does not tell the options
-        # apart: a toggle after a save's relay, Wrap on and off (le-rig8
-        # S0-SAVE(b), S0-D7w, S0-D6(c), S0-D7; why it starts there is
-        # unknown, OPEN); "In selection", which clamps the search to the
+        # 380) and so do the toggles after them (76 of 76). A toggle after
+        # a save's relay landed here, Wrap on and off (le-rig8 S0-SAVE(b),
+        # S0-D7w, S0-D6(c), S0-D7), until the relay showed the panel again
+        # (fopt-save: findui's _Tab.rewritten; PLAN, F-OPT, the save).
+        # What can still land here is a search whose start does not tell
+        # the options apart: "In selection", which clamps the search to the
         # parked current set (round 21, step 0 item 24, for a toggle's
         # re-search; his 2026-09-23 run on 4213 found Find, Find Prev and
         # enter clamped the same way); a search going on from Sublime's
@@ -824,9 +825,7 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
         # one tick after a show_panel no hook sees (INFERRED). None can be
         # read for the options -- the decoder once read whole word and
         # regex from one, and the misread stuck for the session -- so a
-        # landing here never writes them, whatever caused it. A relay's
-        # toggle is left unread by that, which is OPEN; a wrong write would
-        # be worse.
+        # landing here never writes them, whatever caused it.
         return Decoded(verb, stored, False, True,
                        "%s; the current set, which no rule predicts, so "
                        "the options stay" % why, predicted, continued)

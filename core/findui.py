@@ -228,6 +228,34 @@ def focused_widget(window):
         else None
 
 
+def _in_front(window):
+    """Is `window` the active window? By id: Sublime hands out a fresh
+    wrapper for every call, so an identity test is never true (the repo
+    compares windows by id everywhere). A window switch moves it at once
+    (le-rig11 S0-BGSHOW); a switch to another program, or a minimize, does
+    not (dev rig 2026-11-30; le-rig13 S0-APPSW)."""
+    front = sublime.active_window()
+    return front is not None and window is not None \
+        and front.id() == window.id()
+
+
+def _field_has_keyboard(window):
+    """May PdfPane show the find panel in `window` now, without raising a
+    window or taking the keyboard: the window is in front and its find
+    field holds the keyboard. The gate of the relay's re-show
+    (_Tab.rewritten) and of its payment (note_active).
+
+    The field half reads F (focused_widget), not panel_focused: F is
+    dropped at every deactivation of the widget (note_inactive), and
+    _FOCUS is not. A switch to another window, another program or a
+    minimize deactivates the field (le-rig11 141117; le-rig13 S0-APPSW)
+    while active_window() can still name the window left, so with F the
+    gate fails there, and with _FOCUS's "widget" it would pass."""
+    widget = find_widget(window)
+    return _in_front(window) and widget is not None \
+        and focused_widget(window) == widget.id()
+
+
 def note_active(view):
     """Called for every view that becomes active, widgets included."""
     window = view.window()
@@ -239,7 +267,9 @@ def note_active(view):
         _FOCUS[window.id()] = "widget"
         trace("activated: the find widget (element=%r)"
               % (view.element() if hasattr(view, "element") else "?"))
-        if not _state(window).hooked and window.active_panel() == "find" \
+        state = _state(window)
+        if (not state.hooked or state.reshow_owed) \
+                and window.active_panel() == "find" \
                 and getattr(view, "element", lambda: None)() == "find:input":
             # Find > Find... from the menu is taken to open the panel where
             # no hook sees it (unmeasured on 4213), so rule 1's origin stays
@@ -248,7 +278,17 @@ def note_active(view):
             # set. Decided here, at the activation: _reshow marks the panel
             # before it shows it, so the activation its own show_panel
             # causes finds it marked and asks for nothing more.
-            sublime.set_timeout(lambda: _reshow(window), 0)
+            #
+            # And the save's relay owed it (reshow_owed, _Tab.rewritten):
+            # the field's activation -- a click in it, a return to its
+            # window (le-rig11 S0-BGSHOW) -- pays. Checked again at the
+            # tick: a click on the tab right after the return may have
+            # taken the keyboard meanwhile, and a show_panel then would
+            # take it back into the field, where the next key replaces the
+            # query. Then nothing is shown and the debt waits for the
+            # field's next activation. The field's selection is kept
+            # (keep_field), so a click's caret stays where it fell.
+            sublime.set_timeout(lambda: _pay_reshow(window), 0)
         return
     if view.settings().get("is_widget"):
         # A foreign find-family panel's input (FOREIGN_PANELS) is told apart
@@ -1114,6 +1154,16 @@ class _Window:
         # _reshow's own show_panel is running: _reshow did its opening, so
         # the pre-hook, if it sees it at all, has nothing left to do.
         self.ours_show = False
+        # The save's relay laid the decoys again while this window was not
+        # in front or its find field did not hold the keyboard. The next
+        # activation of the field shows the panel again (note_active), or
+        # the next opening re-takes the start. Cleared by _opening.
+        self.reshow_owed = False
+        # Set by _opening for the calibration it schedules: True only for
+        # the re-show after a save (_Tab.rewritten), whose calibration may
+        # read a toggle the save kept from landing; read and cleared by
+        # that calibration's landing (landed, _search_is_stale).
+        self.research_if_stale = False
         # A keystroke, and the coalesced search it is waiting for. The
         # typed flag goes with that search, not with a landing: the first
         # keystroke into an empty field never landed (step 0, item 6).
@@ -1197,7 +1247,9 @@ class _Tab:
     After a keystroke's re-lay on the host's own line, every as-you-type
     search and every toggle re-search starts at the suffix's first
     character (INFERRED, rule S; measured as landings, le-rig8 S0-A),
-    until another lay moves it: a save's relay, a host move (PLAN, F-OPT).
+    until a host move carries it, or a save makes Sublime take it from
+    elsewhere, which the relay's re-show (or the field's next activation)
+    puts back at s (PLAN, F-OPT, the save).
     """
 
     def __init__(self, view):
@@ -1252,10 +1304,35 @@ class _Tab:
             fall_back(self.view, evidence)
 
     def rewritten(self):
-        """A repair rewrote the buffer and took the hidden line with it --
-        Edit > Undo from the menu took back a splice (step 6). With the panel
-        open over this tab and a query in the field, laid again now; with it
-        closed, the next act lays it (_ensure_suffix)."""
+        """The hidden line was taken away and the relay asks for it again:
+        a save's keyed pre cleared it and the save is over (viewer.
+        relay_host), a repair rewrote the buffer, a clone rewrote it. With
+        the panel open over this tab and a query in the field, laid again
+        now; with it closed, the next act lays it (_ensure_suffix).
+
+        AND SHOWN AGAIN (PLAN, F-OPT, the save). After a save a toggle
+        pressed with the panel up landed in the current set and was not
+        read (le-rig8 s0a; le-rig11 S0-RESHOW (t), from the tab too):
+        Sublime's find start was no longer where any edit of ours puts it
+        (INFERRED from the landings; the selection's begin after the
+        relay's park, or a copy taken at the save, H-T or H-S). A
+        show_panel with the panel up re-takes it: Sublime's own ctrl+f
+        seconds after the save did (le-rig11 S0-RESHOW, Wrap ON and OFF);
+        this one, in the relay's tick, is INFERRED to (R-SAVE measures it).
+        Its calibration reads a toggle pressed during the save, which made
+        no landing on the empty line (le-rig8 S0-SAVE(a)), and only this
+        re-show's calibration searches again when the live search was made
+        with other options (research_if_stale, landed).
+
+        Only in the window in front with its find field holding the
+        keyboard (_field_has_keyboard). Anywhere else the re-show is owed
+        to the field's next activation (note_active), because a
+        show_panel in a window behind raises it and takes the keyboard
+        (le-rig11 S0-BGSHOW); a toggle re-searches only from the field
+        (X-TOGGLE-FROM-VIEW), so nothing is lost by waiting; and a re-show
+        that takes the keyboard from a dirty tab makes save_on_focus_lost
+        save, and after a save refused inside on_pre_save, which relays
+        and leaves the tab dirty, could do so again (F-4)."""
         window = self.view.window()
         if not self.active() or window is None \
                 or window.active_panel() != "find":
@@ -1264,6 +1341,17 @@ class _Tab:
         text = field_text(window)
         if viewer is not None and _same_view(view, self.view) and text:
             _ensure_suffix(window, view, viewer, text)
+            laid = viewer.decoys
+            if not viewer.owns_suffix(view) or laid is None \
+                    or laid.query != text:
+                return              # nothing laid: the save still open, rule 8
+            if _field_has_keyboard(window):
+                _reshow(window, view, keep_field=True, research_if_stale=True)
+                return
+            _state(window).reshow_owed = True
+            trace("the relay's re-show waits: %s"
+                  % ("not the active window" if not _in_front(window)
+                     else "the keyboard is not in the find field"))
 
 
 _TABS = {}              # view id -> _Tab
@@ -1888,9 +1976,35 @@ def landed(view):
     line = place.host_line_y()
     _rest(window, viewer, tab)
     place.restore.begin(before, displaced, line)
-    if calibrating or typed:
+    if calibrating:
+        # C-ACT (PLAN, F-OPT, the save): the relay's re-show's calibration
+        # reads a toggle the save kept from landing. That toggle's own tail,
+        # a tick late: the live search is redone with the options read, as
+        # a read toggle's is. Only for that calibration (the mark,
+        # _opening): at every other one PdfPane searches nothing, as his
+        # X-TOGGLE-FROM-VIEW decision says.
+        marked, state.research_if_stale = state.research_if_stale, False
+        if marked and _search_is_stale(window, viewer):
+            trace("calibration read options the live search was not made "
+                  "with: searched again")
+            act(window, "research")
+        return
+    if typed:
         return
     act(window, decoded.verb)
+
+
+def _search_is_stale(window, viewer):
+    """C-ACT's three conditions, after a calibration wrote the options:
+    the live search is the field's question (a search for another query is
+    not, and with none C-ACT starts nothing); it was made with other
+    options; and nothing is queued, since every queued verb restarts the
+    search with the options it reads when it runs (_perform), and C-ACT
+    would only add a second search."""
+    state = _state(window)
+    search = viewer.search
+    return search is not None and search.query == field_query(window) \
+        and search.flags != state.options and not state.queue
 
 
 def _from_the_park(view, viewer, region, selection):
@@ -2062,10 +2176,17 @@ def _panel_opening(window, reverse=False):
         _opening(window, view, viewer, arm=not reverse)
 
 
-def _opening(window, view, viewer, arm=True):
+def _opening(window, view, viewer, arm=True, research_if_stale=False):
     """Collapse for rule 1's origin now; lay, park and calibrate a tick
     later. What a show_panel for find needs, whoever shows it. `arm`: rule
-    1 predicts the first keystroke's landing."""
+    1 predicts the first keystroke's landing. `research_if_stale`: the
+    calibration it schedules searches again when it reads options the live
+    search was not made with -- only for the relay's re-show after a save
+    (_Tab.rewritten; landed). Whoever opens or re-shows the panel has paid
+    the relay's debt (reshow_owed)."""
+    state = _state(window)
+    state.research_if_stale = research_if_stale
+    state.reshow_owed = False
     tab = _tab(view, viewer)
     page = viewer.place(view).remembered_page()
     region = viewer.suffix_region()
@@ -2102,9 +2223,13 @@ def _hear(window, view):
         _calibrate(window, view, viewer, _tab(view, viewer))
 
 
-def _reshow(window, view=None, keep_focus=False):
+def _reshow(window, view=None, keep_focus=False, keep_field=False,
+            research_if_stale=False):
     """show_panel for find once more: for a panel no hook saw open, and for
-    `view`, a tab that became the target with the panel up.
+    `view`, a tab that became the target with the panel up (_target_changed,
+    try_native_again, note_active); and after a save's relay
+    (_Tab.rewritten), or at the field's activation that pays one it owed
+    (note_active).
 
     The opening is done here, before the panel is shown -- the selection
     collapsed where rule 1's origin must be, the decoys laid and the options
@@ -2118,6 +2243,13 @@ def _reshow(window, view=None, keep_focus=False):
     the field, where the next key -- space to scroll, `n` or `/` from the
     Example keymap -- would replace the query. Whether rule 1's origin
     survives that refocus is unmeasured (docs/VERIFY.md, 8).
+
+    `keep_field` puts the field's selection back as it was before the
+    show_panel, which selects the field's whole text (le-rig8 S0-F;
+    le-rig11 S0-RESHOW (k), put back by hand it held): for the relay's
+    re-show and its payment, where the reader may be typing -- saved
+    mid-word, or a click's caret in the field -- and his next letter must
+    not replace the query. `research_if_stale` goes to _opening.
     """
     target, viewer = _target(window)
     if window.active_panel() != "find" or viewer is None:
@@ -2129,14 +2261,29 @@ def _reshow(window, view=None, keep_focus=False):
     # being shown finds it marked, and asks for no re-show of its own.
     state.hooked = True
     state.calibration = None
-    _opening(window, target, viewer)
+    _opening(window, target, viewer, research_if_stale=research_if_stale)
+    widget = find_widget(window) if keep_field else None
+    field = [(r.a, r.b) for r in widget.sel()] if widget is not None else []
     state.ours_show = True
     try:
         open_native(window)
     finally:
         state.ours_show = False
+    if field and widget.is_valid():
+        widget.sel().clear()
+        for a, b in field:
+            widget.sel().add(sublime.Region(a, b))
     if keep_focus and _same_view(target_of(window), target):
         window.focus_view(target)
+
+
+def _pay_reshow(window):
+    """note_active's re-show, a tick after the find field's activation:
+    only while the field still holds the keyboard in the window in front
+    (_field_has_keyboard). Otherwise the debt, if any, stays, and so does
+    `hooked`; the field's next activation asks again."""
+    if _field_has_keyboard(window):
+        _reshow(window, keep_field=True)
 
 
 def _calibrate(window, view, viewer, tab):
