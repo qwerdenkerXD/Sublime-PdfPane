@@ -475,6 +475,14 @@ sheet all the same.
 Find All, the panel's button and its key, lists every match (below), and so
 does *PdfPane: List every match (Find All)* in the palette.
 
+PdfPane switches Sublime's **Wrap** option on whenever the find panel opens
+or comes back over a PDF tab, even if you had switched it off. PdfPane's own
+search always goes round the whole document. With Wrap off, PdfPane would
+miss an option button you press after the search went back to an earlier
+page. Wrap belongs to the window, so this switches it on for that window's
+other tabs too, and for windows opened from it, and it can still be on after
+a restart.
+
 What the panel offers that means nothing over a page of pixels says so
 rather than doing nothing:
 

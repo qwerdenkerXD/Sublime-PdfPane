@@ -27,7 +27,8 @@ way the editor was measured moving them (buffer_view.py):
 WHERE IT IS UNREAL. FakeFind below lands where the probe rounds and the
 dev rig measured Sublime landing, from one find start INFERRED from those
 landings (rule S, F-OPT), with Python's `re` (tests/find_stand_in.py), not
-Sublime's engine; it always wraps, and models neither of rule S's two
+Sublime's engine; it wraps as the window's Wrap button says, which only
+measured calls change (Window.wrap), and models neither of rule S's two
 exceptions that have no known mechanism (FakeFind's docstring). When
 Sublime delivers a selection event is unmeasured, so the checks the review
 of 2026-09-13 found timing-dependent run both ways:
@@ -79,6 +80,9 @@ REPO = os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "PdfPane"))
 PDF = os.path.join(REPO, "tests", "fixtures", "synctex", "main.pdf")
 FAIL = []
+# Every re-dispatched show_panel the hook answered AGAIN (W0-c): with
+# PdfPane alone none may be (part B's "no loop"); checked at the end.
+REDISPATCH_ANSWERED = []
 def check(label, ok, detail=""):
     print("%-66s %s %s" % (label, "PASS" if ok else "FAIL", detail))
     if not ok: FAIL.append(label)
@@ -261,11 +265,33 @@ class Window:
         # show_input_panel, which is unmeasured, as "after" is; None: no
         # activation modelled, as for every row before the park rows.
         self.activate_input = None
+        # Sublime's Wrap button: the WINDOW's (le-rig10 W3), ON on a fresh
+        # start (11 of 11 there). show_panel with `wrap` sets it (W2),
+        # without keeps it (C0, W1c0); toggle_wrap flips it after the hooks
+        # (W1); FakeFind.click_wrap is the button, no command at all.
+        self.wrap = True
+        # Two records of a show_panel, so a rewrite is never counted as a
+        # second command: `asked`, the arguments its CALLER passed to
+        # run_command, before any hook (what PdfPane asked of Sublime); and
+        # `shown`, those of the show_panel performed, once per command run,
+        # after any rewrite. `flips`: (before, after, panel up) per
+        # performed show_panel that changed Wrap.
+        self.asked = []
+        self.shown = []
+        self.flips = []
         # Listed as every real window is: pwfocus's _front drops the
         # records of windows sublime.windows() no longer lists.
         sublime._windows.append(self)
 
     def id(self): return self._id
+
+    def finds_asked(self):
+        """The show_panels for find run_command was asked for."""
+        return [a for a in self.asked if a.get("panel") == "find"]
+
+    def finds_shown(self):
+        """The show_panels for find performed."""
+        return [a for a in self.shown if a.get("panel") == "find"]
     # Window.status_message: the same one bar (a window's own, find-all
     # v3.12 finding 14; this harness has one window in front).
     def status_message(self, text): sublime.status_message(text)
@@ -355,21 +381,49 @@ class Window:
         return widget
 
     def run_command(self, name, args=None):
-        """A command from a key or a plugin: the hooks see it first."""
+        """A command from a key or a plugin: the hooks see it first.
+
+        A show_panel the hook answers with a show_panel is W0-c's rewrite
+        (le-rig11, measured): Sublime runs the pre-hook again with the new
+        arguments, then performs it -- one command, recorded once. Any
+        other replacement is recorded by name and not run, as before."""
         self.commands.append(name)
+        if name == "show_panel":
+            self.asked.append(dict(args or {}))
         replaced = None
         if name != "show_panel" or self.plugin_show_hooked:
             replaced = listener.on_window_command(self, name, args)
+            if replaced is not None and name == "show_panel" \
+                    and replaced[0] == name:
+                args = replaced[1]
+                again = listener.on_window_command(self, name, args)
+                if again is not None:
+                    REDISPATCH_ANSWERED.append((args, again))
+                replaced = None
         if replaced is not None:
             self.commands.append(replaced[0])
             return
         if name == "show_panel":
+            self.shown.append(dict(args or {}))
+            up = self.panel == "find"
+            before = self.wrap
+            if "wrap" in (args or {}):
+                self.wrap = bool(args["wrap"])
+            if self.wrap != before:
+                self.flips.append((before, self.wrap, up))
             self.panel = args["panel"]
             if self.panel == "find":
                 self.fake.opened()
+                if up and self.wrap and not before:
+                    # W0-a(ii), W0-c: Wrap OFF -> ON with the panel already
+                    # up re-searches once, from the find start show_panel
+                    # just set, before the command returns.
+                    self.fake.research()
                 self.focused = self.fake.widget
                 if self.activate_on_show:
                     listener.on_activated(self.fake.widget)
+        elif name == "toggle_wrap":
+            self.wrap = not self.wrap
         elif name == "hide_panel":
             self.panel = None
         elif name == "pdf_pane_no_replace":
@@ -433,12 +487,24 @@ class FakeFind:
     to show it (rule 2), and the found line is centred and the match
     scrolled across to (rules 3 and 4).
 
-    Not modelled: Sublime's Wrap button off (this fake always wraps; a
-    wrap-off fake comes only with the design of its own fix), and the two
-    measured exceptions to rule S that have no known mechanism -- S0-D9's
-    read after the host went back twice and then forward, and the current-
-    set landing of a toggle after a save's relay (le-rig8). A mechanism made
-    up for them would be a guess. Nothing here knows what PdfPane is.
+    Wrap (Wrap ON in PdfPane tabs, docs/PLAN.md), measured behaviour only:
+    every search here uses the window's Wrap (Window.wrap) -- a toggle's
+    re-search, typing, the Find and Find Prev buttons; Find All searches
+    the whole buffer anyway. Rule S with Wrap off predicted S0-D1 to D4 and
+    D8 (le-rig8), so those routes' wrap-off results are measured ones. A
+    show_panel whose `wrap` turns Wrap OFF -> ON with the find panel up
+    re-searches once from the find start it set (research(); le-rig11
+    W0-a(ii), W0-c; that it searches with the new Wrap is INFERRED).
+    click_wrap() is the button: no command, no hook, no re-search -- the
+    click's own re-search has no known rule (le-rig8 s0a: ON -> OFF 8 of
+    16, OFF -> ON 16 of 16 but always after an unread alt+c).
+
+    Not modelled: the two measured exceptions to rule S that have no known
+    mechanism -- S0-D9's read after the host went back twice and then
+    forward, and the current-set landing of a toggle after a save's relay
+    (le-rig8) -- nor, with Wrap off, D5's second toggle and D6(b). A
+    mechanism made up for them would be a guess. Nothing here knows what
+    PdfPane is.
     """
 
     def __init__(self, window, widget):
@@ -470,7 +536,9 @@ class FakeFind:
                                not o.regex, not o.case, o.whole_word,
                                reverse, wrap)
 
-    def search(self, start, reverse=False, wrap=True):
+    def search(self, start, reverse=False, wrap=None):
+        if wrap is None:
+            wrap = self.window.wrap
         if not self.in_selection:
             return self._plain(start, reverse, wrap)
         sel = self.view().selection[0]
@@ -520,6 +588,26 @@ class FakeFind:
             sel = view.selection[0]
             view.points["find start"] = min(sel.a, sel.b)
 
+    def research(self):
+        """Sublime's re-search of the field's query from the find start,
+        which it leaves where it is; in a tab where Sublime never recorded
+        one, from its caret (an assumption). A toggle's, and a show_panel's
+        that turns Wrap on with the panel up. Nothing over a window with no
+        target: a code tab's text is not modelled."""
+        view = self.view()
+        if view is None:
+            return
+        sel = view.selection[0]
+        found = self.search(view.points.get("find start", max(sel.a, sel.b)))
+        if found:
+            self.land([found])
+
+    def click_wrap(self):
+        """A click on the Wrap button: it flips, and that is all that is
+        modelled (no command, no hook, no re-search). The new state."""
+        self.window.wrap = not self.window.wrap
+        return self.window.wrap
+
     def find(self, name):
         """Find, Find Prev or Find All: a key's command, a button, the Find
         menu -- the search is the same, only the key's name is seen."""
@@ -546,16 +634,10 @@ class FakeFind:
     button = find                       # a button dispatches nothing
 
     def toggle(self, flag):
-        """Re-search from the find start, which it leaves where it is; in a
-        tab where Sublime never recorded one, from its caret (an
-        assumption)."""
+        """The option flipped, then Sublime's re-search (research())."""
         self.options = self.options._replace(
             **{flag: not getattr(self.options, flag)})
-        view = self.view()
-        sel = view.selection[0]
-        found = self.search(view.points.get("find start", max(sel.a, sel.b)))
-        if found:
-            self.land([found])
+        self.research()
 
     def type(self, text, lands=True):
         """A change of the field: the find start taken from the selection
@@ -807,7 +889,11 @@ check("with an empty field nothing is laid and nothing calibrated",
 # target: no suffix, no calibration, and its enter handed back to
 # Sublime's find_next over the page lines. The pre-hook makes the tab the
 # target, as Find, Find Next and Find All do. Revert: command_passing
-# without note_active.
+# without note_active. Since 2026-12-16 Find... with the panel closed and
+# the PDF tab focused is measured to reach the WINDOW hook (le-rig11 W0-m,
+# 4213 + 4215), where part B of Wrap ON rewrites it; the text-hook route
+# stays as X-FIND-NOTARGET's model and is the one part B leaves alone
+# (X-FIND-TEXTHOOK, declared), with the fake's Wrap ON as on a fresh start.
 for route in ("the window hook", "the text hook"):
     s = Scene(open_panel=False)
     unheard = BufferView()                      # a code tab
@@ -940,7 +1026,7 @@ def panel_over_code(query="lorem"):
 
 
 s, code = panel_over_code()
-shown_before = s.window.commands.count("show_panel")
+shown_before = len(s.window.shown)      # performed (P-1, Wrap ON)
 fresh, fv = fresh_open(s.window)
 born = F.target_of(s.window)
 settle()
@@ -953,7 +1039,7 @@ check("fresh open, find panel up: the target from the birth, nothing laid "
       repr((born, laid_at_birth)))
 check("fresh open, find panel up: at the landing the panel is shown again, "
       "the suffix on the reader's page, one calibration, the focus the tab's",
-      s.window.commands.count("show_panel") == shown_before + 1
+      len(s.window.shown) == shown_before + 1
       and fv.host_page == READER
       and s.window.commands.count("find_next") == 1
       and same(s.window.focused, fresh),
@@ -1658,15 +1744,15 @@ s.window.run_command("hide_panel")
 settle()
 s.window.plugin_show_hooked = False     # our show_panel reaches no hook,
 s.window.activate_on_show = True        # and showing activates the field
-shown = s.window.commands.count("show_panel")
+shown = len(s.window.shown)              # performed (P-1, Wrap ON)
 s.window.panel = "find"                 # Find > Find... from the menu
 s.fake.opened()
 listener.on_activated(s.widget)
 for _ in range(20):
     sublime.drain()
 check("a re-show no hook sees does not re-show again and again",
-      s.window.commands.count("show_panel") - shown <= 1,
-      "%d shows" % (s.window.commands.count("show_panel") - shown))
+      len(s.window.shown) - shown <= 1,
+      "%d shows" % (len(s.window.shown) - shown))
 s.window.panel = None                   # stop a loop, should there be one
 sublime.drain()
 
@@ -1811,17 +1897,17 @@ s.window.run_command("hide_panel")
 settle()
 s.window.activate_on_show = True        # our show_panel seen by the hook
 calibrations = F._state(s.window).calibrations
-shown = s.window.commands.count("show_panel")
+shown = len(s.window.shown)              # performed (P-1, Wrap ON)
 s.window.panel = "find"                 # Find > Find... from the menu
 s.fake.opened()
 listener.on_activated(s.widget)
 settle()
 check("a re-show the hook sees calibrates exactly once",
       F._state(s.window).calibrations == calibrations + 1
-      and s.window.commands.count("show_panel") == shown + 1,
+      and len(s.window.shown) == shown + 1,
       "%d calibrations, %d shows"
       % (F._state(s.window).calibrations - calibrations,
-         s.window.commands.count("show_panel") - shown))
+         len(s.window.shown) - shown))
 
 # -- clones: two views on one buffer, a Viewer each (point 7) --------------
 
@@ -4903,6 +4989,635 @@ check("F6 the fake on the in-place replace lands at le-rig6's spans, and "
 
 
 # ======================================================================
+# Wrap ON in PdfPane tabs (his decision 2026-12-16, "Turn wrap on")
+# ======================================================================
+#
+# docs/PLAN.md, "Wrap ON in PdfPane tabs"; design ~/.claude-scratch/
+# pdfpane/fopt-wrap/design.md, section 7. Part A: every find-panel opening
+# PdfPane performs passes `wrap: True` (findui.open_native). Part B: the
+# window hook answers a show_panel for find it did not issue with the same
+# arguments plus `wrap: True` (PdfPaneListener._wrap_instead). The W rows
+# read what PdfPane ASKED (Window.asked, before any hook), so part B's
+# rewrite of PdfPane's own show_panel cannot hide part A's argument; the WF
+# rows read what the fake's Wrap then does; the B rows read part B. Every
+# row first checks its route ran: a show_panel for find performed (shown),
+# or the route's own mark where it names one.
+
+WRAP_ASKED = {"panel": "find", "reverse": False, "wrap": True}
+
+
+def w_mark(window):
+    """Where a row's show_panels start: (asked, shown) so far."""
+    return len(window.finds_asked()), len(window.finds_shown())
+
+
+def w_since(window, mark):
+    """The show_panels for find asked and performed since `mark`."""
+    return window.finds_asked()[mark[0]:], window.finds_shown()[mark[1]:]
+
+
+def w_row(label, window, mark, exactly_one=False):
+    """A W row: its route ran (a find shown), and every find PdfPane asked
+    for carries `wrap: True` (and `reverse: False` and nothing else);
+    `exactly_one`: one asked, one performed, the same."""
+    asked, shown = w_since(window, mark)
+    ok = bool(shown) and bool(asked) and all(a == WRAP_ASKED for a in asked)
+    if exactly_one:
+        ok = ok and asked == [WRAP_ASKED] and shown == [WRAP_ASKED]
+    check(label, ok, "asked=%r shown=%r" % (asked, shown))
+
+
+# W-1: ctrl+f from the tab, the panel closed.
+s = Scene(open_panel=False)
+mark = w_mark(s.window)
+P.PdfPaneFindCommand(s.view).run(None)
+settle()
+w_row("W-1 ctrl+f from the tab, panel closed: PdfPane asks show_panel for "
+      "find with wrap, once, and it is performed once", s.window, mark, True)
+
+# W-2: ctrl+f from the TAB with the panel up (the field's ctrl+f is B-0).
+s = Scene()
+s.window.focus_view(s.view)
+settle()
+mark = w_mark(s.window)
+P.PdfPaneFindCommand(s.view).run(None)
+settle()
+w_row("W-2 ctrl+f from the tab with the panel up: the same", s.window, mark,
+      True)
+
+# W-3: ctrl+i and ctrl+shift+i: pdf_pane_find with the args every keymap
+# binds them to, ctrl+f's (test_wiring, TestIncrementalFindOpensTheFindPanel
+# and TestTheFindKeyOnATabWithNoDocument).
+s = Scene(open_panel=False)
+s.view.settings().set("pdf_pane_view", True)
+mark = w_mark(s.window)
+P.PdfPaneFindCommand(s.view).run(None, from_key=True)
+settle()
+w_row("W-3 ctrl+i / ctrl+shift+i (pdf_pane_find, from_key): the same",
+      s.window, mark, True)
+
+# W-4: ctrl+h (pdf_pane_no_replace) from the tab, the panel closed.
+s = Scene(open_panel=False)
+mark = w_mark(s.window)
+P.PdfPaneNoReplaceCommand(s.window).run()
+settle()
+w_row("W-4 ctrl+h: the find panel it opens is asked with wrap", s.window,
+      mark)
+
+# W-5: the swap -- incremental find up over a code tab, the PDF tab clicked.
+fs, code, widget = foreign("incremental_find")
+mark = w_mark(fs.window)
+listener.on_activated(fs.view)
+for _ in range(10):
+    if not sublime.drain():
+        break
+w_row("W-5 the swap (incremental find over a code tab, the PDF tab "
+      "clicked): its find panel is asked with wrap", fs.window, mark)
+
+# W-6: the target change -- the panel up over a code tab, the PDF clicked.
+s, code = panel_over_code()
+mark = w_mark(s.window)
+shown_before = len(s.window.shown)
+s.window.focus_view(s.view)
+settle()
+w_row("W-6 the panel over a code tab, the PDF tab clicked: the re-show is "
+      "asked with wrap", s.window, mark)
+check("W-6 ...one show_panel more than before, as today",
+      len(s.window.shown) == shown_before + 1,
+      "%d shows" % (len(s.window.shown) - shown_before))
+
+# W-7: the opening no hook sees: the re-show (_reshow) is part A's alone.
+s = Scene().walking()
+s.window.run_command("hide_panel")
+settle()
+s.window.plugin_show_hooked = False
+s.window.activate_on_show = True
+mark = w_mark(s.window)
+s.window.panel = "find"                 # a show_panel no hook saw
+s.fake.opened()
+listener.on_activated(s.widget)
+settle()
+w_row("W-7 a panel no hook saw open, the field activated: the re-show is "
+      "asked with wrap", s.window, mark)
+s.window.panel = None
+sublime.drain()
+
+# W-8: F3 with an empty field: act opens the find panel.
+s = Scene(query="", open_panel=False)
+mark = w_mark(s.window)
+F.act(s.window, "next")
+settle()
+w_row("W-8 F3 with nothing searched: its find panel is asked with wrap",
+      s.window, mark)
+
+# W-9: "Try the native find panel again" with the panel up over a tab on
+# the fallback (Find... from the menu over it, which part B leaves alone).
+s = Scene(open_panel=False)
+_real_fall_back(s.view, "the probe's signal")
+settle()
+s.window.run_command("show_panel", {"panel": "find", "reverse": False})
+settle()
+fallen_shown = s.window.finds_shown()[-1:]
+mark = w_mark(s.window)
+F.try_native_again(s.view)
+settle()
+check("W-9 the plant: Find... over the fallen tab is not rewritten",
+      fallen_shown == [{"panel": "find", "reverse": False}],
+      repr(fallen_shown))
+w_row("W-9 Try the native find panel again with the panel up: its re-show "
+      "is asked with wrap", s.window, mark)
+
+# W-10: a fresh open with the panel up: the landing's re-show.
+s, code = panel_over_code()
+mark = w_mark(s.window)
+fresh, fv = fresh_open(s.window)
+settle()
+ready(fresh)
+settle()
+w_row("W-10 a fresh open with the panel up: the landing's re-show is asked "
+      "with wrap", s.window, mark)
+
+# P-2 (pin): a tab on the fallback, ctrl+f: the prompt, no find panel.
+s = Scene(open_panel=False)
+_real_fall_back(s.view, "the probe's signal")
+settle()
+mark = w_mark(s.window)
+prompts = len(s.window.prompts)
+P.PdfPaneFindCommand(s.view).run(None)
+settle()
+asked, shown = w_since(s.window, mark)
+check("P-2 a tab on the fallback, ctrl+f: the prompt opens, and no "
+      "show_panel for find is asked or performed",
+      len(s.window.prompts) == prompts + 1 and not asked and not shown,
+      "prompts %d asked=%r shown=%r" % (len(s.window.prompts) - prompts,
+                                         asked, shown))
+
+
+# -- the fake's Wrap, and the harm itself ------------------------------------
+
+def real_walk(v, hits):
+    """The viewer's two search entry points on a real pdftext.SearchSession
+    (the stock stub has no cursor and reveals a fixed page): `hits`
+    {page: how many matches}, every page indexed and read, each match's
+    rect mid-page. advance walks it, and the real _set_cursor and
+    reveal_hit say and show the hit; the reveal's _scroll_to writes the
+    place's last_position, which remembered_page() then reads.
+
+    Mid-page on purpose: the reveal puts a match a third down the view, so
+    the view's top -- the page remembered_page() names -- stays on the
+    match's page only when the match is that far below its page's top. A
+    match in the top third leaves it on the page before (from the code:
+    Place.third_down, Place.remembered_page)."""
+    def start(query, flags=None, page=None, place=None):
+        v.calls.append(("start", query, flags, page))
+        session = T.SearchSession(
+            query, N, (place or v.tab_place).current_page() if page is None
+            else page, flags or T.PLAIN)
+        session.indexed = set(range(N))
+        session.candidates = set(hits)
+        for at, count in hits.items():
+            session.record_page(at, [T.Hit(at, 0, i, i + 1)
+                                     for i in range(count)])
+        v.search = session
+        v.text_rects = {at: (595.0, [[(100.0, 400.0 + 20 * i, 200.0,
+                                        412.0 + 20 * i)]
+                                      for i in range(count)])
+                        for at, count in hits.items()}
+        return step(1, place)
+
+    def step(direction, place=None):
+        v.calls.append(("step", direction))
+        v._stepping = place
+        outcome = v.search.advance(direction)
+        if outcome[0] != T.HIT:
+            return ""
+        said = v._set_cursor(v.search.cursor, v.search.unread_passed)
+        v.reveal_hit(outcome[1], v.search.current())
+        return said
+
+    v.start_search, v.step_search = start, step
+
+
+def back_route(s):
+    """A lay on an earlier page, then case ON by its key: 'the' typed, then
+    shift+Enter takes the host from the reader's page back to HIT[-1]'s,
+    behind Sublime's find start, which the last keystroke left on the
+    reader's page. That is le-rig8's S0-D2 (shift+Enter, unread 4/4 with
+    Wrap off); S0-D1 is the same mechanism with typing's research moving
+    the host, which the stock stub's start_search never reveals. Returns
+    (the host went back, the toggle landed, f_read's '' when read)."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        for step in TYPE_THE:
+            f_step(s, step)
+        f_step(s, ("shift+enter",))
+        back = s.v.host_page == HIT[-1] < READER
+        landings = s.fake.landings
+        f_step(s, ("key", "case"))
+        toggled = s.fake.landings > landings
+        said = f_read(s)
+    return back, toggled, said
+
+
+# WF-0 (a fake check, the instrument itself): Wrap OFF by a click stays OFF
+# through a show_panel without `wrap` (C0) and flips with toggle_wrap (W1);
+# a toggle's re-search with Wrap OFF from a find start past the decoys
+# makes no landing, with Wrap ON it does; the click re-searches nothing.
+s = Scene()
+s.window.plugin_show_hooked = False     # the show_panel as Sublime runs it
+landings = s.fake.landings
+clicked = s.fake.click_wrap()
+no_research = s.fake.landings == landings and not s.window.flips
+s.window.run_command("show_panel", {"panel": "find", "reverse": False})
+kept = s.window.wrap
+s.window.run_command("toggle_wrap")
+toggled_on = s.window.wrap
+s.window.run_command("toggle_wrap")
+settle()
+s.view.points["find start"] = s.v.line_start(READER + 1)  # past the decoys
+landings = s.fake.landings
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.toggle("case")
+    settle()
+off_landed = s.fake.landings > landings
+s.window.wrap = True
+s.view.points["find start"] = s.v.line_start(READER + 1)
+landings = s.fake.landings
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.toggle("case")
+    settle()
+on_landed = s.fake.landings > landings
+check("WF-0 the fake: a click turns Wrap OFF with no re-search; a show_panel "
+      "without wrap keeps it OFF (C0); toggle_wrap flips it (W1); Wrap OFF, "
+      "a toggle from past the decoys lands nowhere, Wrap ON it lands",
+      clicked is False and no_research and kept is False and toggled_on
+      and not off_landed and on_landed,
+      repr((clicked, no_research, kept, toggled_on, off_landed, on_landed)))
+
+# WF-1: Wrap OFF, the panel closed, then ctrl+f from the tab, then a
+# backward lay and a toggle (back_route): the toggle lands and is read, and
+# nothing landed before the first keystroke (an empty field: not even a
+# calibration).
+s = Scene(query="", open_panel=False)
+s.fake.click_wrap()
+mark = w_mark(s.window)
+landings = s.fake.landings
+P.PdfPaneFindCommand(s.view).run(None)
+settle()
+ran = bool(w_since(s.window, mark)[1])
+opened_on, quiet = s.window.wrap, s.fake.landings == landings
+back, toggled, said = back_route(s)
+check("WF-1 Wrap OFF, panel closed, ctrl+f from the tab: Wrap ON, no "
+      "landing before the first keystroke, and the toggle after a backward "
+      "lay lands and is read",
+      ran and back and opened_on and quiet and toggled and not said,
+      "ran=%r back=%r wrap=%r quiet=%r toggled=%r %s"
+      % (ran, back, opened_on, quiet, toggled, said))
+
+# WF-2 (positive control): ctrl+f with Wrap ON, then Wrap clicked OFF with
+# the panel up, then back_route: the toggle makes no landing and is not
+# read -- the fake sees X-WRAP-CLICKED, so WF-1 could have failed.
+s = Scene(query="")
+ran = bool(s.window.finds_shown())
+s.fake.click_wrap()
+back, toggled, said = back_route(s)
+check("WF-2 control: Wrap clicked OFF with the panel up, then a backward "
+      "lay: no landing for the toggle, and it is not read (X-WRAP-CLICKED)",
+      ran and back and not toggled and said and s.window.wrap is False,
+      "ran=%r back=%r toggled=%r wrap=%r %s"
+      % (ran, back, toggled, s.window.wrap, said))
+
+# WF-3: Wrap OFF over a code tab with the panel up, then the PDF tab
+# clicked (_reshow), then back_route: Wrap ON, and the toggle is read.
+s, code = panel_over_code(query="")
+s.fake.click_wrap()
+mark = w_mark(s.window)
+s.window.focus_view(s.view)
+settle()
+ran = bool(w_since(s.window, mark)[1])
+opened_on = s.window.wrap
+back, toggled, said = back_route(s)
+check("WF-3 Wrap OFF over a code tab, the PDF tab clicked: Wrap ON, and "
+      "the toggle after a backward lay lands and is read",
+      ran and back and opened_on and toggled and not said,
+      "ran=%r back=%r wrap=%r toggled=%r %s"
+      % (ran, back, opened_on, toggled, said))
+
+
+def flip_scene(hits, reader):
+    """X-WRAP-FLIP's route A1 (design 3.2): the panel up on 'lorem', a live
+    search on a real session walked to its last match, the host on that
+    page, the reader back on `reader` (before the host), the tab focused,
+    and Wrap clicked OFF with the panel up. Returns the scene and the
+    session walked."""
+    s = Scene()
+    real_walk(s.v, hits)
+    last = sorted(hits)[-1]
+    with contextlib.redirect_stdout(io.StringIO()):
+        for _ in range(sum(hits.values())):
+            F.act(s.window, "next")
+            settle()
+            if s.v.search.cursor == (last, 0):
+                break
+    reader_at(s.view, s.v, reader)
+    s.window.focus_view(s.view)
+    settle()
+    s.fake.click_wrap()
+    return s, s.v.search
+
+
+def flip_read(s, run):
+    """`run` the flip; what it did: (route ran, flip with the panel up, the
+    landing lines that are not the calibration's, the calibration lines,
+    the research acted, calibrations, fallbacks, the session)."""
+    mark = w_mark(s.window)
+    flips = len(s.window.flips)
+    calibrations = F._state(s.window).calibrations
+    fallbacks = len(FALLBACKS)
+    del F.TRACE[:]
+    with contextlib.redirect_stdout(io.StringIO()):
+        run()
+        settle()
+    lines = [t for t in F.TRACE if t.startswith("landing")]
+    return types.SimpleNamespace(
+        ran=bool(w_since(s.window, mark)[1]),
+        flip=s.window.flips[flips:] == [(False, True, True)],
+        landings=[t for t in lines if "[calibration" not in t],
+        calibration_lines=[t for t in lines if "[calibration" in t],
+        order=[t.split(":")[0] if t.startswith("act ") else
+               ("calibration" if "[calibration" in t else "landing")
+               for t in F.TRACE if t.startswith(("landing", "act "))],
+        calibrations=F._state(s.window).calibrations - calibrations,
+        fallbacks=FALLBACKS[fallbacks:], session=s.v.search)
+
+
+# WF-4: X-WRAP-FLIP, route A1, the reader's page has matches. Pages 5 (3
+# matches) and 8 (2); walked to (8, 0), the host on 8, the reader back on
+# 5; Wrap clicked OFF; ctrl+f from the tab. The flip's one re-search lands
+# on the old decoys and is decoded research, options unchanged, BEFORE the
+# one calibration; then act research: a new session from the remembered
+# page, its cursor on that page's first match, the place scrolled to it.
+s, walked = flip_scene({5: 3, 8: 2}, READER)
+walked_to, host_before = walked.cursor, s.v.host_page
+page_read = s.v.place(s.view).remembered_page()
+got = flip_read(s, lambda: P.PdfPaneFindCommand(s.view).run(None))
+session = got.session
+place = s.v.place(s.view)
+width_pt, per_hit = s.v.text_rects[READER]
+first_hit_at = s.v._match_position(place, READER, width_pt, per_hit[0])
+first = got.landings[0] if got.landings else ""
+check("WF-4 the plant: a live search walked to (8, 0), the host on 8, the "
+      "reader back on 5, Wrap OFF",
+      walked_to == (8, 0) and host_before == 8 and page_read == READER,
+      repr((walked_to, host_before, page_read)))
+check("WF-4 X-WRAP-FLIP (A1): Wrap ON; one landing besides the calibration, "
+      "before it, research with the options unchanged; one calibration; no "
+      "fallback",
+      got.ran and got.flip and s.window.wrap
+      and len(got.landings) == 1 and ": research --" in first
+      and "options unchanged" in first
+      and got.order[:2] == ["landing", "calibration"]
+      and got.calibrations == 1 and not got.fallbacks,
+      "ran=%r flip=%r wrap=%r %r order=%r calibrations=%d %r"
+      % (got.ran, got.flip, s.window.wrap, got.landings, got.order,
+         got.calibrations, got.fallbacks))
+check("WF-4 ...then act research: a new session from the remembered page, "
+      "its cursor on that page's first match, the place scrolled there, the "
+      "options the calibration's",
+      session is not walked and session is not None
+      and session.start_page == page_read and session.cursor == (READER, 0)
+      and s.v.host_page == READER
+      and place.remembered_page() == READER
+      and s.view.viewport_position() == place.last_position == first_hit_at
+      and F.options(s.window) == s.fake.options,
+      repr((session is walked, session and session.start_page,
+            session and session.cursor, s.v.host_page,
+            place.remembered_page(), s.view.viewport_position(),
+            place.last_position, F.options(s.window))))
+
+# WF-4b: the reader's page has no match. Pages 2, 7 and 8 match; walked to
+# (8, 0); the reader back on 5, which has none: the research goes to the
+# first match of the next page that has one, 7, and a new query typed
+# then starts its session from 7.
+s, walked = flip_scene({2: 2, 7: 2, 8: 3}, READER)
+walked_to, host_before = walked.cursor, s.v.host_page
+got = flip_read(s, lambda: P.PdfPaneFindCommand(s.view).run(None))
+session = got.session
+place = s.v.place(s.view)
+moved = (session.cursor if session is not None else None,
+         s.v.host_page, place.remembered_page())
+del s.v.calls[:]
+with contextlib.redirect_stdout(io.StringIO()):
+    s.fake.type("lorem ipsum")
+    settle()
+starts = [c for c in s.v.calls if c[0] == "start"]
+check("WF-4b X-WRAP-FLIP, the reader's page without a match: the research's "
+      "cursor on the next page's first match (7, 0), the place there, "
+      "remembered_page() 7; a new query typed then starts from 7",
+      walked_to == (8, 0) and host_before == 8
+      and got.ran and got.flip and len(got.landings) == 1
+      and session is not walked and moved == ((7, 0), 7, 7)
+      and starts[-1:] and starts[-1][1] == "lorem ipsum"
+      and starts[-1][3] == 7,
+      repr((walked_to, host_before, got.ran, got.flip, got.landings, moved,
+            starts)))
+
+# WF-5 (a pin of section 3.2's B1 inference, a literal query): Wrap OFF
+# over a code tab with the panel up, then the PDF tab -- which had a live
+# search -- clicked: the flip happens with the panel up, but the tab lost
+# its suffix when the panel left it, so nothing lands but the calibration,
+# and the live search is the same session, its cursor where it was.
+s = Scene()
+real_walk(s.v, {5: 3, 8: 2})
+with contextlib.redirect_stdout(io.StringIO()):
+    F.act(s.window, "next")
+    settle()
+walked, cursor = s.v.search, s.v.search.cursor
+code = code_tab(s.window)
+s.window.focus_view(code)
+settle()
+s.fake.click_wrap()
+got = flip_read(s, lambda: s.window.focus_view(s.view))
+check("WF-5 B1: Wrap OFF over a code tab, the PDF tab with a live search "
+      "clicked: the flip with the panel up, no landing but the calibration, "
+      "the same session, its cursor unmoved",
+      got.flip and not got.landings and got.calibrations == 1
+      and got.session is walked and walked.cursor == cursor,
+      "flip=%r %r calibrations=%d same=%r cursor %r -> %r"
+      % (got.flip, got.landings, got.calibrations, got.session is walked,
+         cursor, walked.cursor))
+
+# WF-6 (a pin of a declared effect, X-WRAP-FLIP): WF-4's state, then
+# ctrl+h. The flip's research runs, and the find status ends as its find
+# line, not "nothing to replace". Red means the declaration is stale.
+s, walked = flip_scene({5: 3, 8: 2}, READER)
+got = flip_read(s, lambda: P.PdfPaneNoReplaceCommand(s.window).run())
+status = BAR.keyed(s.view).get(V.FIND_STATUS_KEY)
+check("WF-6 X-WRAP-FLIP after ctrl+h: the research runs, and its find line "
+      "replaces \"nothing to replace\" (declared)",
+      got.flip and "act research" in got.order
+      and got.session is not walked
+      and status == s.v._cursor_line() and status != P.NOTHING_TO_REPLACE,
+      "flip=%r order=%r status=%r" % (got.flip, got.order, status))
+
+
+# -- part B: the window hook's rewrite ---------------------------------------
+
+def count_openings():
+    """findui._panel_opening, counted: (the list, a function to restore)."""
+    calls = []
+    real = F._panel_opening
+
+    def counted(window, reverse=False):
+        calls.append(reverse)
+        return real(window, reverse)
+    F._panel_opening = counted
+    return calls, lambda: setattr(F, "_panel_opening", real)
+
+
+def field_ctrl_f(s, args=None):
+    """Sublime's own ctrl+f in the find field: its Default binding's
+    show_panel, which the window hook sees (le-rig8 s0b; W0-c). Returns
+    (the hook's show_panel calls, _panel_opening calls, calibrations)."""
+    hooked = []
+    real = listener.on_window_command
+
+    def spy(window, name, a):
+        if name == "show_panel":
+            hooked.append(dict(a or {}))
+        return real(window, name, a)
+    listener.on_window_command = spy
+    openings, restore = count_openings()
+    calibrations = F._state(s.window).calibrations
+    try:
+        s.window.run_command("show_panel", dict(
+            args or {"panel": "find", "reverse": False}))
+        settle()
+    finally:
+        restore()
+        del listener.on_window_command
+    return hooked, openings, F._state(s.window).calibrations - calibrations
+
+
+# B-0: the field's ctrl+f, Wrap ON before: the show_panel performed carries
+# wrap, and the opening passes the hook once (one _panel_opening, one
+# calibration), the hook called twice: the original, then the rewritten.
+s = Scene()
+s.window.focus_view(s.widget)
+settle()
+mark = w_mark(s.window)
+hooked, openings, calibrations = field_ctrl_f(s)
+asked, shown = w_since(s.window, mark)
+check("B-0 the field's ctrl+f: the show_panel performed carries wrap; the "
+      "opening passed once (one _panel_opening, one calibration); the hook "
+      "saw the original, then the rewritten",
+      asked == [{"panel": "find", "reverse": False}] and shown == [WRAP_ASKED]
+      and len(openings) == 1 and calibrations == 1
+      and hooked == [{"panel": "find", "reverse": False}, WRAP_ASKED],
+      "asked=%r shown=%r openings=%d calibrations=%d hooked=%r"
+      % (asked, shown, len(openings), calibrations, hooked))
+
+# B-1, B-2: the hook's answer itself, over a PDF target.
+s = Scene()
+answers = [(args, listener.on_window_command(s.window, "show_panel", args))
+           for args in ({"panel": "find", "reverse": False},
+                        {"panel": "find", "reverse": True},
+                        {"panel": "find", "wrap": False},
+                        {"event": {"modifier_keys": {}}, "panel": "find",
+                         "reverse": False})]
+check("B-1 show_panel for find over a PDF target is answered with the same "
+      "show_panel plus wrap",
+      answers[0][1] == ("show_panel", WRAP_ASKED), repr(answers[0][1]))
+check("B-2 its other arguments are kept (reverse, the menu's event), and an "
+      "explicit wrap False is answered with wrap True",
+      [a for _args, a in answers[1:]] == [
+          ("show_panel", {"panel": "find", "reverse": True, "wrap": True}),
+          ("show_panel", {"panel": "find", "wrap": True}),
+          ("show_panel", {"event": {"modifier_keys": {}}, "panel": "find",
+                          "reverse": False, "wrap": True})],
+      repr(answers[1:]))
+check("B-2 ...and the rewrite is in the find trace",
+      "show_panel for find: answered with wrap" in F.TRACE[-1:],
+      repr(F.TRACE[-1:]))
+
+# B-3: X-WRAP-CLICKED cured by the field's ctrl+f: Wrap clicked OFF with the
+# panel up, then the field's ctrl+f (the flip: WF-4's one research landing,
+# one calibration), then a backward lay's route: the toggle is read.
+s = Scene()
+s.window.focus_view(s.widget)
+settle()
+s.fake.click_wrap()
+got = flip_read(s, lambda: s.window.run_command(
+    "show_panel", {"panel": "find", "reverse": False}))
+back, toggled, said = back_route(s)
+check("B-3 X-WRAP-CLICKED, then the field's ctrl+f: Wrap ON, one research "
+      "landing and one calibration, and the toggle after a backward lay is "
+      "read",
+      got.ran and got.flip and s.window.wrap and len(got.landings) == 1
+      and ": research --" in got.landings[0] and got.calibrations == 1
+      and back and toggled and not said,
+      "ran=%r flip=%r wrap=%r %r calibrations=%d back=%r toggled=%r %s"
+      % (got.ran, got.flip, s.window.wrap, got.landings, got.calibrations,
+         back, toggled, said))
+
+# B-4: through the fake's run_command and W0-c's re-dispatch, the field's
+# show_panel from Wrap ON and from Wrap OFF: the opening passes once.
+passes = []
+for wrap_before in (True, False):
+    s = Scene()
+    s.window.focus_view(s.widget)
+    settle()
+    s.window.wrap = wrap_before
+    hooked, openings, calibrations = field_ctrl_f(s)
+    passes.append((wrap_before, len(hooked), len(openings), calibrations))
+check("B-4 the field's ctrl+f from Wrap ON and from Wrap OFF: the opening "
+      "passes the hook once (one _panel_opening, one calibration)",
+      [p[2:] for p in passes] == [(1, 1), (1, 1)], repr(passes))
+
+# B-5 (pins): never answered -- wrap already True (no loop); the field's
+# ctrl+f over a code tab; a tab on the fallback; incremental find and
+# replace are not rewritten (replace still goes to pdf_pane_no_replace).
+s = Scene()
+already = listener.on_window_command(s.window, "show_panel", WRAP_ASKED)
+others = (listener.on_window_command(s.window, "show_panel",
+                                     {"panel": "incremental_find"}),
+          listener.on_window_command(s.window, "show_panel",
+                                     {"panel": "replace"}))
+s_code, code = panel_over_code()
+over_code = listener.on_window_command(
+    s_code.window, "show_panel", {"panel": "find", "reverse": False})
+s_fallen = Scene()
+_real_fall_back(s_fallen.view, "the probe's signal")
+fallen = listener.on_window_command(
+    s_fallen.window, "show_panel", {"panel": "find", "reverse": False})
+settle()
+check("B-5 not answered: wrap already True, over a code tab, over a tab on "
+      "the fallback; incremental find not rewritten; replace still "
+      "pdf_pane_no_replace",
+      already is None and over_code is None and fallen is None
+      and (others[0] is None or others[0][0] != "show_panel")
+      and others[1] == ("pdf_pane_no_replace", {}),
+      repr((already, over_code, fallen, others)))
+
+# B-6: no target (X-FIND-NOTARGET's route): the hook's view decides -- a
+# loaded PDF tab in front is answered with wrap, a code tab is not.
+s = Scene(open_panel=False)
+unheard = code_tab(s.window)
+F.note_active(unheard)                  # the last activation heard: code
+s.window.focused = s.view               # the PDF in front, unheard
+planted = F.target_of(s.window)
+over_pdf = listener.on_window_command(s.window, "show_panel",
+                                      {"panel": "find"})
+s.window.focused = unheard
+over_code = listener.on_window_command(s.window, "show_panel",
+                                       {"panel": "find"})
+check("B-6 no target: the hook's PDF tab is answered with wrap, its code "
+      "tab is not",
+      planted is None and over_pdf == ("show_panel",
+                                       {"panel": "find", "wrap": True})
+      and over_code is None, repr((planted, over_pdf, over_code)))
+
+
+# ======================================================================
 # prompt: one native input line, the fallback
 # ======================================================================
 
@@ -6016,6 +6731,9 @@ check("L-1 ctrl+f with the key's args on a loaded tab opens find, as before",
       s.window.commands.count("show_panel") == shows + 1
       and s.window.panel == "find", repr(s.window.panel))
 
+check("W0-c's re-dispatch: no show_panel the hook rewrote was answered "
+      "again (part B's no loop)", not REDISPATCH_ANSWERED,
+      repr(REDISPATCH_ANSWERED[:3]))
 check("pwfocus: T1 and F's field ran here -- view_kind answered a kind",
       sum(1 for kind in KINDS if kind is not None) > 0,
       "%d answers, %d kinds" % (len(KINDS),

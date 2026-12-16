@@ -131,8 +131,9 @@ buttons' pixels, PdfPane's options, Enter's flags and Find All's header.
   show_panel sets it to the selection's begin, every change of the field sets it there before PdfPane's on_modified,
   and a toggle searches from it and never moves it; `fresh`, `typed_landed` and `typing_from_last` are gone.
   `buffer_view`'s named points move by rule S's map, a point at an insertion point pushed past the inserted text
-  (following S0-D6); phantoms, folds and the selection keep the trim diff. The fake wraps always and models neither
-  exception (b) nor (c) below. The 2026-11-13 typing rows (TYPINGS) went red under the new fake (a keystroke no longer
+  (following S0-D6); phantoms, folds and the selection keep the trim diff. The fake wrapped always then (it follows the
+  window's Wrap since *Wrap ON in PdfPane tabs*, below) and models neither exception (b) nor (c) below. The
+  2026-11-13 typing rows (TYPINGS) went red under the new fake (a keystroke no longer
   lands in the current set); they now plant the park start the in-place replace carried there, so they still test
   `_typed_in_park`'s wiring, and a new row asserts every typed landing in the prev set.
 - **Rows.** test_decoys: D1 (a toggle from s, an earlier line's start and past the suffix's end, every stored state
@@ -204,10 +205,45 @@ keeps the stored options, so the button shows an option that Enter's search and 
 same text joins the find design's *Known limits* paragraph below. Read against the model (measured): `.` and `.*lorem`
 whole word with regex ON, and a lone space whole word, for which Enter makes no search and Find All lists nothing new.
 
+**X-WRAP-CLICKED (his decision 2026-12-16: "known limit. The workaround with decoy text has its quirks, even though it
+works pretty well for general purpose").** Wrap switched off while the find panel is up over a PDF: a toggle pressed
+after the search went back to an earlier page is not read until a keystroke makes a landing, or PdfPane opens or shows
+the panel again (ctrl+f in the field or from the tab, Find > Find..., a click on another tab and back). The button shows
+an option that Enter and Find All do not use meanwhile. No README line.
+
 **Declarations.**
-- **X-FOPT-WINDOW (class 3):** a toggle in the one tick between a show_panel no hook sees (Find > Find... from the
-  menu) and `_hear`'s re-lay starts at the current set's end and lands in the next set: read as Find, one step, the
-  options read right (model; the tick was not measured on the rig).
+- **X-FOPT-WINDOW (class 3):** a toggle in the one tick between a show_panel no hook sees and `_hear`'s re-lay starts
+  at the current set's end and lands in the next set: read as Find, one step, the options read right (model; the tick
+  was not measured on the rig); and Wrap is as it was until `_reshow`. Find > Find... with the panel closed and the PDF
+  tab focused reaches the hook (le-rig11 W0-m), so it is not such a show_panel; none is measured.
+- **X-WRAP-FLIP (class 3).** When PdfPane's opening switches Wrap back on with the find panel up over the same PDF
+  (after Wrap was switched off there: X-WRAP-CLICKED, or another package's `toggle_wrap`), Sublime searches once more
+  inside the show_panel (le-rig11 W0-a(ii), W0-c; 4/4, 4213 + 4215), and PdfPane restarts its search from the page
+  being read, as after a click on Wrap today: the current match becomes the first one from that page on (measured as
+  state, W0-a(ii)), the view goes there, the status bar names it, and the next search starts from the page at the top
+  of the view, that page or the one before it (Place.third_down, remembered_page); after a ctrl+h, that line replaces
+  "nothing to replace". When the PDF tab has no decoys laid (it just became the target, or
+  came back from the fallback), a regex that can match an empty line may leave Sublime's own scroll standing.
+- **X-WRAP-TOGGLE (class 3, UX only).** Another package's `toggle_wrap` over a PDF tab can turn Wrap off with the
+  panel up, which is X-WRAP-CLICKED's harm until the next opening, whose flip is X-WRAP-FLIP's. Rare: a third party's
+  command, with no key bound to it in Sublime's Default (le-rig10 W1). PdfPane would see it, but does not guard it.
+- **X-WRAP-WINDOW (accepted as the cost of option 1: the coordinator's call under his decision, told to him).**
+  PdfPane's opening turns Wrap on for the whole window; it is copied into windows made from it and can last across a
+  restart (le-rig10 W3; the restart measured with hot exit on). For a reader who keeps Wrap off for code it is
+  certain, at every find opening in a PDF tab and every activation that makes a PDF tab the panel's target with the
+  panel up: class 2 for those readers. Nothing reads Wrap (W4), so PdfPane cannot know what to put back. README states
+  it.
+- **X-WRAP-ARGUE (class 3 by rarity).** Part B's "no loop" holds for PdfPane alone. A listener ordered before PdfPane
+  that rewrites every show_panel for find to drop `wrap` or set it False is answered by part B in turn, and each
+  answer is dispatched again (W0-c): a ping-pong whose end PdfPane does not control; whether Sublime caps the
+  re-dispatch is unmeasured. No such package is known. Overriding an explicit `wrap: False` (a reading of "whenever"
+  in his option, not his word) is what makes the False form possible.
+- **X-FIND-TEXTHOOK (class 3).** Part B is in the window hook only. A show_panel for find that reaches only
+  `on_text_command` is not rewritten, and no re-show follows (`command_passing` sets `hooked`), so Wrap stays as it
+  was. Measured: Find > Find... with the panel closed and the PDF tab focused, and a foreign key, reach
+  `on_window_command` (W0-m, W0-b); that no show_panel arrives by the text hook alone is INFERRED (show_panel is a
+  window command). Its harm is X-WRAP-CLICKED's. Rare. findui_probe's *the text hook* row models X-FIND-NOTARGET's
+  route and stays.
 - **The typing window:** the 2026-11-13 class-3 declaration stands as written ("a Find or Find Prev button or a toggle
   pressed within 0.18 s of a keystroke says nothing either"). Under P1 such a toggle's options are read through the
   keystroke's landing in the fake (F1b, findui_probe); this is **unmeasured on the rig**.
@@ -217,9 +253,14 @@ only. P1 is a buffer edit and runs on every platform. On macOS and Linux, VERIFY
 the result: it is not only declared.
 
 **OPEN**, each a separate later item, none declared or fixed here:
-- **Wrap off** after a lay on an earlier line, or at an insertion point: a toggle (or the first letter) makes no landing
-  and is unread (S0-D1 to D4, D5's second toggle, D6(a)(b), D8; 4/4 each). His choice between D-a (fix: re-take the
-  start, NR-2/NR-3; S0-F shows the re-take works and that it selects the field's text) and D-b (declare) is open.
+- **Wrap off — decided 2026-12-16, his words "Turn wrap on."** Every find-panel opening PdfPane performs for a PDF
+  tab passes `wrap: True` to show_panel (`findui.open_native`), which sets Wrap ON (le-rig10 W2; le-rig11 W0-a, the
+  exact call, 4213 + 4215), and the window hook adds it to a show_panel for find that PdfPane did not issue: Sublime's
+  own ctrl+f in the field, Find > Find... and another package's key (le-rig11 W0-c, W0-m, W0-b). So the measured
+  wrap-off routes (S0-D1 to D4, D5's second toggle, D6(a)(b), D8) are expected to start with Wrap on and their
+  toggles to read. That is measured by RW-1 to RW-3 (VERIFY §37); the answers replace this sentence. Left: a reader
+  who switches Wrap off with the panel up (X-WRAP-CLICKED, *Known limits*), the flip's one restart (X-WRAP-FLIP), and
+  Wrap being the window's (X-WRAP-WINDOW). *Wrap ON in PdfPane tabs*, below.
 - **The save:** a toggle in the save's gap is unread (S0-SAVE(a); NR-1 opened), and a toggle after the save's relay
   lands in the current set and is unread, Wrap on and off (S0-SAVE(b), S0-D6(c), S0-D7, S0-D7w). Both go into one
   design round. "Pre-existing" is INFERRED: not measured on aa801c6.
@@ -239,10 +280,116 @@ the result: it is not only declared.
   that is false there. The checker's model (`decide()` with the Python `re` stand-in, rule S carrying the start;
   `~/.claude-scratch/pdfpane/fopt-p1/evidence/rule1-model/rule1_cmp.py`): with regex ON, `\s`, `\W`, `(\s)` (Wrap on)
   and `.*`, `..` (Wrap off) fall back before and after P1; `[^ab]` (Wrap on) only after P1; `\S` only before. It is
-  measured on the rig before anything is designed.
+  measured on the rig before anything is designed. Since *Wrap ON in PdfPane tabs*, its Wrap-off cases arise only in
+  X-WRAP-CLICKED's state (Wrap switched off with the panel up) and X-WRAP-TOGGLE's; which patterns fall back moves
+  with Wrap (the model, unmeasured). No gain or loss is claimed.
 - Seen once, outside F-OPT, not investigated: the status line "(page 69's text could not be read)" in run
   `20261215-194406` (answers.md 459-461).
 - The rig's after-build rows, R-A and R-WALK on this branch (VERIFY §37).
+
+### Wrap ON in PdfPane tabs (his decision 2026-12-16, "Turn wrap on.")  *(built 2026-12-16, branch `fopt-wrap`)*
+
+**What and why.** F-OPT's Wrap-off item (OPEN above): with Sublime's Wrap button OFF, a toggle pressed after the search
+went back to an earlier page made no landing, so PdfPane never heard it until the next keystroke that landed, a reopen
+or a re-show (le-rig8 S0-D1 to D4, D5's second toggle, D6(a)(b), D8; 4/4 each), and meanwhile the button showed an
+option that Enter, F3 and Find All's header searched without. PdfPane's own walk wraps by page order whatever the
+button shows (`pdftext.SearchSession._page_order`). He picked option 1 of three, as the coordinator worded them
+(Wrap ON whenever the find panel opens in a PdfPane tab; declare; a re-show after each backward lay), with "We could
+set regex etc, but not reading it." Design: `~/.claude-scratch/pdfpane/fopt-wrap/design.md` (rev 3.1).
+
+**The rule.**
+- **Part A.** Every opening of Sublime's find panel PdfPane performs for a PdfPane tab carries `"wrap": True`. All of
+  them go through `findui.open_native`, so it is one argument there: ctrl+f, ctrl+i and ctrl+shift+i from the tab and
+  the palette's *Find in document*; ctrl+f, ctrl+i, ctrl+shift+i and ctrl+h in the Find All list (the handoff); ctrl+h
+  and Find > Replace...; the swap of a replace or incremental-find panel; F3 or Find All Under with nothing searched;
+  and every `_reshow`: an activation that makes a PDF tab the panel's target with the panel up (a click on its tab,
+  ctrl+tab, Goto Anything, a forward search, a fresh open's landing), a panel no hook saw open, and *Try the native
+  find panel again*. A click on the PDF tab that is already the target re-shows nothing and leaves Wrap as it is.
+- **Part B.** A show_panel for find that PdfPane did not issue, over a PdfPane tab not on the fallback, is answered
+  by the window hook with the same show_panel and arguments plus `"wrap": True` (`PdfPaneListener._wrap_instead`):
+  Sublime's own ctrl+f in the find field (the common one: how ctrl+f arrives with the panel up), Find > Find... and
+  another package's key. The tab is `findui.wraps_here`'s: the panel's target, or with no target the hook's view when
+  it is a loaded PdfPane tab (X-FIND-NOTARGET's rule), so the field's ctrl+f over a code tab is left alone. `reverse`
+  and the menu's `event` are kept; an explicit `wrap: False` is overridden (a reading of "whenever", not his word). It
+  is asked FIRST in `on_window_command`: Sublime runs the pre-hooks again for a rewritten command (W0-c; for PdfPane's
+  own answer INFERRED, RW-4 and RW-9 measure it), so this pass returns at once and the rewritten one, which carries
+  `wrap` and is never answered, runs the rest once. One trace line when it answers: `show_panel for find: answered
+  with wrap`. Part A stays although part B would also rewrite PdfPane's own show_panel where it is hooked: part A alone
+  covers an opening no hook sees, and with it each opening passes the hook once.
+- Wrap is never set OFF, and never set outside an opening, a re-show or part B's rewrite of an opening. No timer, no
+  listener of its own, no mode. Incremental Find with the PDF tab in front, Find in Files and PdfPane's own prompt are
+  not touched.
+
+**Measured, le-rig10** (live master e2ef195, 4215 + 4213, identical; `~/.claude-scratch/pdfpane/le-rig10/answers.md`;
+counted runs `20261216-114137-le10-4215`, `-114830-le10-4213` and the keep/reuse pairs `-114601`/`-114721` (4215),
+`-115229`/`-115322` (4213)):
+- **W1:** `toggle_wrap` flips Wrap; Sublime's Default binds no key to it; it reaches `on_window_command` and
+  `on_post_window_command`. The Wrap button's click reaches neither hook.
+- **W2:** `show_panel` with `"wrap": True` SETS Wrap ON (False sets it OFF), from either state, the panel closed or up.
+  Without `wrap` (C0, W1c0) Wrap keeps its state.
+- **W3:** Wrap belongs to the window: a text tab in the same window, a torn-off window and a ctrl+shift+n window show
+  it, and it is saved in the session (`find_state.wrap`), measured with hot exit on.
+- **W4:** nothing a plugin can see reads Wrap.
+
+**Measured, le-rig11 step 0** (live master 10eae78, whose code is master's; 4215 + 4213, 4/4 every row;
+`~/.claude-scratch/pdfpane/le-rig11/answers.md`, part 1; counted runs `20261216-133727-w0-4215`, `-134435-w0-4213`,
+`-141511-w0-4215`, `-142220-w0-4213`):
+- **W0-a (i), the panel closed:** part A's exact call `{"panel": "find", "reverse": false, "wrap": true}` from Wrap OFF
+  sets Wrap ON; the only landing before the first keystroke is the calibration; the field's selection and the focus
+  are as in both controls; the next letter lands where rule 1 predicts.
+- **W0-a (ii), the panel up, the field focused, Wrap OFF:** the same call sets Wrap ON, and Sublime searches once more
+  inside the show_panel dispatch, from the caret `_opening` had just set: `research -- the prev set; options
+  unchanged`, then `act research` after the one calibration; the live cursor went from page 2's first match to page
+  1's, the page being read (X-WRAP-FLIP). Neither control (Wrap already ON; no `wrap`) has it.
+- **W0-c:** a rewrite of Sublime's ctrl+f in the field to `dict(args, wrap=True)` runs: Wrap ON, `reverse` kept, and
+  Sublime calls `on_window_command` again with the rewritten arguments; with the probe's rewrite after PdfPane's
+  pre-hook the opening passed twice (two calibrations), hence part B's place.
+- **W0-b:** another package's key bound to `show_panel {"panel": "find"}` reaches `on_window_command`.
+- **W0-m:** Find > Find... (the panel closed, the PDF tab focused) reaches `on_window_command` as `show_panel {"event":
+  {"modifier_keys": {}}, "panel": "find", "reverse": false}` (X-FIND-NOHOOK).
+
+**X-WRAP-WINDOW is accepted as the cost of option 1** (the coordinator's call under his decision, told to him; not his
+word). The declarations are in F-OPT's list above: X-WRAP-FLIP, X-WRAP-TOGGLE, X-WRAP-WINDOW, X-WRAP-ARGUE,
+X-FIND-TEXTHOOK, and X-FOPT-WINDOW reworded; X-WRAP-CLICKED is in *Known limits*.
+
+**Rows** (headless; logs `~/.claude-scratch/pdfpane/fopt-wrap/logs/`). findui_probe's Window keeps two records of a
+show_panel, `asked` (what the caller passed, before any hook: PdfPane's argument) and `shown` (what was performed,
+once per command run, after any rewrite), and runs W0-c's re-dispatch: a show_panel the hook answers with a
+show_panel runs through the hook again and is then performed once. Its FakeFind follows the window's Wrap (default ON,
+as on a fresh start): a show_panel with `wrap` sets it, `toggle_wrap` flips it, `click_wrap()` is the button (no
+command, no hook, no re-search), every search but Find All uses it, and a show_panel that turns it OFF -> ON with the
+panel up re-searches once from the find start it set (W0-a(ii), W0-c). savenet_probe's `world_widget_open` runs the
+same re-dispatch (part B answers its show_panel for find in rows 341 and 344).
+- W-1 to W-10 (findui_probe) and W-11 (matches_probe, the Find All list's handoff), FT-REPLACE's expected arguments:
+  every find panel PdfPane asks for carries `wrap: True`.
+- WF-0 (the fake itself), WF-1 to WF-3 (Wrap OFF, then an opening or a tab switch: Wrap ON, and a toggle after a lay on
+  an earlier page is read), WF-2 (the positive control: X-WRAP-CLICKED unread), WF-4 and WF-4b (X-WRAP-FLIP on a real
+  `pdftext.SearchSession`), WF-5 (B1: no landing but the calibration), WF-6 (ctrl+h's line replaced, declared).
+- B-0 to B-6 (part B: the field's ctrl+f, the answer, the arguments kept, X-WRAP-CLICKED cured, one pass, the pins,
+  the no-target rule); P-2 (a tab on the fallback opens the prompt, no find panel); and the counts of the re-show rows
+  counted on `shown` (P-1).
+- test_wiring C-1: exactly one `run_command("show_panel", {"panel": "find", …})` in the package, `open_native`'s, and
+  it carries `"wrap": True`.
+
+Each red under its revert, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1` (logs `fopt-wrap/logs/reverts/`):
+
+| revert | red |
+|---|---|
+| R1: `wrap` out of `open_native` | W-1 to W-10, W-11 (3), FT-REPLACE, C-1; and the older "collapses the selection to where the suffix goes" (its spy reads the hook's first call, now part B's early return). Not WF or P-1: part B rewrites PdfPane's own show_panel, re-dispatched, so Wrap still ends ON (why the WF rows revert with R12) |
+| R2: `_wrap_instead` returning None | B-0, B-1, B-2 (both), B-3, B-6 |
+| R3: `_wrap_instead` asked after `_find_passing` | B-0, B-3, B-4, B-6, and the older X-FIND-NOTARGET (the window hook): the opening passes twice, two calibrations |
+| R4: `wraps_here`'s no-target clause removed | B-6 |
+| R12: R1 and R2 | the W, B-0 to B-3 and B-6 rows, WF-1, WF-3, WF-4 (both), WF-4b; WF-5 and WF-6, the pins, by their route check (no flip). Green: WF-0, WF-2, P-1's counts, P-2 |
+| RF: the fake's flip re-search removed | WF-4 (both), WF-4b, WF-6, B-3 |
+| C-1b: a second show_panel for find added in `findui.py` | C-1 |
+
+WF-1 to WF-3 and B-3 use a lay on an earlier page by shift+Enter (le-rig8's S0-D2 route, unread 4/4 with Wrap off):
+S0-D1's typing research never reveals a hit in findui_probe's stock stub. WF-4 and WF-4b run on a real
+`pdftext.SearchSession` with each match mid-page: the reveal puts a match a third down the view, and
+`remembered_page()` is the page at the view's top, so a match in the top third of the view leaves it on the page
+before (from the code).
+
+**After the build:** the rig's RW-1 to RW-10 (VERIFY §37); their answers come here.
 
 ## The prompt's late cancel (M1): a replaced showing's on_cancel never acts on the newer one; Find All that lists nothing keeps the prompt  *(landed 584c778, 2026-12-15)*
 
@@ -6449,11 +6596,12 @@ guards planted, and where the old row could not see it, the old row is shown gre
   target stays T1, T2 lays no suffix; with the gate removed it is red (T2 takes the target and lays its suffix). The
   same revert also turns findui_probe's four clones rows, C6b's "F3 back in the tab" and M12 red, but only through the
   fake window's `active_view()`, which answers the last view added rather than the focused one.
-  **Declared, X-FIND-NOHOOK** (narrowed 2026-11-30 by *The find target is the view in front*): whether Find > Find...
-  reaches a command hook is unmeasured on 4213 and 4215 (PLAN, "What the Find menu reaches on 4213": its five measured
-  rows all do, Replace..., a show_panel too, among them). Since the rule, only a PDF tab its window's record does not
-  name because of an activation PdfPane never heard depends on it: with no hook there, the field's activation re-shows
-  the panel (`_reshow`), which finds no target, until the tab is activated again. A fresh open, a restart's and a
+  **Declared, X-FIND-NOHOOK** (narrowed 2026-11-30 by *The find target is the view in front*): measured 2026-12-16
+  (le-rig11 W0-m, 4213 + 4215, 4/4): Find > Find... with the panel closed and the PDF tab focused reaches
+  `on_window_command` as `show_panel {"event": …, "panel": "find", "reverse": false}`. Other focus states (the panel
+  up, the field focused) are unmeasured; with no hook there, the field's activation re-shows the panel (`_reshow`) as
+  before. Since the rule, only a PDF tab its window's record does not name because of an activation PdfPane never heard
+  depends on it: the re-show finds no target until the tab is activated again. A fresh open, a restart's and a
   reload's windows do not (the record from the activation, or the landing's take: matches_probe AL-NOHOOK).
 
 **Test-only rows.**

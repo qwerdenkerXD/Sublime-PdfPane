@@ -1401,6 +1401,51 @@ class TestOneEntryPointForFind(unittest.TestCase):
         self.assertEqual(sorted(set(uses["_drain"])), ["act"])
 
 
+class TestOneOpeningOfTheFindPanel(unittest.TestCase):
+    """Wrap ON in PdfPane tabs (his decision 2026-12-16, "Turn wrap on"),
+    C-1: every opening of Sublime's find panel PdfPane performs goes through
+    findui.open_native, so `"wrap": True` there covers them all. A second
+    show_panel for find anywhere in the package would open the panel
+    without it. Read from the syntax tree, so a call broken across lines
+    counts the same."""
+
+    def find_openings(self):
+        """(module, enclosing def, the dict's keys -> values) for every
+        run_command("show_panel", {... "panel": "find" ...})."""
+        found = []
+        for module in _package_modules():
+            with open(src(module), encoding="utf-8") as f:
+                tree = ast.parse(f.read(), module)
+
+            def walk(node, where):
+                for child in ast.iter_child_nodes(node):
+                    here = where
+                    if isinstance(child, ast.FunctionDef):
+                        here = child.name
+                    if isinstance(child, ast.Call) \
+                            and isinstance(child.func, ast.Attribute) \
+                            and child.func.attr == "run_command" \
+                            and len(child.args) >= 2 \
+                            and isinstance(child.args[0], ast.Constant) \
+                            and child.args[0].value == "show_panel" \
+                            and isinstance(child.args[1], ast.Dict):
+                        pairs = {k.value: getattr(v, "value", v)
+                                 for k, v in zip(child.args[1].keys,
+                                                 child.args[1].values)
+                                 if isinstance(k, ast.Constant)}
+                        if pairs.get("panel") == "find":
+                            found.append((module, here, pairs))
+                    walk(child, here)
+            walk(tree, None)
+        return found
+
+    def test_open_native_is_the_one_and_it_asks_for_wrap(self):
+        found = self.find_openings()
+        self.assertEqual([(module, where) for module, where, _p in found],
+                         [("findui.py", "open_native")], repr(found))
+        self.assertIs(found[0][2].get("wrap"), True, repr(found))
+
+
 class TestLintCoversEveryModule(unittest.TestCase):
     """findui.py was left out of the lint gate while it was being written
     against (step 3's hand-over). The general form: every module there is."""

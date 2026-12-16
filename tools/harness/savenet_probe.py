@@ -14330,9 +14330,16 @@ def world_widget_open(view, command, args, element):
     """An overlay or a panel opened from `view` (RJ16d (1), (5)): the
     command's hook, the view's deactivation inside it, the widget's
     activation, the post hook -- the order the probe logged for
-    show_panel find (f2-find-build). The widget, for world_widget_close."""
+    show_panel find (f2-find-build). The widget, for world_widget_close.
+
+    A hook's answer with the same command is Sublime's rewrite (le-rig11
+    W0-c): the pre-hooks run again with its arguments, and that command is
+    the one performed -- Wrap ON's part B answers a show_panel for find."""
     widget = FakeWidget(WIN, element)
-    L.on_window_command(WIN, command, args)
+    answer = L.on_window_command(WIN, command, args)
+    if answer is not None and answer[0] == command:
+        args = answer[1]
+        L.on_window_command(WIN, command, args)
     world_deactivate(view)
     hook(widget, "on_activated")
     L.on_post_window_command(WIN, command, args)

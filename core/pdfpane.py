@@ -2807,6 +2807,17 @@ class PdfPaneListener(sublime_plugin.EventListener):
         # A window command may only be replaced by another window command, so
         # this hands back the wrapper rather than the TextCommand itself.
         view = window.active_view() if window else None
+        # First, before anything below reads the command: Sublime runs the
+        # pre-hooks again for a command a hook rewrote (le-rig11 W0-c,
+        # measured for a rewrite answered by a listener ordered after
+        # PdfPane's; for PdfPane's own answer INFERRED, the rig's RW-4 and
+        # RW-9 measure it). Asked later, the opening would pass twice: two
+        # _panel_opening, two calibrations (W0-c). So this pass returns at
+        # once, and the rewritten command's pass, which carries wrap and is
+        # never answered, runs the rest once.
+        instead = self._wrap_instead(window, view, command_name, args)
+        if instead is not None:
+            return instead
         self._seen(window, "on_window_command", command_name)
         V.close_hook(window, command_name)
         project_command(window, command_name, post=False)
@@ -3097,6 +3108,33 @@ class PdfPaneListener(sublime_plugin.EventListener):
                 or findui.viewer_of(window) is None:
             return None
         return ("pdf_pane_no_replace", {})
+
+    @staticmethod
+    def _wrap_instead(window, view, command_name, args):
+        """Wrap ON in PdfPane tabs (his decision 2026-12-16), part B: a
+        show_panel for find that PdfPane did not issue -- Sublime's own
+        ctrl+f in the find field, Find > Find..., another package's key
+        (le-rig11 W0-c, W0-m, W0-b) -- over a PdfPane tab is answered with
+        the same show_panel and the same arguments plus `wrap: True`. One
+        command for one: Sublime runs the rewritten one, not a second.
+
+        Part A (findui.open_native) passes `wrap` on PdfPane's own openings
+        anyway: alone it covers an opening no hook sees, and with it each of
+        them passes this hook once, not twice with a rewrite between.
+
+        An answer always carries `wrap: True` and a command carrying it is
+        never answered, so PdfPane alone cannot loop. An explicit
+        `wrap: False` is overridden too: a reading of "whenever" in the
+        option he picked, not his word; its cost is X-WRAP-ARGUE
+        (docs/PLAN.md)."""
+        if window is None or command_name != "show_panel":
+            return None
+        args = args or {}
+        if args.get("panel") != "find" or args.get("wrap") is True \
+                or not findui.wraps_here(window, view):
+            return None
+        findui.trace("show_panel for find: answered with wrap")
+        return ("show_panel", dict(args, wrap=True))
 
     def _buffer_instead(self, view, command_name):
         """The fold commands, and copy and cut, in a PdfPane tab and its

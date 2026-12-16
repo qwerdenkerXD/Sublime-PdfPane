@@ -984,7 +984,8 @@ def _():
     open does, then loaded: Replace... (ctrl+h) goes to PdfPane's handler,
     which opens the find panel and says NOTHING_TO_REPLACE -- not to
     Sublime's replace panel. Revert: note_active recording None for a view
-    with no Viewer (900fb23's line)."""
+    with no Viewer (900fb23's line). Its find panel is asked with Wrap on
+    (Wrap ON in PdfPane tabs, his decision 2026-12-16: W-4)."""
     window = FakeWindow()
     view, v = opened(window)
     try:
@@ -997,7 +998,8 @@ def _():
         check("FT-REPLACE Replace... over a fresh tab: PdfPane's handler, "
               "the find panel, the reader told",
               routed == ("pdf_pane_no_replace", {})
-              and ("show_panel", {"panel": "find", "reverse": False})
+              and ("show_panel", {"panel": "find", "reverse": False,
+                                  "wrap": True})
               in window.commands
               and view._st.get(V.FIND_STATUS_KEY) == P.NOTHING_TO_REPLACE,
               "routed=%r commands=%r status=%r" % (
@@ -2690,6 +2692,49 @@ def _():
               and keys(tab, "escape")[0] != "pdf_pane_matches_escape", "")
     finally:
         s.close()
+
+
+@row("W-11")
+def _():
+    """Wrap ON in PdfPane tabs (his decision 2026-12-16), W-11: ctrl+f,
+    ctrl+i and ctrl+h in Find All's list hand off (pdf_pane_matches_handoff)
+    and the key's command runs in the PDF tab; the find panel it opens is
+    asked with `wrap: True` (findui.open_native). The handoff runs the
+    command by name a tick later; this window records commands and runs
+    none, so the recorded command is run here, as Sublime would dispatch
+    it. Revert: `wrap` taken out of open_native."""
+    for key in ("ctrl+f", "ctrl+i", "ctrl+h"):
+        s = Scene()
+        try:
+            panel = s.panel()
+            s.focus(panel)
+            at_row(s, 1)
+            bound, args = keys(panel, key)
+            P.PdfPaneMatchesHandoffCommand(panel).run(None, **args)
+            sublime.drain()
+            mark = len(s.window.commands)
+            if args.get("window"):
+                ran = [(c, a) for c, a in s.window.commands
+                       if c == args["command"]]
+                if ran:
+                    P.PdfPaneNoReplaceCommand(s.window).run(**(ran[-1][1]
+                                                               or {}))
+            else:
+                ran = [(c, a) for c, a in getattr(s.view, "commands", [])
+                       if c == args["command"]]
+                if ran:
+                    P.PdfPaneFindCommand(s.view).run(None, **(ran[-1][1]
+                                                             or {}))
+            finds = [a for c, a in s.window.commands[mark:]
+                     if c == "show_panel" and (a or {}).get("panel") == "find"]
+            check("W-11 %s in the Find All list hands off (%s), and the find "
+                  "panel it opens is asked with wrap" % (key, bound),
+                  bound == "pdf_pane_matches_handoff" and ran
+                  and finds == [{"panel": "find", "reverse": False,
+                                 "wrap": True}],
+                  "ran=%r finds=%r" % (ran, finds))
+        finally:
+            s.close()
 
 
 @row("L29")

@@ -794,13 +794,29 @@ def options_report(window):
 def open_native(window):
     # No pre-fill: the panel restores the last query and selects it, which
     # is what every other search in the editor does.
-    window.run_command("show_panel", {"panel": "find", "reverse": False})
+    #
+    # Wrap ON (his decision 2026-12-16, "Turn wrap on"). Every opening of
+    # the find panel PdfPane performs comes through here -- ctrl+f, ctrl+i,
+    # ctrl+h, the swap, F3 with nothing searched and every _reshow -- so
+    # this one argument covers them all. `wrap` SETS the button, it does
+    # not toggle it (le-rig10 W2), and Wrap is the window's: it reaches the
+    # window's other tabs, windows made from it, and the saved session
+    # (W3). With Wrap off, a toggle pressed after the search went back to
+    # an earlier page made no landing, so PdfPane never heard it (le-rig8
+    # S0-D); PdfPane's own walk wraps whatever the button shows. Measured
+    # as this exact call (le-rig11 W0-a, 4213 + 4215): with the panel
+    # closed it changes nothing but Wrap; with the panel up and Wrap off,
+    # Sublime searches once more inside the show_panel, and the search
+    # restarts from the page being read (X-WRAP-FLIP, docs/PLAN.md).
+    window.run_command("show_panel",
+                       {"panel": "find", "reverse": False, "wrap": True})
 
 
 def open_find(view, viewer):
-    """What "the find panel" means for this tab: Sublime's, or the prompt
-    for a tab on the fallback. ctrl+f, ctrl+i, the replace panel and F3 with
-    nothing searched all come here, so they cannot disagree."""
+    """What "the find panel" means for this tab: Sublime's, with Wrap on,
+    or the prompt for a tab on the fallback. ctrl+f, ctrl+i, the replace
+    panel and F3 with nothing searched all come here, so they cannot
+    disagree."""
     window = view.window()
     if window is None:
         return
@@ -1956,6 +1972,25 @@ def _typing_settled(window, generation):
 
 
 # -- the commands going past ---------------------------------------------------
+
+def wraps_here(window, view):
+    """Is the find panel a show_panel opens in `window` one over a PdfPane
+    tab that uses Sublime's panel? The window hook's answer for Wrap ON in
+    PdfPane tabs (pdfpane.py, _wrap_instead).
+
+    The panel's target when it names a viewer; with no target at all, the
+    hook's `view` when it is a loaded PdfPane tab not on the fallback --
+    the rule command_passing uses for the tab the panel opens over
+    (X-FIND-NOTARGET), so the field's ctrl+f over a code tab is left alone.
+    _target is the one definition of the panel's PDF tab. Its one side
+    effect, clearing a fallen tab's suffix, is idempotent with the hook's
+    own pass, whose _panel_opening makes the same call."""
+    if target_of(window) is None:
+        viewer = V.viewer_of(view) if view is not None else None
+        return viewer is not None and bool(viewer.layout) \
+            and fallback_reason(view) is None
+    return _target(window)[1] is not None
+
 
 def command_passing(window, command_name, args, view=None):
     """The command hooks' pre-hook for the find panel. Replaces nothing.
