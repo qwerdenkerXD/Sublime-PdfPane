@@ -30,15 +30,15 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**107 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
+**109 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
 visual half, the rig's part is a `[dev rig]` box and your part is a short
 eye box beside it naming the frames to look at once the rig has run. Skip
 the `[dev rig]` boxes in a sitting; a run that settles one moves it to
-*Answered* like any tick. **Yours: 106 boxes** — 44 for your eye (or feel),
-11 for your hands or your own setup, 9 decisions, 20 on another platform
+*Answered* like any tick. **Yours: 107 boxes** — 44 for your eye (or feel),
+11 for your hands or your own setup, 9 decisions, 21 on another platform
 (marked *(macOS)* or *(Linux)*) and 22 the rig cannot do (each says why).
 Section 2 is gone from this list: it was a design decision, not a check,
 and is in `docs/PLAN.md`, item 3.
@@ -1333,6 +1333,26 @@ other two systems. The fallback prompt needs Vintage on: remove "Vintage" from
       (b2), (b3) and (e) that a show is kept, which is worse than before (PLAN, directions (i) and (ii)).
 - [ ] **(Linux) M1, the prompt's showings.** The same as the macOS box, with ctrl+f, alt+c, alt+F3 and ctrl+h.
 
+## 37. The find panel's options after a keystroke (F-OPT) — new, 2026-12-16
+
+PLAN, *F-OPT: the find panel's option buttons read after a keystroke*. The headless half is test_decoys D1-D4b,
+findui_probe F1, F1b, F2, F3, F4, F6, F8 and its typing rows, and suffix_probe X1-X4. The rule the fix rests on (rule S,
+where Sublime's find starts) is inferred from landings measured on Windows only; the dev rig measured the fix on its
+step-0 commit (le-rig8 S0-A, all of it read), and the boxes below check the build there and on the other two systems.
+
+- [ ] [dev rig] **R-A and R-WALK on the build** (branch `fopt-p1`'s head; 4215 and 4213, 2 counted runs per build;
+      le-rig6's kit: `~/.claude-scratch/pdfpane/le-rig6/` `probe/le6_probe.py`, `tools/lerun6.sh`,
+      `tools/batch6.sh`). R-A is S0-A again, the whole `jobs/fopt.json` job; R-WALK is its Q2's four sequences again
+      (Enter, shift+Enter, the Find button, a click on the tab and back, each then case ON by key). **A working run
+      looks like** S0-A's on fopt-s0: every pixel reading equals PdfPane's options; every Find All header names exactly
+      the buttons' options; every toggle's line is `research -- the prev set; options now <the buttons'>`; every typed
+      landing after the first says `right after a keystroke; options unchanged`; and the deletions (`the`, `The`,
+      `and`, `te`) keep all off. Regex on a query without metacharacters is outside it (the known limit). The answers
+      go to PLAN.
+- [ ] **(Linux) (macOS) F-OPT, a toggle after typing.** On a PDF tab, open the find panel, type `the`, turn case on (its
+      button, or alt+c; super+alt+c on macOS), then press the panel's Find All button. **Works:** Find All's header
+      names `[case]`. **Send** whether it did, on each system.
+
 ## 7. Before release (M5), and only then
 
 - [ ] **"Open PDF…" at the end of the File menu: fine for release?** (your call).
@@ -1385,7 +1405,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | A clone made mid-session with Split View: what does it show, and is it a PdfPane tab (the rig)? | **No PdfPane tab** — `pdf_pane` None, `color_scheme` Mariana. But it is not empty: page 1 is drawn, with no title line, a gutter and *"Line 1, Column 1"* in the bar. Photograph kept; `PLAN.md`, *"Stage 1b, batch 1"*. |
 | Typing mid-page: does the view move before you stop? | **No, not even for a frame**, and then the first match from that page on is highlighted and scrolled to. |
 | Find and Find Prev, the panel's own buttons? | **One match each, in the order clicked** — so the buttons do report their landings in his editor, which is what the whole design rests on. |
-| The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. *Not so any more (the dev rig, 2026-12-15, le-rig4 on 438c9b4, 4215 + 4213): turning a button ON is not read until the panel opens again, and deleting a letter of the query reads case + whole word; `PLAN.md`, *The 1.0 loose ends*, F-OPT.* |
+| The toggles, regex included? | **Each searches again with the option**, and Sublime's regex engine agreed with the one the decoys are built with. *Not so any more (the dev rig, 2026-12-15, le-rig4 on 438c9b4, 4215 + 4213): turning a button ON is not read until the panel opens again, and deleting a letter of the query reads case + whole word; `PLAN.md`, *The 1.0 loose ends*, F-OPT. Built since (branch `fopt-p1`, 2026-12-16): `PLAN.md`, *F-OPT: the find panel's option buttons read after a keystroke*; the rig's run on the build is §37.* |
 | Options set in another tab's find panel? | **Read by the calibration landing when the panel opens.** |
 | Find All, the button and its key? | **It counted every match in the document**, until Find All became the list of every match (2026-11-15, §13). |
 | [dev rig] R9, Find All's panel live: the find keys from the list, Escape in the PDF tab with the panel up, a stale panel shown from the switcher, `view.file_name()` per way of opening a PDF? | **Yes, each** (2026-11-15, 4215 and 4213): every find key lands in the PDF, and Ctrl+F, a word, alt+Enter lists the new word; Escape closes the list, a second clears the search; the stale panel is listed again with the caret on its row; the three spellings of the path agree on every route reached (File ▸ Open and drag and drop not reached). It also found the panel's *not in front* on screen nowhere, fixed the same day (v3.12, §13). Measured on d69c443; the find-all rig's README (`~/.claude-scratch/pdfpane/find-all/rig/README.txt`), *R9 -- the panel live*. |

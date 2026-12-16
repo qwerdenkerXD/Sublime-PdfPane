@@ -1171,11 +1171,17 @@ class _Tab:
     that view's place's suffix_watcher (W1).
 
     The decoys are the buffer's (Viewer.decoys, laid for one view). Kept
-    here: two points Sublime keeps too,
-    moved through every splice of ours: rule 1's origin, which Sublime
-    records at show_panel and starts every as-you-type and toggle re-search
-    from, and Sublime's last landing, which a search going on (round 9) and
-    typing's "previous hit" start from.
+    here, moved through every splice of ours: rule 1's origin, the point
+    Sublime takes at show_panel and starts its as-you-type and toggle
+    re-searches from until the first keystroke after it -- except where
+    our own insertion lands on that point (an opening away from the host,
+    whose caret is where _hear then inserts), which pushes Sublime's past
+    the new text and not ours (INFERRED, le-rig8 S0-D6; decoys.moved); and
+    Sublime's last landing, which round 9's searches going on start from.
+    After a keystroke's re-lay on the host's own line, every as-you-type
+    search and every toggle re-search starts at the suffix's first
+    character (INFERRED, rule S; measured as landings, le-rig8 S0-A),
+    until another lay moves it: a save's relay, a host move (PLAN, F-OPT).
     """
 
     def __init__(self, view):
@@ -1183,10 +1189,11 @@ class _Tab:
         self.origin = None          # absolute
         self.last_landing = None    # absolute (a, b)
         # No typed landing since show_panel set rule 1's origin: the next
-        # one is the one rule 1 predicts (step 0, item 9). Later keystrokes
-        # search on from the previous hit, whose start through a rewrite of
-        # the whole suffix is unmeasured (docs/VERIFY.md, section 8), so
-        # only this one can be the fallback's typed signal (step 6).
+        # one is the one rule 1 predicts (step 0, item 9), so only it can
+        # be the fallback's typed signal (step 6). Where the later
+        # keystrokes land was measured (rule A: le-rig6, 380 of 380); their
+        # start is INFERRED to be the old park, sent to the suffix's first
+        # character by the re-lay's erase (insert-then-erase, F-OPT).
         self.rule1 = False
         # Changes of the find field since rule 1 was armed. Only the first
         # never lands (step 0, item 6), so a landing a search from the park
@@ -1621,16 +1628,14 @@ def landed(view):
         # 6, R3). After a second keystroke it is that keystroke's own
         # landing, searched from the park: the signal (B1).
         typed = False
-    # The typed start, rule 1's origin for the first keystroke and the
-    # previous hit for later ones, is the plan's, and after a keystroke it
-    # is not Sublime's: every keystroke replaces the whole suffix,
-    # decoys.moved() sends a landing inside it to the suffix's start, and
-    # Sublime moves its own points through a replace by diffing the text
-    # (step 0, item 19). Measured where they land instead (the dev rig,
-    # 2026-11-13): a first letter in the prev set, and any change that
-    # leaves two characters or more in the current set, a paste as the
-    # first change included; decide() reads that as the keystroke's own
-    # (`typed_park`).
+    # The typed starts are rule 1's origin and the last landing. A later
+    # keystroke's search starts at the suffix's first character (INFERRED,
+    # rule S; measured as landings, le-rig8 S0-A), since the suffix on its
+    # own line is laid by insert-then-erase (F-OPT); while it was replaced
+    # in place, any change that left two characters or more landed in the
+    # current set (the dev rig, 2026-11-13). decide() still reads a
+    # keystroke's landing there as its own (`typed_park`), which is no
+    # longer expected.
     # The selection the find started from was ours; a caret at the current
     # set's end is what a closed panel leaves, and only from there does
     # Find Previous land on the current set's last copy without meaning
@@ -1903,7 +1908,8 @@ def _cross_check(state, flags):
 def typed(widget):
     """on_modified of the find field: the query changed.
 
-    The decoys are rewritten for it, folded and parked; the viewport is
+    The decoys are laid again for it (on the host's own line by
+    insert-then-erase, Viewer.set_suffix), folded and parked; the viewport is
     recorded, since this event comes before Sublime's own search; and the
     typed flag goes up until the coalesced search, act(research), runs. A
     landing meanwhile only reads the options.
@@ -1995,11 +2001,15 @@ def command_passing(window, command_name, args, view=None):
 def _panel_opening(window, reverse=False):
     """show_panel for find: collapse the selection to the suffix's start.
 
-    Sublime records the caret here as the origin every as-you-type and
-    toggle re-search starts from (rule 1), and with nothing selected
-    find_selected_text has nothing to prefill. Nothing else: moving the
-    decoys inside this hook stops search-as-you-type for the whole panel
-    session (step 0, item 5), so they are laid one tick later.
+    Sublime takes the caret here as the origin its as-you-type and toggle
+    re-searches start from (rule 1) until the first keystroke, which takes
+    its own (INFERRED, rule S) -- unless our own insertion lands on the
+    caret first (no suffix on the reader's line yet), which pushes
+    Sublime's point past the new text (INFERRED, le-rig8 S0-D6). With
+    nothing selected find_selected_text has nothing to prefill. Nothing
+    else: moving the decoys inside this hook stops search-as-you-type for
+    the whole panel session (step 0, item 5), so they are laid one tick
+    later.
 
     `reverse`: a panel a binding of the reader's opens searching backward,
     whose typing was never measured, so rule 1 predicts nothing there

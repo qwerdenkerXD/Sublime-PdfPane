@@ -107,6 +107,18 @@ FIRST_PREV_HIT = [
 ]
 
 
+def _bits_shown(query):
+    """The options the query's decoys can show: whole word always, case
+    with a flipped family, regex with a mutated one (the known limit:
+    without metacharacters regex and literal lay the same variants)."""
+    names = [v.name for v in variants(query)]
+    return (["whole_word"]
+            + (["case"] if any(n.startswith(("flipped", "mutated flipped"))
+                               for n in names) else [])
+            + (["regex"] if any(n.startswith("mutated") for n in names)
+               else []))
+
+
 class TestVariants(unittest.TestCase):
 
     def test_mixed_case_in_the_order_that_discriminates(self):
@@ -478,7 +490,7 @@ class TestStarts(unittest.TestCase):
             "research": [(3, False), (83, False), (0, False)],
             "next on": [(31, False)],                 # round 9
             "prev on": [(24, True)],
-            "typed": [(3, False), (24, False)],       # origin; previous hit
+            "typed": [(3, False), (24, False)],       # origin; last landing
         })
 
     def test_without_an_origin_or_a_last_landing(self):
@@ -614,23 +626,63 @@ class TestDecide(unittest.TestCase):
     def setUp(self):
         self.scene = Scene("Lorem")
 
-    def test_a_toggle_lands_on_the_first_prev_variant_matching_the_new_options(self):
-        """Round 10. Each toggle is one flip from the stored options; regex,
-        which these queries cannot show, stays as it was. `q` is the glue
-        letter's own query, `groß` has a letter with no one-character other
-        case (review of 2026-09-13)."""
-        for query in ("Lorem", "q", "groß"):
+    def test_a_toggle_from_every_start_reads_its_options(self):
+        """D1 (F-OPT, design rev 2.3 section 7). Round 10: a toggle's
+        re-search lands on the first prev-set variant matching the new
+        options. Its start, INFERRED from the dev rig's landings (rule S):
+        the suffix's first character after a keystroke's re-lay on the
+        host's own line; an earlier line's start after the host moved on;
+        past the suffix's end after it moved back (Wrap on). Rule 1's origin
+        is the same point in each (the wiring's moved()). Every stored
+        state, every flip, ON and OFF, with the `last_landing` the wiring
+        would pass: the keystroke's prev-set landing, or the Find button's
+        next-set landing. Every bit the query's family can show is read;
+        regex for a query without metacharacters is the known limit and is
+        not asserted. `q` is the glue letter's own query, `groß` has a
+        letter with no one-character other case (review of 2026-09-13)."""
+        for query in ("Lorem", "q", "groß", "the", "t.e", "a.c", "colou?r",
+                      r"\d+ px"):
             scene = Scene(query)
-            for new, name in FIRST_PREV_HIT:
-                for flipped in ("case", "whole_word"):
-                    stored = new._replace(**{flipped: not getattr(new, flipped)})
-                    landing = scene.lands(new, scene.suffix_start)
-                    self.assertEqual(scene.where(landing), (PREV, name, 1), query)
-                    got = scene.decide([landing], stored)
-                    self.assertEqual(
-                        (got.verb, got.flags, got.stray, got.anomaly, got.continued),
-                        ("research", new, False, False, False),
-                        (query, new, stored))
+            shows = _bits_shown(query)
+            for stored in EVERY_OPTION:
+                for flag in ("case", "whole_word", "regex"):
+                    new = stored._replace(**{flag: not getattr(stored, flag)})
+                    for start in (scene.suffix_start, scene.line_start - 1,
+                                  scene.suffix_end + 1):
+                        landing = scene.lands(new, start)
+                        if start == scene.suffix_start and not new.regex \
+                                and query in ("Lorem", "q", "groß"):
+                            name = dict((f, n) for f, n in FIRST_PREV_HIT)[
+                                new._replace(regex=False)]
+                            self.assertEqual(scene.where(landing),
+                                             (PREV, name, 1), query)
+                        for last in (scene.lands(stored, scene.suffix_start),
+                                     scene.lands(stored, scene.current_end)):
+                            got = scene.decide([landing], stored, origin=start,
+                                               last_landing=last)
+                            why = (query, stored, flag, start, last, got.reason)
+                            self.assertEqual((got.verb, got.stray, got.anomaly),
+                                             ("research", False, False), why)
+                            for bit in shows:
+                                self.assertEqual(getattr(got.flags, bit),
+                                                 getattr(new, bit), why)
+
+    def test_a_start_carried_into_the_current_set_cannot_tell_whole_word(self):
+        """D2, a characterization (F-OPT): why the start has to leave the
+        suffix. For `the` laid in place after `th`, the start le-rig6's
+        landings imply (rule A, INFERRED: `th`'s park begin carried by the
+        length change, rel 76) is inside the current set, and whole word ON
+        and all off land on the same span from it; from the suffix's first
+        character they do not. A layout change that makes this fail takes
+        P1's reason away: look at the design again."""
+        scene = Scene("the")
+        carried = scene.suffix_start + 76
+        self.assertEqual(scene.where((carried, carried + 1)).area, CURRENT)
+        self.assertEqual(scene.lands(Flags(whole_word=True), carried),
+                         scene.lands(PLAIN, carried))
+        self.assertNotEqual(scene.lands(Flags(whole_word=True),
+                                        scene.suffix_start),
+                            scene.lands(PLAIN, scene.suffix_start))
 
     def test_find_prev_lands_on_the_sentinel_s_last_copy(self):
         scene = self.scene
@@ -680,15 +732,15 @@ class TestDecide(unittest.TestCase):
                              ("research", False, False))
 
     def test_a_typed_landing_from_a_given_previous_hit_keeps_the_options(self):
-        """Step 0 item 9, round 2: later keystrokes search on from the
-        previous hit, so the same match grows. From the origin alone this
-        landing would read case and whole word, which nobody set.
+        """Step 0 item 9, round 2: the same match grows from the last
+        landing's start. From the origin alone this landing would read case
+        and whole word, which nobody set.
 
-        The previous hit is GIVEN here, not produced: every keystroke
-        replaces the whole suffix, and moved() sends a point inside it to
-        the suffix's start, while Sublime moves its own points by diffing
-        the text (item 19). What the wiring can pass after a keystroke
-        needs a measurement in step 5."""
+        The last landing is GIVEN here, not produced: after a keystroke the
+        wiring passes its own landing moved through the re-lay, and a later
+        keystroke starts at the suffix's first character (INFERRED, rule S;
+        le-rig8 S0-A). Kept: decide() still takes the "typed" start from
+        the last landing, and this pins what it reads from there."""
         scene = self.scene
         previous = scene.at(scene.layout.prev.variants[6])     # prev "exact", 1
         landing = scene.lands(PLAIN, previous[0])
@@ -722,10 +774,16 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(len(calls), 16)
 
     def test_a_landing_in_the_current_set_never_writes_the_options(self):
-        """Round 21 (step 0 item 24): with In selection on, a toggle's
-        re-search stays inside the parked current set. It reproduces, so it
-        is handled as a re-search and flagged -- and the options stay, even
-        though the landing would read case-sensitive."""
+        """What can land in the current set is a search whose start does not
+        tell the options apart. Measured: a toggle after a save's relay
+        (le-rig8 S0-SAVE(b), S0-D7w; why it starts there is unknown, OPEN),
+        and this row's own case, round 21 (step 0 item 24): with In
+        selection on, a toggle's re-search stays inside the parked current
+        set. Also round 9's searches going on, and Find Prev from the
+        current set's end. It reproduces, so it is handled as a re-search
+        and flagged -- and the options stay, even though the landing would
+        read case-sensitive. Since the suffix is laid by insert-then-erase
+        a keystroke's landing is not expected here (le-rig8 S0-A)."""
         scene = self.scene
         landing = scene.lands(Flags(case=True), scene.current_start)
         self.assertEqual(scene.where(landing), (CURRENT, "glued", 1))
@@ -747,14 +805,16 @@ class TestDecide(unittest.TestCase):
                              extra)
 
     def test_a_keystroke_s_landing_in_the_current_set_is_no_anomaly(self):
-        """Measured on 4213 and 4215 (the dev rig, 2026-11-13): with In
-        Selection off, every keystroke after the first lands in the current
-        set -- the second copy of a variant as well as the first -- so it is
-        find-as-you-type's own: a re-search, the options kept, no anomaly,
+        """While the suffix was replaced in place, every keystroke after the
+        first landed in the current set with In Selection off -- the second
+        copy of a variant as well as the first (the dev rig, 2026-11-13,
+        4213 and 4215) -- and the bar said "the search stayed inside the
+        selection" on every query of two letters or more. Since it is laid
+        by insert-then-erase none is expected there (le-rig8 S0-A), and
+        this row is kept as the guard's: a keystroke's landing there is
+        find-as-you-type's own, a re-search, the options kept, no anomaly,
         and no start that could predict it (`predicted` None, which tells
-        the wiring rule 1 cannot judge it). Before, it was flagged, and the
-        bar said "the search stayed inside the selection" on every query of
-        two letters or more."""
+        the wiring rule 1 cannot judge it)."""
         scene = self.scene
         for placed in scene.layout.current.variants:
             landing = scene.at(placed)
@@ -1147,6 +1207,47 @@ class TestOrigin(unittest.TestCase):
     def test_none_stays_none(self):
         self.assertIsNone(moved(None, 0, 5, 2))
 
+    def test_moved_against_rule_s_on_every_insertion_and_erase(self):
+        """D3 (F-OPT). PdfPane's edits are insertions and erases only: the
+        suffix on its own line is laid by inserting the new text after the
+        old and erasing the old. moved() equals rule S's map -- INFERRED
+        from the dev rig's landings; Sublime's own map is never seen -- on
+        every one of them, but at one case: a point exactly at an insertion
+        point. moved() keeps it there on purpose (decoys.moved); rule S, as
+        le-rig8 S0-D6 corrected it, pushes it past the new text (INFERRED
+        from S0-D6's no-landings with Wrap off). That point is rule 1's
+        origin at a line start where set_suffix inserts, from which a
+        wrap-on search lands as from past the suffix (INFERRED), so no
+        wrap-on reading changes. And moved() is not the in-place map: `th`'s
+        park (91, 53), carried by the length change into `the`'s suffix,
+        goes to (117, 79), where le-rig6's landings put it; moved() sends
+        it to the suffix's start."""
+        def rule_s(p, a, b, length):
+            if p < a or (p == a and a < b):
+                return p
+            if p == a:
+                return p + length               # pushed (S0-D6, INFERRED)
+            return max(a, p + length - (b - a))
+        for a in range(10):
+            for b in range(a, 10):
+                for length in (range(1, 8) if a == b else (0,)):
+                    for p in range(20):
+                        got = moved(p, a, b, length)
+                        if p == a == b:
+                            self.assertEqual(got, p)
+                            self.assertEqual(rule_s(p, a, b, length),
+                                             p + length)
+                        else:
+                            self.assertEqual(got, rule_s(p, a, b, length),
+                                             (p, a, b, length))
+        th, the = Scene("th"), Scene("the")
+        park = (th.current_end, th.current_start)
+        self.assertEqual(park, (91, 53))
+        a, b, length = th.suffix_start, th.suffix_end, len(the.layout.text)
+        self.assertEqual(tuple(rule_s(p, a, b, length) for p in park),
+                         (117, 79))
+        self.assertEqual(tuple(moved(p, a, b, length) for p in park), (a, a))
+
     def test_a_keystroke_leaves_the_origin_at_the_suffix_start(self):
         old, new = layout("Lor"), layout("Lorem")
         suffix_start = HOST + 1
@@ -1175,6 +1276,66 @@ class TestOrigin(unittest.TestCase):
             self.assertEqual(after.where(landing), (PREV, "exact", 1))
             got = after.decide([landing], PLAIN, typed=True, origin=origin)
             self.assertEqual((got.verb, got.flags), ("research", truth))
+
+
+class TestAfterAKeystroke(unittest.TestCase):
+    """F-OPT, D4 and D4b: a keystroke's landing from the suffix's first
+    character -- where its search starts once the suffix on its own line is
+    laid by insert-then-erase (INFERRED, rule S; measured as landings,
+    le-rig8 S0-A) -- reads the panel's options. The routes are a Backspace,
+    a mid-word deletion, a same-length change and a paste, each giving the
+    query the decoys are laid for; rule 1's origin is that character too
+    (moved() keeps it there through the re-lay), and the last landing,
+    moved through the re-lay's erase, collapses onto it."""
+
+    QUERIES = ("the", "The", "and", "xyz", "ab", "t.e")
+
+    def finals(self):
+        for query in self.QUERIES:
+            for final in (query[:-1], query[:1] + query[2:],
+                          query[:-1] + ("z" if query[-1] != "z" else "y"),
+                          query):
+                if final:
+                    yield query, final
+
+    def typed(self, final, panel, stored):
+        scene = Scene(final)
+        s = scene.suffix_start
+        landing = scene.lands(panel, s)
+        return scene.decide([landing], stored, typed=True, origin=s,
+                            last_landing=(s, s))
+
+    def test_with_the_options_stored_it_keeps_them(self):
+        """D4: stored == panel. Before F-OPT a deletion of `the`, `The` or
+        `and` read case + whole word that nobody set (le-rig4, le-rig6)."""
+        for query, final in self.finals():
+            for panel in EVERY_OPTION:
+                got = self.typed(final, panel, panel)
+                self.assertEqual((got.verb, got.stray, got.flags),
+                                 ("research", False, panel),
+                                 (query, final, panel, got.reason))
+
+    def test_with_other_options_stored_it_reads_the_panel_s(self):
+        """D4b: stored != panel, so the next keystroke reads the panel's
+        options (section 5 of the design). Every bit the query's family can
+        show is read; the bits it cannot show are excluded: regex for every
+        final query without metacharacters (`the`, `th`, `te`, `thz`, `The`,
+        `Th`, `Te`, `Thz`, `and`, `an`, `ad`, `anz`, `xyz`, `xy`, `xz`,
+        `xyy`, `ab`, `a`, `az`, and `t.e`'s mid-word deletion `te`), the
+        known limit."""
+        for query, final in self.finals():
+            shows = _bits_shown(final)
+            for panel in EVERY_OPTION:
+                for stored in EVERY_OPTION:
+                    if stored == panel:
+                        continue
+                    got = self.typed(final, panel, stored)
+                    why = (query, final, panel, stored, got.reason)
+                    self.assertEqual((got.verb, got.stray),
+                                     ("research", False), why)
+                    for bit in shows:
+                        self.assertEqual(getattr(got.flags, bit),
+                                         getattr(panel, bit), why)
 
 
 class TestPurity(unittest.TestCase):

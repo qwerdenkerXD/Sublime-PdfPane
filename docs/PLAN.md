@@ -106,6 +106,144 @@ step in `flush_pending` (fixed), and five naming calls on views that have no
 file at all — the find diagnostics, the SyncTeX status, the extracted-text
 output and the two self-check views. Nothing else to do.
 
+## F-OPT: the find panel's option buttons read after a keystroke (the suffix laid by insert-then-erase)  *(built 2026-12-16, branch `fopt-p1`)*
+
+**What and why.** F-OPT (the 1.0 loose ends below), class 1: after a keystroke, a toggle of case, whole word or regex
+was not read, and a deletion read case + whole word that nobody set, so Enter and Find All's header ran with options
+the buttons did not show. The design is `~/.claude-scratch/pdfpane/fopt/design.md` (rev 2.3); the step-0 record is
+`~/.claude-scratch/pdfpane/le-rig8/answers.md`. Sublime's find start is never observed: every statement below about
+where it is, or how an edit moves it, is INFERRED from landings (a TRACE `landing [...]` line), no-landings, the
+buttons' pixels, PdfPane's options, Enter's flags and Find All's header.
+
+**Built.**
+- **P1** (`Viewer._set_suffix`, the same-line branch): on the line that already holds the suffix, the new suffix is
+  inserted right after the old one, and then the old one is erased; never one in-place replace. Everything else in
+  `_set_suffix` is as before.
+- **Prose only** (no logic change in `findui.py` or `decoys.py`): the same-line comment and the fold comment in
+  `viewer.py`; `_Tab`'s docstring and its `rule1` comment, `landed()`'s typed-start comment, `typed()`'s and
+  `_panel_opening`'s docstrings in `findui.py`; in `decoys.py`, `Decoded.predicted` and `typed_park`, `starts()`'s
+  "typed", `decide()`'s, `_read`'s current-set comment, `_typed_in_park`'s docstring, and `moved()`'s docstring.
+  `_typed_in_park`'s reason string, printed in every trace line, now says "right after a keystroke; a keystroke's
+  landing in the current set, which insert-then-erase does not expect; the options stay". The fallback's evidence
+  label ("a typed landing at %r, which rule 1's origin %r does not predict") is checked and kept: `tab.origin` is
+  still rule 1's origin moved through PdfPane's splices.
+- **The fakes.** `findui_probe`'s FakeFind keeps ONE find start, `view.points["find start"]`, where rule S puts it:
+  show_panel sets it to the selection's begin, every change of the field sets it there before PdfPane's on_modified,
+  and a toggle searches from it and never moves it; `fresh`, `typed_landed` and `typing_from_last` are gone.
+  `buffer_view`'s named points move by rule S's map, a point at an insertion point pushed past the inserted text
+  (following S0-D6); phantoms, folds and the selection keep the trim diff. The fake wraps always and models neither
+  exception (b) nor (c) below. The 2026-11-13 typing rows (TYPINGS) went red under the new fake (a keystroke no longer
+  lands in the current set); they now plant the park start the in-place replace carried there, so they still test
+  `_typed_in_park`'s wiring, and a new row asserts every typed landing in the prev set.
+- **Rows.** test_decoys: D1 (a toggle from s, an earlier line's start and past the suffix's end, every stored state
+  and flip, with the `last_landing` the wiring passes), D2 (characterization: from the start the in-place replace
+  carried, rel 76 of `the`, whole word ON and all off land alike), D3 (`moved()` against rule S's map), D4 and D4b (a
+  typed landing from s reads the panel's options, stored equal and stored different). findui_probe: F1, F1b, F2, F3,
+  F4, F6 (fidelity), F8 and the TYPINGS rows above. suffix_probe: X1, X2, X3 (the undo rows re-aimed: one undo takes
+  back P1's erase only, two take back both), X4. Each red under its revert (logs `~/.claude-scratch/pdfpane/fopt-p1/
+  logs/`):
+
+  | revert | red |
+  |---|---|
+  | P1 back to one in-place splice | X1, X2, X3's two undo rows; F1 (all 6, at the ON step), F1b (6), F2 (`.CW` read again), F4 (2), F8 (all 4, at the OFF step), the prev-set typing row; and seven older rows of the typing section, one of them a fallback to the prompt on a typed landing |
+  | the two splices in the other order (erase at s, then insert at s) | suffix_probe X1 and "poll() spots it" (the fake's push at an insertion point carries X1's point past the text); no findui_probe row, since the fake wraps and a start pushed past the suffix wraps to the landing a search from s makes (INFERRED). On the rig with Wrap off that order would leave Sublime's start at an insertion point, which S0-D6 measured as no landing (the push INFERRED), so every keystroke's toggles would go unread (INFERRED; the order was not run on the rig): why the new text goes in after the old |
+  | the fake's push at an insertion point back to "stays" | X4 only (so the push alone changes no findui_probe verdict) |
+  | FakeFind's toggle back to rule 1's origin | F6 |
+  | the fake's points back to the trim diff | F6, X4 |
+  | the fake's points not moved by edits | F3 (shown on findui_probe's F-OPT section alone: the whole probe stops earlier, in a row whose fallback empties the suffix), X1, X4 |
+  | `buffer_is_ours()` no longer comparing the host line's text | X3's same-length row |
+  | the research starts emptied to the current set's start alone; a prev-set landing going on from the last landing read as Find going on | D1, each |
+  | `moved()` pushing a point at an insertion point | D3 |
+  | `_read`'s current-set rule removed | the three current-set rows |
+  | the typed branch keeping the stored options | D4b (D4 stays green) |
+  | `COPIES = 1`; the sets in another order | D2 (and D3, whose in-place pin is the layout's) |
+  | `closest()` taking the first reproducing combination | D4 (no layout or family-order change turned D4 red: a stored set reproduces its own landing on every layout) |
+
+**Rule S, INFERRED from landings** (Windows only: 4213 and 4215; le-rig4, le-rig6, le-rig8): *Sublime keeps one find
+start per view. show_panel sets it to the begin of the view's selection. Every change of the find field sets it to the
+begin of the selection at that moment, before PdfPane's on_modified handler splices. Every buffer edit moves it: a
+point p <= a stays, any other goes to max(a, p + delta), where a..b is the edited region and delta its length change.
+Nothing else sets it: not PdfPane's park or caret, not Sublime's find_next, not a click on the tab and back, not Enter
+(PdfPane's own command). An as-you-type search and a toggle's re-search start at it, forward, wrap on.* It fits 456 of
+456 le-rig6 landings, 64 of 64 le-rig4 toggles, and 31 of le-rig8 batch A's 39 toggles per run. **Three measured
+exceptions** (le-rig8, 4/4 each), the 8 it misses:
+- (a) **a point at an insertion point**: a first letter into an emptied field and a toggle after an opening away from
+  the host made no landing with Wrap off, where a start left at the insertion point predicts one (S0-D6(a)(b); D5's
+  second toggle agrees). INFERRED: Sublime pushes such a point past the inserted text;
+- (b) **"nothing else sets it" is refuted on S0-D9's route** (Wrap off, the host moved back twice, then forward onto
+  a page between): the toggle reads, where rule S predicts no landing. What set the start is unknown;
+- (c) **after a save's relay** a toggle lands in the current set, Wrap on and off (S0-SAVE(b), S0-D6(c), S0-D7,
+  S0-D7w), which no form of rule S the rig agent replayed gives (answers.md 224-227). Why is unknown.
+
+le-rig6's B' as worded is refuted by its own log (`fopt/model/bprime_check.py`: in all 12 of its misses the last
+selection PdfPane set was the re-laid park, and a search from there predicts a current-set landing, which came 0 of 12
+times). Rev 2.1's general invariant (any lay on a line before the start leaves it past the suffix until the next
+keystroke or show_panel) is refuted on S0-D9's route.
+
+**Measured on P1 (le-rig8 S0-A, fopt-s0 = aa801c6 + P1, against le-rig6's 39f0839 runs, 4213 and 4215, 2 counted
+runs each).** Every criterion passed: 544/544 pixel readings equal PdfPane (le-rig6: 420/544); 100/100 Find All
+headers name exactly the buttons' options (52/100); 76/76 toggles land in the prev set and read (24/76); 380/380 typed
+landings where a search from s lands (INFERRED: the erase inside the keystroke's own on_modified moves the start);
+284/284 later keystrokes say "options unchanged" (4/284); the deletions of `the`, `The`, `and` and `te` keep all off,
+16/16. 170 of le-rig6's 312 table rows changed, every one toward reading. The design's sweep (`fopt/model/
+sweep_design.out`: Backspace 0 wrong against 47 of 176, mid-deletion 0 against 37 of 160, paste 0 against 3 of 208,
+toggles after typing 12 of 528, the family limits) and its wiring count (13 of 13 routes read under P1, 2 of 13 today)
+are models, not measurements.
+
+**Measured, no defect found** (le-rig8): a second toggle and the Find Prev button after typing read (S0-B, S0-C; INFERRED:
+a toggle and Find Prev leave the start, so NR-4's trigger was not met); with In Selection on a toggle makes no landing,
+as README says, and switching In Selection off reads the option, as does the next keystroke (S0-E); ctrl+f with the
+panel up re-takes the start (INFERRED from the read: after shift+Enter with Wrap off, a toggle reads again) and selects
+the field's whole text (`field_sel` (3,3) -> (0,3)) (S0-F); `findui.typed`'s own time (S0-H), median 3.76 / 3.87 ms on
+P1 against 1.96 / 1.99 ms on aa801c6 (4213 / 4215), max 4.97 / 4.72 ms, one slow run 14.78 ms.
+
+**Known limits (his decision 2026-12-16, "Known limits").** The decoy-family toggles measured unread (S0-I, 4/4, with
+no keystroke since opening and right after typing): with regex ON, case and whole word on `\w+`; whole word on
+`[a-z]+`, `\bthe\b` and `the\b`; case on `.*lorem`. With regex off, case on `ß`, `ς`, `İ` and `ﬁ`. In each, PdfPane
+keeps the stored options, so the button shows an option that Enter's search and Find All's header do not use. The
+same text joins the find design's *Known limits* paragraph below. Read against the model (measured): `.` and `.*lorem`
+whole word with regex ON, and a lone space whole word, for which Enter makes no search and Find All lists nothing new.
+
+**Declarations.**
+- **X-FOPT-WINDOW (class 3):** a toggle in the one tick between a show_panel no hook sees (Find > Find... from the
+  menu) and `_hear`'s re-lay starts at the current set's end and lands in the next set: read as Find, one step, the
+  options read right (model; the tick was not measured on the rig).
+- **The typing window:** the 2026-11-13 class-3 declaration stands as written ("a Find or Find Prev button or a toggle
+  pressed within 0.18 s of a keystroke says nothing either"). Under P1 such a toggle's options are read through the
+  keystroke's landing in the fake (F1b, findui_probe); this is **unmeasured on the rig**.
+
+**X-FOPT-PLATFORM (his decision 2026-12-16, "Add to platform tests").** Rule S's landings were measured on Windows
+only. P1 is a buffer edit and runs on every platform. On macOS and Linux, VERIFY's new other-platform box (§37) checks
+the result: it is not only declared.
+
+**OPEN**, each a separate later item, none declared or fixed here:
+- **Wrap off** after a lay on an earlier line, or at an insertion point: a toggle (or the first letter) makes no landing
+  and is unread (S0-D1 to D4, D5's second toggle, D6(a)(b), D8; 4/4 each). His choice between D-a (fix: re-take the
+  start, NR-2/NR-3; S0-F shows the re-take works and that it selects the field's text) and D-b (declare) is open.
+- **The save:** a toggle in the save's gap is unread (S0-SAVE(a); NR-1 opened), and a toggle after the save's relay
+  lands in the current set and is unread, Wrap on and off (S0-SAVE(b), S0-D6(c), S0-D7, S0-D7w). Both go into one
+  design round. "Pre-existing" is INFERRED: not measured on aa801c6.
+- **NR-4:** its trigger was measured green (S0-B, S0-C), so nothing is built unless a later measurement opens it.
+- **S0-G, the visual half, his verdict.** On both commits the view moves up 64 px about 350 ms after the first letter,
+  and 102 px more after the second. After each later keystroke there is one picture with no highlights (about
+  100 ms). After Backspace, P1 shows the highlights again, while aa801c6 shows none until the next letter. No decoy
+  text was seen. Frames: `~/.claude-scratch/pdfpane/le-rig8/s0g-frames/`.
+- **Whole word switched OFF by key with `.` in the field** (regex ON): in one uncounted pilot
+  (`20261215-213901-s0b-4215-s0`) PdfPane stayed on whole word while every button read OFF (answers.md 453-458). It is
+  measured before anything is declared.
+- **The rule-1 self-check on P1's path** (the spec check of 2026-12-16, a model, unmeasured). Rule 1 judges the first
+  typed LANDING, not the first keystroke. When the first keystroke makes no landing -- Wrap off (INFERRED from
+  S0-D6(a)), or an invalid regex prefix such as `\`, `[` or `(` (INFERRED) -- that landing comes from a later
+  keystroke, which P1 lays; rule 1's origin is then the line start where Sublime's start is s (INFERRED), and for a
+  pattern that can match the host space the two land apart, so the fallback would close the panel with a status line
+  that is false there. The checker's model (`decide()` with the Python `re` stand-in, rule S carrying the start;
+  `~/.claude-scratch/pdfpane/fopt-p1/evidence/rule1-model/rule1_cmp.py`): with regex ON, `\s`, `\W`, `(\s)` (Wrap on)
+  and `.*`, `..` (Wrap off) fall back before and after P1; `[^ab]` (Wrap on) only after P1; `\S` only before. It is
+  measured on the rig before anything is designed.
+- Seen once, outside F-OPT, not investigated: the status line "(page 69's text could not be read)" in run
+  `20261215-194406` (answers.md 459-461).
+- The rig's after-build rows, R-A and R-WALK on this branch (VERIFY §37).
+
 ## The prompt's late cancel (M1): a replaced showing's on_cancel never acts on the newer one; Find All that lists nothing keeps the prompt  *(landed 584c778, 2026-12-15)*
 
 His "ok, do it" 2026-12-15 (the 1.0 loose ends, M1 below), from the xplat-k review's finding 2
@@ -300,7 +438,8 @@ Sorted with him on 2026-12-15 ("ok, do it"): small fixes now, measurements befor
   on 4213. Declared class 3 (memory only, bounded; no fix). Record `~/.claude-scratch/pdfpane/le-rig2/answers.md`.
 - **F-OPT, the find panel's option buttons are misread (dev rig le-rig4, 438c9b4, 4215 + 4213, 4 runs, every
   sequence the same line for line).** Class 1 (a search runs with other options than the panel shows, and the header
-  says so as if it were the reader's choice); always fixed, design first. Measured:
+  says so as if it were the reader's choice); always fixed, design first. **Resolved (branch `fopt-p1`): *F-OPT: the
+  find panel's option buttons read after a keystroke* above;** what is still open there is listed there. Measured:
   - Turning case, whole word or regex ON, by its key or a click, is not read: the toggle's landing falls in the decoys'
     current set (`research ... the options stay (anomaly=True)` for case; `stray -- the current set` for whole word and
     regex), so Enter and Find All run without it. It is read only when the panel is opened again (its calibration
@@ -14189,7 +14328,12 @@ day**: see *"A page mutool stops at no longer takes the document's text with it"
      without metacharacters regex and literal produce the same variants, so the regex
      toggle cannot be read; PdfPane keeps the stored mode, and its literal search folds,
      so it finds at least what the regex would (*"The fact that options are respected
-     is all a user needs"*: no status line for the mode). Five chains of searches going
+     is all a user needs"*: no status line for the mode). The decoy-family toggles
+     measured unread (le-rig8 S0-I; his decision 2026-12-16, "Known limits"): with
+     regex ON, case and whole word on `\w+`, whole word on `[a-z]+`, `\bthe\b` and
+     `the\b`, case on `.*lorem`; with regex off, case on `ß`, `ς`, `İ` and `ﬁ`. PdfPane
+     keeps the stored options there, so the button shows an option that Enter's search
+     and Find All's header do not use (*F-OPT* above). Five chains of searches going
      on from Sublime's last hit remain ambiguous, all listed in `decoys.py`'s module
      docstring; each needs Sublime to ignore the park more than once in a row, which no
      round after 9 has shown. A long pasted query is not capped (the suffix is about 30

@@ -149,10 +149,14 @@ Decoded.__doc__ = """What one landing means.
                (findui.landed)
     reason     one line for the console
     predicted  for a typed landing, whether the typing starts (rule 1's
-               origin, the previous hit) reproduce it. False on the first
+               origin, the last landing) reproduce it. False on the first
                typed landing after show_panel is the fallback's signal of
                a landing away from where rule 1 predicts it (step 6); on a
-               later one, whose start is unmeasured, it is only traced.
+               later one it is only traced, because rule 1 predicts only
+               the first typed landing. Where a later keystroke's search
+               starts was measured as landings (rule A: le-rig6, 380 of
+               380; le-rig8 S0-A on the suffix laid by insert-then-erase):
+               INFERRED, at the suffix's first character.
                None when not typed, when no single landing was read (Find
                All), or for a typed landing in the current set (typed_park).
     continued  decoded as a search going on from Sublime's own last hit
@@ -160,8 +164,9 @@ Decoded.__doc__ = """What one landing means.
                rounds 10 to 21 never showed one again
     typed_park a keystroke's own landing in the current set, decoded as
                typed with no key's name behind it (_typed_in_park): no
-               anomaly, and no start models it, so it says nothing about
-               rule 1 either. False everywhere else
+               anomaly, and no start here reproduces it, so it says nothing
+               about rule 1 either. Since the suffix is laid by insert-then-
+               erase (F-OPT) none is expected. False everywhere else
 """
 
 
@@ -535,11 +540,15 @@ def starts(layout, suffix_start, origin=None, last_landing=None):
       next on         round 9: Find going on from Sublime's own last hit,
       prev on         forward from its end or backward from its start
       typed           as-you-type: the first keystroke from rule 1's origin
-                      tracked through our splices, later ones from the
-                      previous hit's start, so the same match grows (step 0
-                      item 9; round 2). On 4213 and 4215 the later ones
-                      land in the current set instead (decide()), which
-                      no start here reproduces
+                      tracked through our splices (step 0 item 9), and the
+                      last landing's start, from which the same match grows
+                      (round 2). A later keystroke's search starts at the
+                      suffix's first character (INFERRED, rule A; measured
+                      as landings, le-rig8 S0-A), where moved() keeps rule
+                      1's origin through a re-lay on the host's own line
+                      (insert-then-erase, F-OPT). While the suffix was
+                      replaced in place, the later ones landed in the
+                      current set (decide()), which no start here reproduces
     """
     current_start = suffix_start + layout.current.start
     current_end = suffix_start + layout.current.end
@@ -678,19 +687,18 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
     command the pre-hook saw ("find_next", "find_prev" or "find_all"), and
     `typed` says a keystroke into the find field preceded the landing.
     `origin` is rule 1's origin, absolute, moved through our splices with
-    moved(). `last_landing` is Sublime's previous landing, absolute, for
-    round 9's searches that go on from it and for typing's "previous hit".
-    What the wiring can pass there after a keystroke is not where Sublime
-    starts: every keystroke replaces the whole suffix, moved() then sends a
-    landing inside it to the suffix's start, and Sublime moves its own
-    points through a replace by diffing the text (step 0 item 19), which
-    moved() does not model. The measurement (the dev rig, 2026-11-13, 4213
-    and 4215, job fa-isel): after the first letter, which lands in the prev
-    set, every keystroke's landing lies in the CURRENT set, In Selection
-    off, typed at any pace, after ctrl+a or pasted. So a typed landing
-    there is find-as-you-type's own: a re-search with the options kept, no
-    anomaly, `predicted` None, since no start reproduces it, and
-    `typed_park` True.
+    moved(). `last_landing` is Sublime's last landing, absolute, for
+    round 9's searches that go on from it and for typing's growing match
+    (round 2). After a keystroke the wiring passes the keystroke's own
+    landing there, moved through the re-lay. Sublime's own start after a
+    keystroke is the suffix's first character (INFERRED, rule S; measured
+    as landings, le-rig8 S0-A, 380 of 380), since the suffix on its own
+    line is laid by insert-then-erase (F-OPT). While it was replaced in
+    place, that start was carried into the current set, and every
+    keystroke after the first landed there (the dev rig, 2026-11-13, 4213
+    and 4215, job fa-isel). A typed landing there is still read as
+    find-as-you-type's own: a re-search with the options kept, no anomaly,
+    `predicted` None, and `typed_park` True (_typed_in_park).
     `caret` says the selection the search started from was a caret at the
     current set's end, what a closed panel leaves: a landing only "prev end"
     reproduces is then a plain step back, and In Selection's otherwise.
@@ -798,18 +806,27 @@ def decide(find, layout, suffix_start, selection, stored, command=None,
 def _read(verb, why, where, stored, reproduced, predicted, continued):
     """The Decoded for a verb, with the options its landing reads."""
     if where.area == CURRENT:
-        # No rule predicts a landing here -- a keystroke's, which the
-        # 2026-11-13 measurement does, never gets here (_typed_in_park) --
-        # and `predicted` stays whatever it was, and the caller must not
-        # read this False as "not where the search would have gone"
-        # (findui.landed). "In selection" makes such landings routinely:
-        # it clamps the search to the parked current set (round 21, step 0
-        # item 24, for a toggle's re-search; his 2026-09-23 run on 4213
-        # found Find, Find Prev and enter clamped the same way, so round
-        # 21's "Find lands normally with it on" is false). The decoder
-        # read whole word and regex from one, and the misread stuck for
-        # the rest of the session. So a landing
-        # here never writes the options, whatever caused it.
+        # No rule predicts a landing here -- a keystroke's own never gets
+        # here (_typed_in_park) -- and `predicted` stays whatever it was,
+        # and the caller must not read this False as "not where the search
+        # would have gone" (findui.landed). Measured on the suffix laid by
+        # insert-then-erase (le-rig8 S0-A): after a keystroke's re-lay on
+        # the host's own line, typed landings fall in the prev set (380 of
+        # 380) and so do the toggles after them (76 of 76). What can still
+        # land here is a search whose start does not tell the options
+        # apart: a toggle after a save's relay, Wrap on and off (le-rig8
+        # S0-SAVE(b), S0-D7w, S0-D6(c), S0-D7; why it starts there is
+        # unknown, OPEN); "In selection", which clamps the search to the
+        # parked current set (round 21, step 0 item 24, for a toggle's
+        # re-search; his 2026-09-23 run on 4213 found Find, Find Prev and
+        # enter clamped the same way); a search going on from Sublime's
+        # last hit (round 9); Find Prev from the current set's end; and the
+        # one tick after a show_panel no hook sees (INFERRED). None can be
+        # read for the options -- the decoder once read whole word and
+        # regex from one, and the misread stuck for the session -- so a
+        # landing here never writes them, whatever caused it. A relay's
+        # toggle is left unread by that, which is OPEN; a wrong write would
+        # be worse.
         return Decoded(verb, stored, False, True,
                        "%s; the current set, which no rule predicts, so "
                        "the options stay" % why, predicted, continued)
@@ -821,25 +838,25 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
 def _typed_in_park(stored):
     """A keystroke's landing in the current set: find-as-you-type's own.
 
-    Measured on 4213 and 4215 (the dev rig, 2026-11-13, job fa-isel; again
-    on 2026-11-14, fa-isel2): with In Selection off, a first letter lands
-    in the prev set, and any change that leaves two characters or more in
-    the field lands here -- typed at a human pace or in a burst, after
-    ctrl+a or not, or pasted, a paste as the first change after the panel
-    opened included. With it on, typing landed nowhere ("Unable to find
-    ... in selection"); a keystroke that landed here in his 2026-09-23 run
-    was read as the option's. So the landing cannot tell the option,
-    and says nothing about rule 1 either: Sublime's start is a point it
-    moved through our rewrite of the suffix (decide()), which nothing
-    models, so `predicted` is None rather than a False no start could have
-    made True. And no anomaly: the search a keystroke makes is PdfPane's
-    own coalesced re-search, which no selection constrains. The options
-    stay, as for every landing here (_read).
+    Before F-OPT's fix, every keystroke after the first landed here,
+    because the in-place replace of the suffix carried Sublime's start
+    into the current set (INFERRED; the landings were measured on 4213 and
+    4215, the dev rig, 2026-11-13, job fa-isel, again 2026-11-14,
+    fa-isel2, and in le-rig6). Since the suffix is laid by insert-then-
+    erase, none is expected to, and none did in le-rig8 S0-A (284 of 284
+    later keystrokes read "options unchanged" in the prev set). If one
+    comes, the landing cannot tell the option, and says nothing about rule
+    1 either, so `predicted` is None rather than a False no start could
+    have made True, and rule 1 is not spent on it (findui.landed). No
+    anomaly: the search a keystroke makes is PdfPane's own coalesced
+    re-search, which no selection constrains. With In Selection on, typing
+    landed nowhere ("Unable to find ... in selection"). The options stay,
+    as for every landing here (_read).
     """
     return Decoded("research", stored, False, False,
-                   "right after a keystroke; the current set, where "
-                   "find-as-you-type lands after the first letter, so the "
-                   "options stay", None, False, typed_park=True)
+                   "right after a keystroke; a keystroke's landing in the "
+                   "current set, which insert-then-erase does not expect; "
+                   "the options stay", None, False, typed_park=True)
 
 
 def _from_end(where, reproduced):
@@ -878,10 +895,25 @@ def moved(point, a, b, length):
 
     For rule 1's origin through our own splices. A point at the region's
     start stays there, an insertion included; one inside goes to the start;
-    one at or after its end shifts. The other reading, a point at the start
-    pushed past the new text, reproduced the same landings (step 0 item 9),
-    so one is kept. It is not how Sublime moves its own points through a
-    replace, which diffs the text (item 19). None stays None.
+    one at or after its end shifts. None stays None.
+
+    Against rule S's map (INFERRED from the dev rig's landings; Sublime's
+    own map is never seen): equal on every insertion and every erase, and
+    PdfPane makes no in-place replace any more (F-OPT), where the two
+    differ. Except one case: a point exactly at an insertion point.
+    moved() keeps it there, while rule S as le-rig8 S0-D6 corrected it
+    pushes it past the new text -- a first letter and a toggle made no
+    landing with Wrap off where a point kept at the insertion point
+    predicts one; the push is INFERRED from those no-landings. moved()
+    follows rule 1's origin, which meets an insertion point only where
+    set_suffix inserts at a line start (a host move, an opening away from
+    the host, the first letter into an empty field); a wrap-on search lands
+    the same from there as from past the suffix (only empty lines and the
+    host space lie between, INFERRED), and with Wrap off the rig made no
+    landing there at all. So the
+    difference is kept, not modelled. The other reading of a point at the
+    start, pushed past the new text, reproduced the same landings in step 0
+    item 9, so one was kept; S0-D6 is the rig's answer for Wrap off.
     """
     if point is None:
         return None
