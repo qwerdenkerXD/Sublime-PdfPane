@@ -5523,8 +5523,8 @@ class Redrawing(Exception):
     (PdfPaneBase.layout_point). Its argument is the page, 0-based."""
 
 
-class PdfPaneBase(sublime_plugin.TextCommand):
-    """Base for commands that only make sense in a view of a PDF: a PdfPane
+class PdfPaneBase:
+    """Mixin for commands that only make sense in a view of a PDF: a PdfPane
     tab, or a Split View clone of one, which does what the tab does, acting
     on the view he is in (design 2.6a, his decision 2026-11-05).
 
@@ -5536,8 +5536,11 @@ class PdfPaneBase(sublime_plugin.TextCommand):
     (layout_point). In a clone of a tab not loaded nothing is offered
     (V.viewer_of).
 
-    Deliberately not named *Command: Sublime registers every class whose name
-    ends in Command, and this one has no run() to offer.
+    A mixin, not a TextCommand: Sublime's loader (sublime_plugin.load_module)
+    registers every public TextCommand subclass a module holds, whatever its
+    name, so a base that is one becomes a command with no run(). Each command
+    is (PdfPaneBase, sublime_plugin.TextCommand), the mixin first, so its
+    methods override TextCommand's.
     """
 
     def tab(self):
@@ -5709,7 +5712,7 @@ class PdfPaneZoomWindowCommand(sublime_plugin.WindowCommand):
         return view is not None and V.viewer_of(view) is not None
 
 
-class PdfPaneZoomCommand(PdfPaneBase):
+class PdfPaneZoomCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Zoom by a factor, to an absolute scale, or to a fit.
 
     `fit` takes "width", "page" or "height"; `true` still means width, which
@@ -5780,7 +5783,7 @@ class PdfPaneZoomCommand(PdfPaneBase):
         return min(zoom, cap)
 
 
-class PdfPaneGotoPageCommand(PdfPaneBase):
+class PdfPaneGotoPageCommand(PdfPaneBase, sublime_plugin.TextCommand):
 
     def run(self, edit, page=None):
         viewer = self.loaded()
@@ -5803,7 +5806,7 @@ class PdfPaneGotoPageCommand(PdfPaneBase):
             sublime.status_message("PdfPane: not a page number")
 
 
-class PdfPaneGoBackCommand(PdfPaneBase):
+class PdfPaneGoBackCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Back to where a jump came from.
 
     A link, an outline entry, a forward search and "go to page" all move the
@@ -5853,7 +5856,7 @@ class PdfPaneGoBackCommand(PdfPaneBase):
         return self.is_enabled(forward) if in_menu else True
 
 
-class PdfPaneStepPageCommand(PdfPaneBase):
+class PdfPaneStepPageCommand(PdfPaneBase, sublime_plugin.TextCommand):
 
     def run(self, edit, by=1):
         viewer = self.loaded()
@@ -5862,7 +5865,7 @@ class PdfPaneStepPageCommand(PdfPaneBase):
             place.goto(place.current_page() + 1 + int(by), remember=False)
 
 
-class PdfPaneScrollCommand(PdfPaneBase):
+class PdfPaneScrollCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Continuous scrolling, which the buffer shape otherwise rules out.
 
     One line per page means Sublime's own `move` by lines jumps a whole page
@@ -5903,7 +5906,7 @@ class PdfPaneScrollCommand(PdfPaneBase):
             place.scroll_by(float(amount) * self.view.viewport_extent()[1])
 
 
-class PdfPaneFindCommand(PdfPaneBase):
+class PdfPaneFindCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Search the document's text and highlight the matches on the page.
 
     There is deliberately no "match 3 of 47" here. A total means reading the
@@ -5954,7 +5957,7 @@ class PdfPaneFindCommand(PdfPaneBase):
         return self.viewer() is not None
 
 
-class PdfPaneFindNextCommand(PdfPaneBase):
+class PdfPaneFindNextCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """f3 / shift+f3 in a PdfPane tab, and the palette's Find next/previous.
 
     `from_key` is what the key bindings pass, and it exists because Sublime
@@ -6208,7 +6211,7 @@ class PdfPaneIgnoreCommand(sublime_plugin.TextCommand):
         return True
 
 
-class PdfPaneFindNativeAgainCommand(PdfPaneBase):
+class PdfPaneFindNativeAgainCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """"PdfPane: Try the native find panel again": undoes a fallback to the
     prompt before the tab is reopened (docs/PLAN.md, item 1, step 6)."""
 
@@ -6376,7 +6379,7 @@ class PdfPaneMenuFindCommand(sublime_plugin.TextCommand):
                                     "whole_word": "toggle_whole_word"}[arg])
 
 
-class PdfPaneFindClearCommand(PdfPaneBase):
+class PdfPaneFindClearCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Take the highlights off. Bound to escape, since that is what a reader
     presses when they are done looking."""
 
@@ -7299,7 +7302,7 @@ class PdfPaneChoosePdfCommand(sublime_plugin.TextCommand):
         choose(view, facts, res, palette=True)
 
 
-class PdfPanePageClickCommand(PdfPaneBase):
+class PdfPanePageClickCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """A press on a page, told where it landed.
 
     Reached from a phantom's `subl:` href, which minihtml runs as a command
@@ -7417,7 +7420,7 @@ class PdfPanePageClickCommand(PdfPaneBase):
                      event.get("button", 1), action, place)
 
 
-class PdfPaneIndexNoteCommand(PdfPaneBase):
+class PdfPaneIndexNoteCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """The menu's first row while the pressed page waits for the index:
     "Indexing ... page 900: source lookup follows" (design v4.1 10.10, his
     choice of "one at the top") -- or for its picture scan, which to him
@@ -7524,7 +7527,7 @@ class PdfPaneIndexNoteCommand(PdfPaneBase):
         return
 
 
-class PdfPaneHighlightHereCommand(PdfPaneBase):
+class PdfPaneHighlightHereCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Right-click a word, choose this, and it is highlighted.
 
     Nothing is written to the document here. The mark is PENDING: the tab
@@ -7627,7 +7630,7 @@ class PdfPaneHighlightHereCommand(PdfPaneBase):
         viewer.highlight_at(x, y)
 
 
-class PdfPaneCopyCommand(PdfPaneBase):
+class PdfPaneCopyCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Copy what is under the pointer: a word, a sentence, a link, a page.
 
     The page image cannot be selected -- it is an image, and minihtml
@@ -7788,7 +7791,7 @@ class PdfPaneCopyCommand(PdfPaneBase):
         viewer.copy_unit_at(x, y, unit)
 
 
-class PdfPaneUndoMarkCommand(PdfPaneBase):
+class PdfPaneUndoMarkCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """ctrl+z in a PdfPane tab: one step back along the tab's ONE ordered
     history (the better undo, design rev 4; Viewer.history_move): his last
     act taken back -- an addition, a removal, a note's edit, a Discard --
@@ -7847,7 +7850,7 @@ class PdfPaneRedoMarkCommand(PdfPaneUndoMarkCommand):
         self.move(history.REDO)
 
 
-class PdfPaneDropPendingCommand(PdfPaneBase):
+class PdfPaneDropPendingCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Throw away the marks that have not been saved: ONE step (the better
     undo, section 6), its undo brings back what still fits."""
 
@@ -7921,7 +7924,7 @@ def _lock_reason(viewer, annot, op):
             else " -- it is locked")
 
 
-class PdfPaneNoteHereCommand(PdfPaneBase):
+class PdfPaneNoteHereCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Right-click: write a note here, or edit the one that is here.
 
     One command for both, because from the reader's side they are one
@@ -8255,7 +8258,7 @@ class PdfPaneNoteHereCommand(PdfPaneBase):
         return None
 
 
-class PdfPaneRemoveHereCommand(PdfPaneBase):
+class PdfPaneRemoveHereCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Right-click an annotation, choose this, and it goes on the next save.
 
     Only annotations already in the file: an unsaved one is taken back with
@@ -8325,7 +8328,7 @@ class PdfPaneRemoveHereCommand(PdfPaneBase):
         viewer.remove_annotation(annot, viewer.place(self.view))
 
 
-class PdfPaneSourceHereCommand(PdfPaneBase):
+class PdfPaneSourceHereCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Right-click a line, choose this, and its source opens.
 
     The discoverable half of inverse search, and the reason the arming
@@ -8457,7 +8460,7 @@ def _report_typed_in(view):
     view.set_scratch(False)
 
 
-class PdfPaneReloadCommand(PdfPaneBase):
+class PdfPaneReloadCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Also on a keyed tab with no Viewer -- a load that failed and kept
     the tab: there it attaches again. From a clone, the tab's: the buffer's
     document."""
@@ -8676,7 +8679,7 @@ class PdfPanePageAppearanceCommand(sublime_plugin.WindowCommand):
         _choose(value, self.window)
 
 
-class PdfPaneOutlineCommand(PdfPaneBase):
+class PdfPaneOutlineCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """The document's own table of contents, in the quick panel.
 
     Read once at load and kept on the Viewer, like the links and the
@@ -8910,7 +8913,7 @@ def _outline_item(depth, title, page, annotation=None):
 _OUTLINE_KIND = (getattr(sublime, "KIND_ID_NAVIGATION", 6), "\u25b8", "Section")
 
 
-class PdfPaneExtractTextCommand(PdfPaneBase):
+class PdfPaneExtractTextCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Open the text layer of the current page, or of the whole document.
 
     The page image cannot be selected -- it is an image -- so this is how you
@@ -8973,7 +8976,7 @@ class PdfPaneExtractTextCommand(PdfPaneBase):
         out.set_read_only(True)
 
 
-class PdfPaneOpenExternalCommand(PdfPaneBase):
+class PdfPaneOpenExternalCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """The escape hatch. PdfPane cannot fill a form, and the marks it makes
     are highlights and notes; the system viewer does the rest."""
 
@@ -8999,7 +9002,7 @@ class _ExportRefused(Exception):
     """Export's refusal under the declined-reload rule: its line."""
 
 
-class PdfPaneExportPngCommand(PdfPaneBase):
+class PdfPaneExportPngCommand(PdfPaneBase, sublime_plugin.TextCommand):
     """Write the current page out as a PNG at the current zoom, in the
     document's own colours, at the pixels it has on the screen (077: on a
     scaled display the screen's raster, its box's exact device px --

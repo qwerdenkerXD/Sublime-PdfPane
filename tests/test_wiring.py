@@ -4086,6 +4086,98 @@ class TestOneEntryModule(unittest.TestCase):
         self.assertEqual(sorted(defined), ["on_init", "on_new_buffer"])
 
 
+def _package_classes():
+    """{class name: [its bases as written]} for every class the package
+    defines, boot.py's and core/'s; a name defined twice has both lists."""
+    found = {}
+    for module in _package_modules():
+        for node in ast.walk(_tree(module)):
+            if isinstance(node, ast.ClassDef):
+                found.setdefault(node.name, []).extend(node.bases)
+    return found
+
+
+def _ancestors(name, classes):
+    """Every base `name` reaches: the package's classes by name, anything
+    else (sublime_plugin's) as written."""
+    reached, pending = set(), [name]
+    while pending:
+        for base in classes.get(pending.pop(), ()):
+            text = ast.unparse(base)
+            if isinstance(base, ast.Attribute) and base.attr in classes \
+                    and not text.startswith("sublime_plugin."):
+                text = base.attr
+            if text not in reached:
+                reached.add(text)
+                if text in classes:
+                    pending.append(text)
+    return reached
+
+
+class TestPdfPaneBaseIsNoCommand(unittest.TestCase):
+    """PdfPaneBase is a mixin with no run(). Sublime's loader
+    (sublime_plugin.load_module) registers every public subclass of a
+    command base, whatever its name, and core.plugins() exports by the same
+    rule: as a TextCommand it was a command "pdf_pane_base" that ran
+    nothing, and Package Control's reviewer flagged it. Each command that
+    uses it is (PdfPaneBase, sublime_plugin.TextCommand), the mixin first so
+    its is_enabled / is_visible override TextCommand's."""
+
+    def setUp(self):
+        self.classes = _package_classes()
+
+    def plugin_bases(self):
+        """The base names core.plugins() exports subclasses of (_BASES)."""
+        for node in _tree("__init__.py").body:
+            if isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == "_BASES"
+                    for t in node.targets):
+                return [n.value for n in ast.walk(node)
+                        if isinstance(n, ast.Constant)
+                        and isinstance(n.value, str)]
+        self.fail("core/__init__.py has no _BASES")
+
+    def test_the_mixin_is_no_command(self):
+        bases = self.plugin_bases()
+        self.assertIn("TextCommand", bases)
+        self.assertIn("PdfPaneBase", self.classes)
+        reached = _ancestors("PdfPaneBase", self.classes)
+        for name in bases:
+            for spelled in (name, "sublime_plugin." + name):
+                self.assertNotIn(spelled, reached, "PdfPaneBase is a %s, "
+                                 "so Sublime registers it as a command with "
+                                 "no run()" % spelled)
+
+    def test_every_command_using_it_is_a_text_command(self):
+        heirs = sorted(name for name in self.classes
+                       if "PdfPaneBase" in _ancestors(name, self.classes))
+        self.assertIn("PdfPaneZoomCommand", heirs)
+        for name in heirs:
+            self.assertIn("sublime_plugin.TextCommand",
+                          _ancestors(name, self.classes),
+                          "%s uses PdfPaneBase but is no TextCommand, so "
+                          "Sublime never registers it" % name)
+
+    def test_the_mixin_comes_before_text_command(self):
+        """Else TextCommand's is_enabled / is_visible would answer first."""
+        direct = 0
+        for name, bases in self.classes.items():
+            texts = [ast.unparse(base) for base in bases]
+            if "PdfPaneBase" not in texts:
+                continue
+            direct += 1
+            mixin = texts.index("PdfPaneBase")
+            for index, text in enumerate(texts):
+                if index == mixin:
+                    continue
+                if text == "sublime_plugin.TextCommand" or (
+                        text in self.classes and "sublime_plugin.TextCommand"
+                        in _ancestors(text, self.classes)):
+                    self.assertLess(mixin, index, "%s lists %s before "
+                                    "PdfPaneBase" % (name, text))
+        self.assertGreater(direct, 0)
+
+
 class TestGenerationsStayApart(unittest.TestCase):
     """No core code may find a sibling through sys.modules: not by a lookup
     at call time, and not by a call-time relative import, which resolves

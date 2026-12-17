@@ -16899,9 +16899,12 @@ def loading_line(name):
 def find_press_line(view):
     """What a find key says on a tab with no laid-out document (L-1's
     say_not_ready, through PdfPaneBase.loaded): the copy it posted, else
-    the front view's own line, which it posts no copy of (072)."""
+    the front view's own line, which it posts no copy of (072). A command
+    built as PdfPane's are: PdfPaneBase is a mixin."""
     del STATUS[:]
-    P.PdfPaneBase(view).loaded()
+    command = type("FindPressCommand",
+                   (P.PdfPaneBase, sublime_plugin.TextCommand), {})
+    command(view).loaded()
     return STATUS[-1] if STATUS else front_line()
 
 
