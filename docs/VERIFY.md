@@ -30,7 +30,7 @@ packages and files, a decision, and what the rig must never do — open a
 browser (print opens one), a file or print dialog, change your Windows
 settings, put another program in front, or run on another platform.
 
-**109 boxes are open. The 2 marked [dev rig] are the dev rig's, not yours.** The
+**108 boxes are open. The 1 marked [dev rig] are the dev rig's, not yours.** The
 old `[rig]` tag (the frozen `../PdfPane-Rig`, retired 2026-12-01) is gone:
 its boxes, and every box of yours whose measurable half a run can answer,
 went to the dev rig on 2026-12-11. Where a box has a
@@ -1342,36 +1342,6 @@ findui_probe F1, F1b, F2, F3, F4, F6, F8 and its typing rows, and suffix_probe X
 where Sublime's find starts) is inferred from landings measured on Windows only; the dev rig measured the fix on its
 step-0 commit (le-rig8 S0-A, all of it read), and the boxes below check the build there and on the other two systems.
 
-- [ ] [dev rig] **The save on the build** (PLAN, *F-OPT, the save*; the build's commit, on top of Wrap ON; 4213 and
-      4215, 2 counted runs each; le-rig11's kit, `probe/le11_probe.py` and `tools/mk11.py`, pinned at the build; Wrap
-      read by the pixel at x 118, y 1038; a "Wrap OFF" row clicks Wrap OFF after opening). The rows and their Works /
-      Stops are the design's section 6.2 (`~/.claude-scratch/pdfpane/fopt-save/design.md`), in short:
-      **R-SAVE** (le-rig8's s0a save rows S0-SAVE(a0), (a), (b), S0-D6(c), S0-D7, S0-D7w, the field focused). **A
-      working run looks like:** after RELAY `_Tab.rewritten`, one WCMD `show_panel {"panel": "find", "reverse": false,
-      "wrap": true}`, then one calibration line, no `focus_view`, FIELD-FOCUSED true throughout; in S0-SAVE(a) the
-      calibration says `options now ...` and, with a live search, one `act research` follows (`calibration read
-      options the live search was not made with: searched again`); in the Wrap-OFF rows Wrap reads ON after the relay
-      and the flip's landing comes inside the show_panel with one `act research`, the flip's; every toggle after the
-      relay says `research -- the prev set; options now <the button's>`; buttons, PdfPane, Enter's flags, Find All's
-      header and the live search's flags agree at every reading; RX `field_sel` after the relay is (3, 3), as before
-      the save; at the five save scenes' cleanup reopens RX `cleanup-open`'s options equal the live search's flags.
-      **S1-FIELD** (`thi` uncommitted, ctrl+s in the field, then `s`: the field `thi`, then `this`; then case ON
-      reads). **S1-TAB** (ctrl+s from the tab: the trace says the re-show waits, no WCMD show_panel, the page and view
-      as before; then a click in the field: one show_panel, `field_sel` the click's caret, alt+w reads). **S1-BG** (two
-      windows as S0-BGSHOW: (a) save_on_focus_lost with A's tab focused, a click on B: B stays in front, no WCMD in A;
-      back to A, a click in A's field pays; (b) A's field focused, Save All in B: first whether A's PDF is saved at all
-      (no PDFPANE_PRE_SAVE for it is recorded as data, not a pass), then A not raised, and the return, by
-      bring_to_front and by a click into A's field, pays; (c) a clone of A's PDF in B saved from B, the same route
-      check first). **S1-SOFL-OPEN** (ctrl+f from a dirty tab with save_on_focus_lost on: one more show_panel at the
-      relay, no further save in 5 s). **S1-GAP-LIVE** (S0-GAPLEN's burst on the 338-page fixture, and Enter before the
-      save with alt+c alone in the gap: one `act research` after the relay, everything `[case]`, the current hit a case
-      match; frames for his eye). **S1-OPEN-ACT** (case toggled over a code tab, then a click on the PDF tab: no `act
-      research`, the view unchanged). **S1-CLOSED**, **S1-MENU** (if the rig can drive File > Save), **S1-REFUSED**
-      (save_on_focus_lost off; the tab's ctrl+s on a held PDF: no PDFPANE_PRE_SAVE within 5 s, the hold named).
-      **Stops:** any WCMD show_panel in a window not in front, a `front` reading of A after a save started from B, a
-      new top-level window (a file dialog: the rig closes nothing in it), a fallback, options that differ from the
-      buttons. R-A and R-WALK run on the same commit, unchanged. Frames of S0-SAVE(b) and S1-TAB for his eye: is the
-      re-show visible? The answers go to PLAN.
 - [ ] **(Linux) (macOS) F-OPT, a toggle after typing.** On a PDF tab, open the find panel, type `the`, turn case on (its
       button, or alt+c; super+alt+c on macOS), then press the panel's Find All button. **Works:** Find All's header
       names `[case]`. Also: switch Wrap off in the panel over a text file, click a PDF tab and press ctrl+f
@@ -1767,6 +1737,7 @@ in `docs/PLAN.md`; this is only an index so nothing looks unasked.
 | [dev rig] §36, M1 on the build (master aa801c6, its code 584c778; 4215 + 4213, 2 runs each, le-rig7): does a replaced showing's late cancel leave the newer prompt alone, does Find All that lists nothing keep the prompt working, and does every other close still act? | **Yes, every row 4/4.** RM-O and RM-O own tab: the old showing's cancel came under "input" 2.65-4.16 ms after the new show and changed nothing; the prompt stayed up and Enter walked. RM-TF: the list's cancel carried `shown == listed` and changed nothing; "79 matches on 14 pages [case]", no "the search was cleared". RM-FA-empty (field menu, after alt+c, command palette), -space, -rx, -rxs: the prompt kept, typing searched, Enter walked, Escape acted; -list closed it. RM-R page, RM-T esc, RM-R esc, RM-T goto (Go to page: the prompt's cancel acted, page 3, no walk), RM-T foreign-in-field, RM-T find, RM-native: the cancel acted. Controls C0-C4 as designed (C2's planted `cancelled(shown-1)` ignored with its trace line; C3's `cancelled(shown)` acts). The RM-T goto arm through File ▸ Open PDF… could not run as written: with a.pdf open, Open focuses that tab and shows no panel (4/4, both builds; dropped, its intent covered by RM-T foreign). The first Enter goes to match 2, because typing already landed on match 1 (C0 the same). Record: `~/.claude-scratch/pdfpane/le-rig7/answers.md`; PLAN, *The prompt's late cancel (M1)*. |
 | [dev rig] §37, R-A and R-WALK on master (P1 since e2ef195; master 0b58c72; 4215 + 4213, 2 counted runs each, le-rig15, `~/.claude-scratch/pdfpane/le-rig15/answers.md`): does S0-A's whole job and Q2's walk read every toggle on master? | Yes, 4/4: pixels = PdfPane 544/544, Find All headers 100/100, toggles in the prev set 76/76, typed landings `options unchanged` 284/284, deletions all off 16/16 — the same as le-rig8's S0-A; every R-WALK toggle read (`.C.` on buttons, PdfPane, Enter, `[case]`). |
 | [dev rig] §37, Wrap ON in PdfPane tabs on the build (master 0b58c72; 4215 + 4213, 2 counted runs each, le-rig15): RW-1 to RW-10 | No Stops fired; every row's end state the same in all 4 runs. RW-1/2/3/5/8/9: Wrap ON after every opening, one calibration, every toggle read. RW-4: the field's ctrl+f answered with wrap, one research landing, the unread case read. RW-6 (a)(c): no research landing, view and line kept; (b) `^$` scrolls and stands (from the re-show's own calibration landing, not a research), line "no match". RW-7 (a) "nothing to replace" stays; (b) one research, the line names the match shown. RW-10 (a)(b)(c)(e): one calibration, options = buttons, the view ends on the match PdfPane names (highlights gone ~0.1 s, the view on the match ~0.3-0.5 s later; sheets `le-rig15/rw10/`); (f) ctrl+f with the tab holding the keyboard: NO research landing, the view stays. |
+| [dev rig] §37, the save on the build (le-rig17: R, 93d9235..48e66a0, 4215 + 4213, 2 counted runs each; le-rig19: R2, fopt-r2 8b8b046, 4213, 2 counted runs): R-SAVE, S1-FIELD, S1-TAB, S1-BG, S1-SOFL-OPEN, S1-GAP-LIVE, S1-OPEN-ACT, S1-CLOSED, S1-MENU, S1-REFUSED, R-A and R-WALK? | **Yes, with R2.** le-rig17: R works for a toggle in the gap and in every focus case (S0-SAVE(a), S1-FIELD, S1-TAB, S1-BG (a) and (c), S1-SOFL-OPEN, S1-GAP-LIVE, S1-OPEN-ACT, S1-REFUSED, 4/4 each); S1-BG (b): Save All in B saves nothing of A (data); R-A's table byte-identical. But a toggle seconds after the relay stayed unread (S0-SAVE(b), S0-D6(c), S0-D7, S0-D7w, S1-MENU, 4/4): le-rig18 found why (the save's leftover in Sublime's find start, ~0.64-2.1 s, INFERRED), and rev 4's R2 fixed it. le-rig19: each of those toggles lands as an anomaly and is read (one show_panel 7.5-16 ms after the landing, one calibration, one `act research`, no C-ACT; buttons = PdfPane = live = Enter = Find All's header), 2/2 each; FIND-THEN-TOGGLE, R2-CLICK, R2-EARLY, R2-EDGE 2/2; R2-RETAKE and R2-BG read (data); the controls, R-A and the S1 rows 0 R2 lines. Unmeasured: an anomaly inside ~2 s of the save, R2's owed branch, R2 on 4215. PLAN, *F-OPT, the save* (*After the build*, *After R2*). Record: `~/.claude-scratch/pdfpane/le-rig17/answers.md`, `le-rig18/answers.md`, `le-rig19/answers.md`. |
 
 ## Standing platform facts
 

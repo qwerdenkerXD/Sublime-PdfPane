@@ -189,7 +189,7 @@ exceptions** (le-rig8, 4/4 each), the 8 it misses:
   after the save): the relay's re-show is that show_panel (*F-OPT, the save*, below). In the relay's own tick it does
   not (le-rig17 R-SAVE, 4/4); after a second one at ~+2.1 s after the save the later toggle was read, after one at any time up to ~+0.64 s it was not
   (le-rig18; that the ~+2.1 s one re-took the start is INFERRED from the read).
-  R2 reads the toggle's landing again (*F-OPT, the save*, rev 4).
+  R2 reads the toggle's landing again (*F-OPT, the save*, rev 4; le-rig19, 4213: read 2/2 in every row).
 
 le-rig6's B' as worded is refuted by its own log (`fopt/model/bprime_check.py`: in all 12 of its misses the last
 selection PdfPane set was the re-laid park, and a search from there predicts a current-set landing, which came 0 of 12
@@ -309,8 +309,9 @@ raise it).
   next one is read (findui_probe R2-2d).
 - **X-R2-OWED (class 3).** A re-show R2 owes (the find field not holding the keyboard at its tick) is paid at the
   field's next activation without the mark, so its calibration reads the options and searches nothing (F-5). Reachable
-  only by an option-neutral landing: a toggle lands only from the field (X-TOGGLE-FROM-VIEW). If a toggle click in a
-  window behind ever reaches it (INFERRED), le-rig19's R2-BG row shows it, and it is fixed then.
+  only by an option-neutral landing: a toggle lands only from the field (X-TOGGLE-FROM-VIEW). A toggle click in a
+  window behind does not reach it: in le-rig19's R2-BG (4213, 2/2) the click on A's Case button activated A and its
+  field 7-10 ms before the landing, so R2 re-showed in A and read it. No route to the owed branch has been seen.
 - **X-R2-DRAIN (class 3).** A press queued in the same tick as a landing in the current set (a drain armed before
   R2's tick) runs before R2's calibration: its verbs search with the old options, then C-ACT searches again -- two
   searches, the second with the buttons' options (findui_probe R2-5). The same outcome if same-delay ticks ever ran
@@ -643,8 +644,19 @@ again. Trace lines: `anomaly: shown again to read the options`; `anomaly: the re
 the keyboard is not in the find field>`; `anomaly: not shown again: <a marked calibration is pending | the find panel
 is not up | the tab is no longer the find panel's target>`. The anomaly's own `cross-check: ... did NOT change
 <flag>` line is expected under R2; the calibration's `options now ...` line is the read. Declared: X-WRAP-FLIP and
-X-CACT-STALE gain R2; X-R2-MARK, X-R2-OWED, X-R2-DRAIN, X-R2-ISEL (*Declarations*, above). The rig box le-rig19 (the
-design's rows) measures it.
+X-CACT-STALE gain R2; X-R2-MARK, X-R2-OWED, X-R2-DRAIN, X-R2-ISEL (*Declarations*, above).
+
+**After R2** (le-rig19, 4213, 2 counted runs, `~/.claude-scratch/pdfpane/le-rig19/answers.md`): every toggle le-rig17
+left unread (S0-SAVE(b), S0-D7w, S0-D6(c), S0-D7, S1-MENU, ~+9.2-9.9 s after the save) lands in the current set and is
+read: `anomaly: shown again to read the options`, one show_panel 7.5-16 ms after the landing, one calibration `options
+now <the buttons'>`, one `act research`, no C-ACT; buttons, PdfPane, the live search, Enter and Find All's header agree;
+the field `the` (3, 3), no tab activation, no fallback. A toggle after a Find click (FIND-THEN-TOGGLE) and a Case click
+(R2-CLICK) read the same way. R2-RETAKE: a second toggle 2.76 s after the first lands in the prev set and reads by
+itself, so R2's re-show re-took Sublime's start. The controls (S0-SAVE(a0), (a)), R-A (its tables equal le-rig17's
+once run counts are normalised) and the S1 rows show 0 R2 lines. For his eye: in 32 toggle rows the find field's box
+never changed on screen from the input to +1.5 s. Not reached: R2-EARLY and R2-EDGE's first toggles (+0.46-1.42 s
+after the save) landed in the prev set and read by themselves, so an anomaly inside ~2 s of the save stays unmeasured;
+R2-BG never reached the owed branch (X-R2-OWED). 4215 was not run for R2 (le-rig17 ran R on both).
 
 **R2's rows** (findui_probe; logs `~/.claude-scratch/pdfpane/fopt-r2/logs/`). The fake's
 `FakeFind.lost_survives_shows` keeps the save's lost start through the next k show_panels (INFERRED from le-rig18,
