@@ -185,8 +185,10 @@ exceptions** (le-rig8, 4/4 each), the 8 it misses:
   a page between): the toggle reads, where rule S predicts no landing. What set the start is unknown;
 - (c) **after a save's relay** a toggle lands in the current set, Wrap on and off (S0-SAVE(b), S0-D6(c), S0-D7,
   S0-D7w), which no form of rule S the rig agent replayed gives (answers.md 224-227). Why is unknown. After a save the
-  start is not where any edit puts it, and a show_panel with the panel up re-takes it (le-rig11 S0-RESHOW): the
-  relay's re-show is that show_panel (*F-OPT, the save*, below).
+  start is not where any edit puts it, and a show_panel with the panel up re-takes it (le-rig11 S0-RESHOW, seconds
+  after the save): the relay's re-show is that show_panel (*F-OPT, the save*, below). In the relay's own tick it does
+  not (le-rig17 R-SAVE, 4/4); a second one re-took it at ~+2.1 s after the save and at none up to ~+0.64 s (le-rig18).
+  R2 reads the toggle's landing again (*F-OPT, the save*, rev 4).
 
 le-rig6's B' as worded is refuted by its own log (`fopt/model/bprime_check.py`: in all 12 of its misses the last
 selection PdfPane set was the re-laid park, and a search from there predicts a current-set landing, which came 0 of 12
@@ -242,7 +244,8 @@ raise it).
   at the current set's end and lands in the next set: read as Find, one step, the options read right (model; the tick
   was not measured on the rig); and Wrap is as it was until `_reshow`. Find > Find... with the panel closed and the PDF
   tab focused reaches the hook (le-rig11 W0-m), so it is not such a show_panel; none is measured.
-- **X-WRAP-FLIP (class 3).** When PdfPane's opening, or its re-show after a save (*F-OPT, the save*), switches Wrap
+- **X-WRAP-FLIP (class 3).** When PdfPane's opening, its re-show after a save, or R2's re-show at a landing in the
+  current set (*F-OPT, the save*, rev 4: Wrap switched off with the panel up after a save, then a toggle) switches Wrap
   back on with the find panel up over the same PDF
   (after Wrap was switched off there: X-WRAP-CLICKED, or another package's `toggle_wrap`), Sublime searches once more
   inside the show_panel (le-rig11 W0-a(ii), W0-c; 4/4, 4213 + 4215), and PdfPane restarts its search from the page
@@ -251,6 +254,8 @@ raise it).
   of the view, that page or the one before it (from the code: Place.third_down, remembered_page; RW-10(e), le-rig15: the view goes to the next page with a match); after a ctrl+h, that line replaces
   "nothing to replace". When the PDF tab has no decoys laid (it just became the target, or
   came back from the fallback), a regex that can match an empty line may leave Sublime's own scroll standing.
+  With R2 the flip's landing inside R2's show_panel queues a research beside the toggle's own: one drain, two
+  searches, both with the new options (findui_probe R2-6).
 - **X-WRAP-TOGGLE (class 3, UX only).** Another package's `toggle_wrap` over a PDF tab can turn Wrap off with the
   panel up, which is X-WRAP-CLICKED's harm until the next opening, whose flip is X-WRAP-FLIP's. Rare: a third party's
   command, with no key bound to it in Sublime's Default (le-rig10 W1). PdfPane would see it, but does not guard it.
@@ -287,8 +292,9 @@ raise it).
   PDF: seconds on a very large one (savenet records the flush's save at 5.4-7.0 s on 20,000 pages over 9p; that keys
   typed then act as above is INFERRED, no gap was measured there). A Find All pressed there keeps its list, whose
   header names the options it searched with.
-- **X-CACT-STALE (class 3; the designer's call).** After a save from the find field, PdfPane redoes the PDF's search
-  whenever its options differ from the find panel's, whatever made them differ: a toggle in the save's gap, but also a
+- **X-CACT-STALE (class 3; the designer's call).** After a save from the find field, or after a reader's landing in
+  the current set whose verb an already-armed drain ran first (R2, *F-OPT, the save*, rev 4), PdfPane redoes the PDF's
+  search whenever its options differ from the find panel's, whatever made them differ: a toggle in the save's gap, but also a
   toggle pressed in the PDF tab and never read (X-TOGGLE-FROM-VIEW), options changed in another PDF tab of the window,
   or another window on the same PDF (the last window to search wins, as with Enter). The current match becomes the
   first with the panel's options from the reader's page, a third down the view. Rare: a save from the field with no
@@ -297,6 +303,20 @@ raise it).
   calibration, and Sublime posts its own "Unable to find ... in selection", as at every ctrl+f opening.
 - **X-REVERSE (class 3).** A panel opened by the reader's own reverse binding is shown again forward after a save, as
   `_target_changed` already does on a tab switch.
+- **X-R2-MARK (class 3).** A calibration of R's or R2's re-show that lands nowhere or unrecognised (CA-9) leaves its
+  mark up: the next landing in the current set clears it and is not shown again, so that one toggle stays unread; the
+  next one is read (findui_probe R2-2d).
+- **X-R2-OWED (class 3).** A re-show R2 owes (the find field not holding the keyboard at its tick) is paid at the
+  field's next activation without the mark, so its calibration reads the options and searches nothing (F-5). Reachable
+  only by an option-neutral landing: a toggle lands only from the field (X-TOGGLE-FROM-VIEW). If a toggle click in a
+  window behind ever reaches it (INFERRED), le-rig19's R2-BG row shows it, and it is fixed then.
+- **X-R2-DRAIN (class 3).** A press queued in the same tick as a landing in the current set (a drain armed before
+  R2's tick) runs before R2's calibration: its verbs search with the old options, then C-ACT searches again -- two
+  searches, the second with the buttons' options (findui_probe R2-5). The same outcome if same-delay ticks ever ran
+  out of order (first in, first out is INFERRED).
+- **X-R2-ISEL (class 3).** Should a calibration ever land in the current set (In Selection lands nowhere on 4213 and
+  4215, fa-isel2), the press R2 answers searches twice (findui_probe R2-4, where the fake decodes that calibration's
+  landing as a research; decoded as Find it would add one step).
 
 **X-FOPT-PLATFORM (his decision 2026-12-16, "Add to platform tests").** Rule S's landings were measured on Windows
 only. P1 is a buffer edit and runs on every platform. On macOS and Linux, VERIFY's new other-platform box (§37) checks
@@ -444,7 +464,7 @@ before (from the code).
 
 **After the build** (le-rig15, 2026-12-16, master 0b58c72, 4215 + 4213, 2 counted runs each, `~/.claude-scratch/pdfpane/le-rig15/answers.md`): no Stops criterion fired; RW-1 to RW-9 work as section 8 of the design says (Wrap ON after every opening, one calibration, every toggle read; RW-4's field ctrl+f answered with wrap and re-dispatched once). RW-6(b): with `^$` the view scrolls and stands, from the re-show's own calibration landing (not a research, as the design had it); the line says "no match". RW-10, X-WRAP-FLIP on screen: right after the key every match highlight goes, and 0.3-0.5 s later the view is on the first match from the page being read, in the current colour, the line naming it; (c) the flip's landing inside the typing window is taken as typed; (e) the reader's page without a match: the view goes to the next page with one; (f) ctrl+f while the PDF tab holds the keyboard makes NO research landing (the design inferred one) and the view stays.
 
-### F-OPT, the save: the find panel shown again after a save  *(built 2026-12-16; landed on master)*
+### F-OPT, the save: the find panel shown again after a save  *(built 2026-12-16; landed on master; rev 4, R2, built 2026-12-17, branch `fopt-r2`)*
 
 **What and why.** F-OPT's OPEN item *The save*: after a save with the find panel up, a toggle pressed after the save's
 relay landed in the current set and was not read, Wrap on and off (le-rig8 S0-SAVE(b), S0-D6(c), S0-D7, S0-D7w; from
@@ -464,9 +484,9 @@ identical), except where marked:
   copy taken at the save (H-S); both fit, neither is a mechanism.
 - **A show_panel with the panel up re-takes the start** (le-rig11 S0-RESHOW, 4/4 per row, Wrap ON and OFF): with one
   ctrl+f in the field between the relay and the toggle, the toggle lands in the prev set and is read. That was
-  Sublime's own show_panel, seconds after the save; PdfPane's own in the relay's tick is INFERRED (it is the same
+  Sublime's own show_panel, seconds after the save; PdfPane's own in the relay's tick was INFERRED (it is the same
   command and arguments, and wrap's W0-a(ii) measured a plugin's show_panel with the panel up re-searching from the
-  caret `_opening` set). `_reshow` with the field's selection put back by hand kept it (S0-RESHOW (k): (0, 3) at once,
+  caret `_opening` set), and le-rig17 refuted it for a toggle seconds later (rev 4, below). `_reshow` with the field's selection put back by hand kept it (S0-RESHOW (k): (0, 3) at once,
   put back (3, 3), it held a tick and 100 ms; `n` gave `then`). An uncommitted query survives a show_panel
   (S0-RESHOW (c)).
 - **The gap** (PDFPANE_PRE_SAVE to the relay's `_Tab.rewritten`): 84-122 ms on verify.pdf with one mark (le-rig8, 20
@@ -499,14 +519,15 @@ identical), except where marked:
   clears it. A new flag, not `hooked = False`: `hooked`'s second reader, `_input_panel_over_find`, keeps the 2026-11-22
   park collapse under an input panel (BG-5). Not `_OWED`: its payment re-shows with keep_focus at the tab's activation
   (F-4).
-- **C-ACT.** Only the calibration of R's own re-show (the mark `research_if_stale`, which `_opening` sets for every
-  opening and re-show, True only for R's, and the calibration's landing reads and clears) redoes the live search with
+- **C-ACT.** Only the calibration of R's or R2's re-show (the mark `research_if_stale`, which `_opening` sets for every
+  opening and re-show, True only for R's and R2's (rev 4), and the calibration's landing reads and clears) redoes the live search with
   the options it read (`act(research)`, traced `calibration read options the live search was not made with: searched
   again`), when all hold: the live search is the field's query (`viewer.search.query == field_query`); its flags differ
   from the options just read; and nothing is queued (every queued verb restarts the search with the options it reads,
   so C-ACT would only add a second search). At that point it is the gap toggle's own tail, a tick late: one search from
-  the reader's page, its first match the current one, a third down the view. Every other calibration acts on nothing,
-  as before (his X-TOGGLE-FROM-VIEW decision; his 2026-09-13 tab-switch choice).
+  the reader's page, its first match the current one, a third down the view. At R2's calibration the anomaly's own
+  verb is queued, so C-ACT fires only when a drain armed before R2's tick ran that verb first (X-R2-DRAIN). Every
+  other calibration acts on nothing, as before (his X-TOGGLE-FROM-VIEW decision; his 2026-09-13 tab-switch choice).
 - **With Wrap OFF before the save** (X-WRAP-CLICKED) R's show_panel turns Wrap ON and Sublime re-searches inside it
   (X-WRAP-FLIP): that landing queues the one research, and C-ACT adds none.
 - **Where R does not reach:** keys typed ahead in the gap (X-SAVE-GAP); a Find All typed ahead in the gap replaces the
@@ -519,7 +540,8 @@ identical), except where marked:
   on_pre_save (find-all rig Batch 4 (M)).
 
 **Rule S, exception (c)** above: after a save the start is not where any edit puts it, and a show_panel re-takes it
-(le-rig11 S0-RESHOW); the relay's re-show is that show_panel. **Exception (a)** has a second confirmation, F-1 below.
+(le-rig11 S0-RESHOW); the relay's re-show is that show_panel, though in the relay's own tick it does not re-take it
+(le-rig17, rev 4 below). **Exception (a)** has a second confirmation, F-1 below.
 
 **Rows** (headless, findui_probe; logs `~/.claude-scratch/pdfpane/fopt-save/logs/`). The fakes: the find field has a
 selection (a caret after the text; show_panel selects the whole text; `FakeFind.keystroke` types at it, `type()` still
@@ -594,7 +616,71 @@ Each red under its revert, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1` (lo
   that search, its highlights and its line as they were until the next act. It stays as X-TOGGLE-FROM-VIEW says;
   nothing is built for it.
 
-**After the build:** the dev rig's box *The save on the build* (VERIFY §37); its answers come here.
+**After the build** (le-rig17, 4215 + 4213, 2 counted runs each, `~/.claude-scratch/pdfpane/le-rig17/answers.md`):
+R works for a toggle in the gap (S0-SAVE(a): its calibration reads it, one C-ACT research, 4/4) and in every focus
+case (S1-FIELD, S1-TAB, S1-BG (a) and (c)); R-A's table is byte-identical. But a toggle seconds after the relay still
+lands in the current set, unread (S0-SAVE(b), S0-D6(c), S0-D7, S0-D7w, S1-MENU, 4/4 each): the re-show in the relay's
+tick does not re-take Sublime's find start. le-rig18 (`~/.claude-scratch/pdfpane/le-rig18/answers.md`): a second
+`_reshow` after the save made the toggle read only at ~+2.1 s after PRE_SAVE (V3-2000, 4/4); every one up to ~+0.64 s
+failed (0/4); no recorded state differs, only time. INFERRED: the save leaves something in Sublime's find start for
+~0.64-2.1 s.
+
+**Rev 4: R2** (his choice 2026-12-17, "as recommended"; design `~/.claude-scratch/pdfpane/fopt-anomaly/design.md` rev
+2). A reader's landing in the current set that no rule predicts (`anomaly`) is read again: one tick later, if the
+panel is still up over that tab and the find field holds the keyboard in the window in front, `_reshow(window, view,
+keep_field=True, research_if_stale=True)`, and THEN the landing's verb is acted (`findui._reread_then_act`). The
+calibration's `_hear` is queued before the verb's drain, so the verb searches once, with the options its buttons
+show, and C-ACT stays out (same-delay ticks run first in, first out: INFERRED; the other order gives two searches,
+the second right). The keyboard elsewhere: owed (`reshow_owed`), as R's; the panel closed or another target: nothing
+shown; the verb is acted in every branch, also when the re-show raises. Not for a landing inside our own show_panel
+(`ours_show`, checked first), and not while a marked calibration is pending (the mark cleared, the verb acted at
+once): at most one re-show per reader's landing. Every anomalous verb, not only a toggle's: with Find or Find Prev
+the landing's options are read as a normal landing's are (F-5); Find All usually fails the panel gate and is acted a
+tick late. No flag, no mode, no delayed timer (one zero-delay tick, as R's and `_hear`'s). Where the re-show does not
+re-take the start either (inside ~2 s of the save), the next toggle lands in the current set again and R2 reads it
+again. Trace lines: `anomaly: shown again to read the options`; `anomaly: the re-show waits: <not the active window |
+the keyboard is not in the find field>`; `anomaly: not shown again: <a marked calibration is pending | the find panel
+is not up | the tab is no longer the find panel's target>`. The anomaly's own `cross-check: ... did NOT change
+<flag>` line is expected under R2; the calibration's `options now ...` line is the read. Declared: X-WRAP-FLIP and
+X-CACT-STALE gain R2; X-R2-MARK, X-R2-OWED, X-R2-DRAIN, X-R2-ISEL (*Declarations*, above). The rig box le-rig19 (the
+design's rows) measures it.
+
+**R2's rows** (findui_probe; logs `~/.claude-scratch/pdfpane/fopt-r2/logs/`). The fake's
+`FakeFind.lost_survives_shows` keeps the save's lost start through the next k show_panels (INFERRED from le-rig18,
+mechanism unknown; 0 for every earlier row, whose output is unchanged): k=1, R's does not re-take it; k=2, R2's first
+does not either. No existing row changed: the In Selection rows, F6 and FS0 reach R2 with F not the field, so their
+verb is acted a tick late and the re-show owed.
+- R2-1 (8: case and whole word, key and click, k=1 and 2): the anomaly; one `_reshow(keep_field, research_if_stale)`,
+  then the verb, outside the landing; one search with the toggled option; no C-ACT; the field (3, 3), no focus_view;
+  the next toggle reads by itself (k=1) or through R2 again (k=2).
+- R2-2 (pins: no anomaly, no R2 line, no show_panel), R2-2b (PLANTED: a typed landing and a recognised calibration's
+  decoded an anomaly: not re-shown), R2-2c (PLANTED: a landing inside R's show_panel, the Wrap flip: acted at once, R's
+  mark still up), R2-2d (PLANTED: the mark up: not shown again, cleared, the toggle unread, X-R2-MARK), R2-2e (Escape,
+  or a click on another PDF tab, in the toggle's tick: nothing shown or owed, the verb acted).
+- R2-3 (the tab clicked, or another window in front, in the toggle's tick: owed, traced why, the verb acted), R2-3b
+  (the re-show raises: the verb acted all the same).
+- R2-4 (the loop's bound: In Selection, a toggle and Find: one re-show, the calibration's anomaly finds the mark, two
+  searches, X-R2-ISEL), R2-5 (a drain armed in the toggle's tick: old options, then C-ACT, X-R2-DRAIN), R2-6
+  (X-WRAP-FLIP with R2: two searches, both with the option).
+
+Each red under its revert, `__pycache__` purged, `PYTHONDONTWRITEBYTECODE=1`:
+
+| revert | red |
+|---|---|
+| R2 removed (the anomaly acted at once) | R2-1 (8), R2-2d, R2-2e (2), R2-3 (2), R2-3b, R2-4 (2), R2-5, R2-6 |
+| the verb acted before `_reshow` | R2-1 (8) |
+| inline, no tick | R2-1 (8), R2-2e (2), R2-3 (2), R2-3b, R2-5, R2-6 |
+| R2's re-show without the mark | R2-1 (8), R2-4 (2: the endless re-show), R2-5 |
+| the keyboard gate removed | R2-3 (2), F6, FS0 |
+| the `ours_show` check removed | R2-2c |
+| the mark checked before `ours_show` | R2-2c |
+| no try around the re-show | R2-3b |
+| the pending mark not cleared | R2-2d, R2-4 (2) |
+| the panel and target check removed | R2-2e (2) |
+| R2 before the calibration's return | R2-2b (2) |
+| R2 before the typed return | R2-2b (keystroke) |
+| R2 for every landing, not only an anomaly | R2-2 (2), R2-1 (4), FS9, B-3, B-4, escape's queue row |
+| the fake's `lost_survives_shows` a no-op | R2-1 (8), R2-2d, R2-2e (2), R2-3 (2), R2-3b, R2-5, R2-6 |
 
 ## The prompt's late cancel (M1): a replaced showing's on_cancel never acts on the newer one; Find All that lists nothing keeps the prompt  *(landed 584c778, 2026-12-15)*
 

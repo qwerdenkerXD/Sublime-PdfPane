@@ -145,8 +145,9 @@ Decoded.__doc__ = """What one landing means.
     stray      Sublime's find did not put it there: refold, re-park, no act
     anomaly    a landing no rule predicts (the current set, but for a
                keystroke's own, see decide()): no fallback signal and no
-               bar line; the wiring acts on its verb and traces it
-               (findui.landed)
+               bar line; the wiring reads it again first, by showing the
+               panel again when the find field holds the keyboard (R2),
+               then acts on its verb, and traces it (findui.landed)
     reason     one line for the console
     predicted  for a typed landing, whether the typing starts (rule 1's
                origin, the last landing) reproduce it. False on the first
@@ -815,9 +816,12 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
         # 380) and so do the toggles after them (76 of 76). A toggle after
         # a save's relay landed here, Wrap on and off (le-rig8 S0-SAVE(b),
         # S0-D7w, S0-D6(c), S0-D7); since fopt-save the relay shows the panel
-        # again, which takes the start back (INFERRED from Sublime's own
-        # show_panel, le-rig11 S0-RESHOW; the rig's R-SAVE measures it:
-        # findui's _Tab.rewritten; PLAN, F-OPT, the save).
+        # again (findui's _Tab.rewritten), and a toggle seconds later still
+        # landed here (le-rig17 R-SAVE, 4/4 on 4213 and 4215): the in-tick
+        # re-show does not take the start back, one at ~+2.1 s after the
+        # save does (le-rig18). Such a landing is read again by R2
+        # (findui.landed): the panel shown again, whose calibration reads
+        # the options, and then the verb (PLAN, F-OPT, the save).
         # What can still land here is a search whose start does not tell
         # the options apart: "In selection", which clamps the search to the
         # parked current set (round 21, step 0 item 24, for a toggle's
@@ -827,7 +831,9 @@ def _read(verb, why, where, stored, reproduced, predicted, continued):
         # one tick after a show_panel no hook sees (INFERRED). None can be
         # read for the options -- the decoder once read whole word and
         # regex from one, and the misread stuck for the session -- so a
-        # landing here never writes them, whatever caused it.
+        # landing here never writes them, whatever caused it; the wiring's
+        # R2 has its own calibration read them instead, where the find
+        # field holds the keyboard (findui.landed).
         return Decoded(verb, stored, False, True,
                        "%s; the current set, which no rule predicts, so "
                        "the options stay" % why, predicted, continued)
@@ -873,9 +879,10 @@ def _end_prev(stored, why, caret):
     From the caret a closed panel leaves there it is the Find menu's Find
     Previous, which a rule predicts: no anomaly. From the park it is In
     Selection's Find Prev searching inside the parked current set, which no
-    rule predicts: flagged `anomaly`, acted on as decoded and traced
-    (findui.landed; review of 2026-09-13, X3). The landing is the same
-    last copy; only where the search started tells them apart.
+    rule predicts: flagged `anomaly`, read again by R2 and then acted on as
+    decoded, and traced (findui.landed; review of 2026-09-13, X3). The
+    landing is the same last copy; only where the search started tells
+    them apart.
     """
     if caret:
         return Decoded("prev", stored, False, False,

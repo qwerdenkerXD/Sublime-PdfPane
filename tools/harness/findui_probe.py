@@ -539,7 +539,11 @@ class FakeFind:
     taken at the save (H-S) fits them too, and neither is a mechanism. That
     opened() re-takes the start after a save is the relay's re-show's
     premise (fopt-save), built in here: le-rig11 S0-RESHOW measured it for
-    Sublime's own show_panel, R-SAVE measures PdfPane's.
+    Sublime's own show_panel. For PdfPane's own in the relay's tick
+    le-rig17 R-SAVE found it did not, and a second re-show re-took it at
+    ~+2.1 s after the save but at none up to ~+0.64 s (le-rig18);
+    `lost_survives_shows` models that (R2's rows), and is 0 for every row
+    before them.
 
     Not modelled: the measured exception to rule S that has no known
     mechanism -- S0-D9's read after the host went back twice and then
@@ -558,6 +562,13 @@ class FakeFind:
         self.drop_events = 0            # landings whose event never comes
         self.poll_first = False         # the poll ticks before the handler
         self.lost = set()               # view ids whose start a save took
+        # The save's lost start survives the next `lost_survives_shows`
+        # show_panels (INFERRED from le-rig18: a re-show at <= +0.64 s
+        # after the save did not re-take it, one at ~+2.1 s did; mechanism
+        # unknown). 1: R's re-show does not re-take it; 2: R2's first
+        # does not either (design detail 4). 0: the next show_panel
+        # re-takes it, as every row before R2's assumes.
+        self.lost_survives_shows = 0
 
     def view(self):
         return F.target_of(self.window)
@@ -631,12 +642,16 @@ class FakeFind:
             self.lost.add(view.id())
 
     def opened(self):
-        """show_panel: the find start at the selection's begin."""
+        """show_panel: the find start at the selection's begin -- unless
+        the save's lost start survives this one (lost_survives_shows)."""
         view = self.view()
         if view is not None:
             sel = view.selection[0]
             view.points["find start"] = min(sel.a, sel.b)
-            self.lost.discard(view.id())
+            if view.id() in self.lost and self.lost_survives_shows:
+                self.lost_survives_shows -= 1
+            else:
+                self.lost.discard(view.id())
 
     def research(self):
         """Sublime's re-search of the field's query from the find start,
@@ -5625,6 +5640,406 @@ check("CA-9 R's calibration lands nowhere, then a stale live search, then "
       "ctrl+f: no start_search", relayed(s) and swallowed
       and F.options(s.window) == CASE and starts(s) == [],
       repr((swallowed, F.options(s.window), s.v.calls)))
+
+
+# -- R2: an anomalous landing read again (F-OPT, the save, rev 4) -----------
+#
+# docs/PLAN.md, F-OPT, the save, rev 4; design ~/.claude-scratch/pdfpane/
+# fopt-anomaly/design.md rev 2. le-rig17: R's re-show ran as designed, and a
+# toggle seconds later still landed in the current set, unread; le-rig18:
+# only a re-show at ~+2.1 s after the save re-took the start. Here
+# FakeFind's lost_survives_shows keeps the save's lost start through R's
+# show_panel (1), or through R's and R2's first (2): INFERRED, labelled
+# there. R2: a landing in the current set that no rule predicts (`anomaly`)
+# is read again a tick later -- _reshow(keep_field, research_if_stale) when
+# the find field holds the keyboard in the window in front -- and THEN its
+# verb is acted. Every row first checks its route ran: the landing it is
+# about was traced anomaly=True (or, for a pin, False). Rows marked PLANTED
+# put an anomaly where no fake route makes one, and say why.
+
+R2_SHOWN = "anomaly: shown again to read the options"
+R2_MARKED = "anomaly: not shown again: a marked calibration is pending"
+R2_WAITS = "anomaly: the re-show waits: "
+R2_CLOSED = "anomaly: not shown again: the find panel is not up"
+R2_RETARGETED = ("anomaly: not shown again: the tab is no longer the find "
+                 "panel's target")
+R2_RAISED = "anomaly: the re-show raised"
+WHOLE_WORD = T.Flags(whole_word=True)
+
+
+def r2_saved(k, steps=FTHE):
+    """`steps` (by default the field holding the keyboard, `the` typed),
+    then a save whose lost start survives the next `k` show_panels: the
+    scene, R's re-show done."""
+    s = fs_run(steps)
+    s.fake.lost_survives_shows = k
+    fs_run(SAVE, scene=s)
+    return s
+
+
+def r2_spy():
+    """From now on, in order: ("landing", anomaly) as a landing is traced,
+    ("reshow", keyword args) and ("act", verb, inside a landing) -- through
+    findui's module names, which its own calls look up too. (events,
+    restore)."""
+    events, depth = [], [0]
+    real = (F.landed, F._reshow, F.act, F.trace)
+
+    def landed(view):
+        depth[0] += 1
+        try:
+            return real[0](view)
+        finally:
+            depth[0] -= 1
+
+    def reshow(*args, **kwargs):
+        events.append(("reshow", kwargs))
+        return real[1](*args, **kwargs)
+
+    def act(window, verb, query=None):
+        events.append(("act", verb, depth[0] > 0))
+        return real[2](window, verb, query)
+
+    def trace(line):
+        if line.startswith("landing "):
+            events.append(("landing", "anomaly=True" in line))
+        return real[3](line)
+
+    def restore():
+        F.landed, F._reshow, F.act, F.trace = real
+    F.landed, F._reshow, F.act, F.trace = landed, reshow, act, trace
+    return events, restore
+
+
+def r2_run(s, steps):
+    """`steps` traced and spied: (trace lines, events). A loop of timers
+    (advance()'s RuntimeError) is caught, its queue emptied, and reported
+    as the event ("loop",), so a revert shows red rather than ending the
+    probe."""
+    events, restore = r2_spy()
+    try:
+        lines = fs_traced(s, steps)
+    except RuntimeError as e:
+        lines = list(F.TRACE) + ["LOOP %s" % e]
+        events.append(("loop",))
+        del sublime._pending[:]
+        del sublime._delayed[:]
+    finally:
+        restore()
+    return lines, events
+
+
+def r2_count(lines, text):
+    return sum(1 for line in lines if text in line)
+
+
+RESHOW_R2 = ("reshow", {"keep_field": True, "research_if_stale": True})
+
+# R2-1: a toggle seconds after a save lands in the current set (le-rig17
+# R-SAVE): one tick later one _reshow(keep_field, research_if_stale), THEN
+# the verb acted, outside the landing; its one search has the options the
+# calibration read; no C-ACT; the field (3, 3), no focus_view. And the next
+# toggle: with k=1 R2's show_panel re-took the start, so it reads by
+# itself; with k=2 it lands in the current set again and R2 reads it again
+# (design detail 4).
+for flag, want in (("case", CASE), ("whole_word", WHOLE_WORD)):
+    for via in ("key", "click"):
+        for k in (1, 2):
+            s = r2_saved(k)
+            focus_calls = spy_focus(s.window)
+            shown = len(s.window.finds_shown())
+            del s.v.calls[:]
+            lines, events = r2_run(s, [(via, flag)])
+            first = events[:1] == [("landing", True)]
+            reshows = [e for e in events if e[0] == "reshow"]
+            acts = [e for e in events if e[0] == "act"]
+            in_order = first and reshows == [RESHOW_R2] \
+                and acts == [("act", "research", False)] \
+                and events.index(RESHOW_R2) < events.index(acts[0])
+            one = (len(s.window.finds_shown()) - shown,
+                   r2_count(lines, R2_SHOWN), r2_count(lines, CACT),
+                   starts(s), F.options(s.window), s.fake.options)
+            kept = (s.widget.selected(), list(focus_calls),
+                    F.focused_widget(s.window) == s.widget.id(),
+                    fs_owes(s), F._state(s.window).research_if_stale)
+            del s.v.calls[:]
+            lines2, events2 = r2_run(s, [(via, flag)])
+            again = (r2_count(lines2, R2_SHOWN), starts(s),
+                     F.options(s.window) == s.fake.options == T.PLAIN)
+            with contextlib.redirect_stdout(io.StringIO()):
+                said = f_read(s)
+            check("R2-1 a save, the start lost through %d show_panel(s), %s "
+                  "ON by %s: anomaly, one re-show, then the verb: one "
+                  "search with %s, no C-ACT; OFF: %s" % (
+                      k, flag, via, flag,
+                      "read again by R2" if k == 2 else "read by itself"),
+                  relayed(s) and in_order
+                  and one == (1, 1, 0, [("the", want)], want, want)
+                  and kept == ([(3, 3)], [], True, False, False)
+                  and again == (1 if k == 2 else 0, [("the", T.PLAIN)], True)
+                  and events2[:1] == [("landing", k == 2)] and not said,
+                  repr((events, one, kept, again, events2[:1], said)))
+
+# R2-2 (pins): no re-show for a landing that is not an anomaly -- a toggle
+# with no save, and one after a save whose start R's show_panel re-took
+# (k=0, every row before R2's): read, no R2 line, no show_panel.
+for name, steps in (("no save", FTHE), ("a save, the start re-taken by R",
+                                         FTHE + SAVE)):
+    s = fs_run(steps)
+    shown = len(s.window.finds_shown())
+    del s.v.calls[:]
+    lines, events = r2_run(s, [("key", "case")])
+    check("R2-2 %s, case ON: no anomaly, no R2 line, no show_panel, one "
+          "search with case" % name,
+          events[:1] == [("landing", False)]
+          and not any(line.startswith("anomaly:") for line in lines)
+          and len(s.window.finds_shown()) == shown
+          and starts(s) == [("the", CASE)] and F.options(s.window) == CASE,
+          repr((events, len(s.window.finds_shown()) - shown, starts(s))))
+
+
+def r2_plant(window, when):
+    """PLANTED: the next landing in `window` for which `when(state, typed)`
+    holds is
+    decoded an anomaly (the options kept). decide() flags no typed
+    landing, no recognised calibration's and, in the fake, no landing
+    inside our own show_panel (_opening collapses the selection first);
+    these pin landed()'s order should one ever come. The restore."""
+    real = D.decide
+    done = []
+
+    def decide(find, layout, start, selection, stored, **kwargs):
+        decoded = real(find, layout, start, selection, stored, **kwargs)
+        if not done and not decoded.stray \
+                and when(F._state(window), kwargs.get("typed")):
+            done.append(decoded)
+            return decoded._replace(anomaly=True, flags=stored,
+                                    typed_park=False)
+        return decoded
+    D.decide = decide
+    return lambda: setattr(D, "decide", real), done
+
+
+# R2-2b (PLANTED): a typed landing and a recognised calibration's landing
+# flagged an anomaly: landed() returns before R2 for both -- no R2 line,
+# no show_panel.
+for name, steps, when in (
+        ("a keystroke's landing", [("letter", "n")],
+         lambda state, typed: typed),
+        ("a calibration's landing (Escape, ctrl+f)", [("reopen",)],
+         lambda state, typed: state.calibration is not None)):
+    s = fs_run(FTHE)
+    shown = len(s.window.finds_shown())
+    undo, done = r2_plant(s.window, when)
+    try:
+        lines, events = r2_run(s, steps)
+    finally:
+        undo()
+    check("R2-2b PLANTED %s decoded an anomaly: not re-shown (no R2 line)"
+          % name, bool(done) and ("landing", True) in events
+          and not any(line.startswith("anomaly:") for line in lines)
+          and len(s.window.finds_shown()) - shown
+          == (1 if "calibration" in name else 0),
+          repr((done[:1], events, len(s.window.finds_shown()) - shown)))
+
+# R2-2c (PLANTED): a landing inside our own show_panel (ours_show) -- R's
+# Wrap flip after Wrap OFF -- decoded an anomaly: acted on at once, no R2
+# line, and the mark left up for R's calibration (checked right after the
+# show_panel). Checked before the mark: with the mark first, the flip's
+# landing took R's mark, and under In Selection (whose calibration lands
+# in the current set) R2 then showed the panel a second time.
+s = fs_run(FTHE + [("enter",)])
+s.fake.click_wrap()
+fs_run([("pre-save",), ("gap",), ("key", "case")], scene=s)
+mark_after_show = []
+real_run = s.window.run_command
+
+
+def r2_after_show(name, args=None, s=s):
+    out = real_run(name, args)
+    if name == "show_panel" and (args or {}).get("panel") == "find":
+        mark_after_show.append(F._state(s.window).research_if_stale)
+    return out
+
+
+s.window.run_command = r2_after_show
+undo, done = r2_plant(s.window, lambda state, typed: state.ours_show)
+try:
+    lines, events = r2_run(s, [("relay",)])
+finally:
+    undo()
+    s.window.run_command = real_run
+check("R2-2c PLANTED a landing inside R's show_panel (the Wrap flip) "
+      "decoded an anomaly: acted at once, no R2 line, R's mark still up "
+      "after the show_panel, one show_panel",
+      relayed(s) and bool(done) and s.window.wrap
+      and ("act", "research", True) in events
+      and not any(line.startswith("anomaly:") for line in lines)
+      and mark_after_show == [True]
+      and s.v.search.flags == F.options(s.window) == CASE,
+      repr((done[:1], events, mark_after_show, s.v.search.flags)))
+
+# R2-2d: the mark up (PLANTED: as if a calibration of R's were still
+# pending) at an anomalous toggle: nothing shown again, the mark cleared,
+# the verb acted at once, inside the landing; the toggle stays unread (the
+# declared line: a marked calibration that never landed swallows one
+# re-show).
+s = r2_saved(1)
+F._state(s.window).research_if_stale = True
+shown = len(s.window.finds_shown())
+del s.v.calls[:]
+lines, events = r2_run(s, [("key", "case")])
+check("R2-2d PLANTED the mark up at an anomalous toggle: not shown again, "
+      "the mark cleared, the verb acted at once, the toggle unread",
+      events[:1] == [("landing", True)] and r2_count(lines, R2_MARKED) == 1
+      and not any(e[0] == "reshow" for e in events)
+      and [e for e in events if e[0] == "act"] == [("act", "research", True)]
+      and len(s.window.finds_shown()) == shown
+      and not F._state(s.window).research_if_stale
+      and F.options(s.window) == T.PLAIN,
+      repr((events, len(s.window.finds_shown()) - shown,
+            F._state(s.window).research_if_stale)))
+
+# R2-2e: the panel closed, or another tab the target, within the tick:
+# nothing shown, nothing owed, the verb acted (as today).
+for name, after, said_line in (
+        ("Escape", lambda s: s.window.run_command(
+            "hide_panel", {"cancel": True}), R2_CLOSED),
+        ("a click on another PDF tab", lambda s: listener.on_activated(
+            s.other_pdf), R2_RETARGETED)):
+    s = r2_saved(1)
+    s.other_pdf, _ = tab(s.window)
+    reader_at(s.other_pdf, _, 3)
+    shown = len(s.window.finds_shown())
+    events, restore = r2_spy()
+    try:
+        del F.TRACE[:]
+        with contextlib.redirect_stdout(io.StringIO()):
+            f_step(s, ("key!", "case"))
+            after(s)
+            settle()
+        lines = list(F.TRACE)
+    finally:
+        restore()
+    check("R2-2e an anomalous toggle, then %s in its tick: no R2 re-show, "
+          "nothing owed, the verb acted" % name,
+          events[:1] == [("landing", True)]
+          and r2_count(lines, said_line) == 1
+          and r2_count(lines, R2_SHOWN) == 0 and not fs_owes(s)
+          and ("act", "research", False) in events,
+          repr((events, [line for line in lines
+                         if line.startswith("anomaly:")], fs_owes(s))))
+
+# R2-3: the keyboard not in the field at R2's tick -- the tab clicked, or
+# another window in front, in the toggle's tick: no show_panel, no
+# focus_view, owed (traced why), the verb acted.
+for name, away, why in (
+        ("the tab clicked", ("tab click",),
+         "the keyboard is not in the find field"),
+        ("another window in front", ("switch away", "window"),
+         "not the active window")):
+    s = r2_saved(1)
+    focus_calls = spy_focus(s.window)
+    shown = len(s.window.finds_shown())
+    lines, events = r2_run(s, [("key!", "case"), away])
+    check("R2-3 an anomalous toggle, then %s in its tick: no show_panel, "
+          "no focus_view, owed, the verb acted" % name,
+          events[:1] == [("landing", True)]
+          and r2_count(lines, R2_WAITS + why) == 1
+          and len(s.window.finds_shown()) == shown and focus_calls == []
+          and fs_owes(s)
+          and [e for e in events if e[0] == "act"]
+          == [("act", "research", False)],
+          repr((events, [line for line in lines
+                         if line.startswith("anomaly:")],
+                len(s.window.finds_shown()) - shown, focus_calls)))
+
+# R2-3b: the re-show raises: the verb is acted all the same, and traced.
+s = r2_saved(1)
+real_reshow = F._reshow
+
+
+def r2_raises(*args, **kwargs):
+    raise ValueError("planted")
+
+
+F._reshow = r2_raises
+del s.v.calls[:]
+try:
+    with contextlib.redirect_stderr(io.StringIO()):
+        lines, events = r2_run(s, [("key", "case")])
+    crashed = None
+except Exception as e:                  # the raise left R2's tick
+    lines, events, crashed = list(F.TRACE), [], repr(e)
+    del sublime._pending[:]
+finally:
+    F._reshow = real_reshow
+check("R2-3b the re-show raises: the reader's verb is acted all the same "
+      "(one search), the raise traced",
+      crashed is None and r2_count(lines, R2_RAISED) == 1
+      and [e for e in events if e[0] == "act"]
+      == [("act", "research", False)] and len(starts(s)) == 1,
+      repr((crashed, events, starts(s))))
+
+# R2-4: the loop's bound. In Selection on (the fake's lands in the current
+# set; on 4213/4215 it lands nowhere, fa-isel2) and the field holding the
+# keyboard: a toggle or Find lands in the current set; R2 shows the panel
+# again; its calibration lands in the current set too, unrecognised, with
+# the mark up: not shown again, the mark cleared, no loop. Declared: that
+# press searches twice.
+for name, press in (("a toggle", ("key", "case")), ("Find", ("find",))):
+    s = fs_run(FTHE)
+    s.fake.in_selection = True
+    shown = len(s.window.finds_shown())
+    del s.v.calls[:]
+    lines, events = r2_run(s, [press])
+    s.fake.in_selection = False
+    check("R2-4 In Selection, %s with the field holding the keyboard: one "
+          "R2 re-show, its calibration an anomaly with the mark up: not "
+          "shown again, the mark cleared, no loop; two searches" % name,
+          ("loop",) not in events and events[:1] == [("landing", True)]
+          and r2_count(lines, R2_SHOWN) == 1
+          and r2_count(lines, R2_MARKED) == 1
+          and len(s.window.finds_shown()) == shown + 1
+          and not F._state(s.window).research_if_stale and not fs_owes(s)
+          and len(researches(lines)) == 2 and len(starts(s)) == 2,
+          repr((events, len(s.window.finds_shown()) - shown,
+                researches(lines), starts(s))))
+
+# R2-5: a drain armed before R2's tick -- Enter in the toggle's own tick:
+# the queued verbs run before R2's calibration, with the old options (the
+# declared case); the calibration reads case and C-ACT searches once more.
+# The last search has the buttons' options. The one row that needs the
+# mark on R2's calibration for C-ACT.
+s = r2_saved(1, FTHE + [("enter",)])
+del s.v.calls[:]
+lines, events = r2_run(s, [("key!", "case"), ("enter",)])
+found = starts(s)
+check("R2-5 a drain armed in the anomaly's tick (Enter): its verbs run "
+      "with the old options, R2's calibration reads case, C-ACT searches "
+      "once more; the last search has the buttons' options",
+      events[:1] == [("landing", True)] and r2_count(lines, R2_SHOWN) == 1
+      and r2_count(lines, CACT) == 1 and len(found) >= 2
+      and found[0] == ("the", T.PLAIN) and found[-1] == ("the", CASE)
+      and s.v.search.flags == F.options(s.window) == s.fake.options == CASE,
+      repr((events, found, s.v.search.flags)))
+
+# R2-6: X-WRAP-FLIP gains R2 (declared): Wrap switched OFF after a save,
+# then a toggle: R2's show_panel turns Wrap ON, and the flip's landing
+# inside it queues a research beside R2's verb -- one drain, two searches,
+# both with the new options; no C-ACT.
+s = r2_saved(1)
+s.fake.click_wrap()
+wrap_off = not s.window.wrap
+del s.v.calls[:]
+lines, events = r2_run(s, [("key", "case")])
+check("R2-6 Wrap OFF after a save, then case ON: R2's show_panel turns "
+      "Wrap ON; two searches, both with case; no C-ACT",
+      wrap_off and s.window.wrap and events[:1] == [("landing", True)]
+      and r2_count(lines, R2_SHOWN) == 1 and r2_count(lines, CACT) == 0
+      and starts(s) == [("the", CASE), ("the", CASE)]
+      and F.options(s.window) == s.fake.options == CASE,
+      repr((wrap_off, s.window.wrap, events, starts(s))))
 
 
 # F6: the fake's fidelity. With the old in-place replace planted, the fake
