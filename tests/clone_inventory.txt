@@ -94,6 +94,7 @@ core/findui.py:1785	_opening	_tab	_tab(view, viewer)	P	per view: _Tab and its bi
 core/findui.py:1786	_opening	field.on.viewer	viewer.place(view).remembered_page	P	the place of the view acted in
 core/findui.py:1793	_opening	field.on.viewer	viewer.place(view).select	P	the place of the view acted in
 core/findui.py:1797	_opening	timer.view	lambda: _hear(window, view)	P	a timer capturing a view: checks place.live at run (W4)
+core/findui.py:2047	landed	timer.view	lambda: _reread_then_act(window, view, verb)	P	a timer capturing a view: R2 checks at run that the view is still the find panel's target (_same_view)
 core/findui.py:1817	_hear	field.on.viewer	viewer.place(view).remembered_page	P	the place of the view acted in
 core/findui.py:1818	_hear	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
 core/findui.py:1913	_panel_closing	_tab	_tab(view, viewer)	P	per view: _Tab and its binding to the PLACE (suffix_watcher, restore.failed) — W1
