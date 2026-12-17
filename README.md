@@ -1,8 +1,10 @@
 # PdfPane
 
-Read PDFs in Sublime Text 4, in an ordinary tab with native scrolling.
+Read PDFs in Sublime Text 4, in an ordinary tab, seamlessly integrated.
 
-PdfPane is made for writing LaTeX: when you rebuild, the PDF you are reading
+PdfPane is a package aiming to feel as Sublime-native and seamless as possible.
+Beside bringing plenty of features for viewing and annotating a PDF, it is made
+for writing LaTeX: when you rebuild, the PDF you are reading
 updates in place and keeps your position, and SyncTeX takes you from a line of
 the `.tex` to the place it was typeset, and back.
 
