@@ -19355,8 +19355,19 @@ code that resulted.
   *reader* not *converter*, no collision.
 - **Build floor `>=4213`** (raised from 4107, his decision 2026-10-26): the
   reload's captions need `set_name` to keep `file_name()`, which 4213 does
-  and 4200 does not (measured). M3 needs 4085 for `inline-block`/
-  `text-align`, and every measured fact covers ST4 only.
+  and 4200 does not (measured). That reason went with SG R-12 (4213 clears
+  it too, and no rule depends on it). **Kept at 4213, his decision
+  2026-12-17,** after an audit of every API and file feature PdfPane ships
+  (`~/.claude-scratch/pdfpane/min-build/report.md`; build 4215's stub
+  `.. since::` markers and the dev/stable changelogs): the hard lower bound
+  in theory is **4151** (mousemap `context`, dev 4149; FindFlags
+  WHOLEWORD/REVERSE/WRAP 4149 sit behind NATIVE_BUILD; next hard need
+  `View.clear_undo_stack` 4114), nothing needs 4213 -- but below 4213
+  Sublime runs the package on Python 3.8 (3.14 from 4213), never run, every
+  measured fact is from 4213/4215, and stable 4166 broke `is_transient` and
+  `set_view_index` (fixed 4167/4169). He mentions 4151-untested in the
+  channel PR. The audit's stale texts were fixed with this entry; the
+  older ">=4107" lines in the 2026-08 design notes above are history.
 - **Entry points.** Sublime ships `*.pdf` in its default
   `binary_file_patterns`, so Goto Anything cannot reach a PDF at all. Side
   bar, File menu and tab context are the only ways in.

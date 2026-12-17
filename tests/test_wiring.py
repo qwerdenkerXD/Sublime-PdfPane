@@ -1678,14 +1678,17 @@ class TestTheDocsSayWhatTheFindPanelDoes(unittest.TestCase):
                 if key in self.SUBLIMES_OWN_IN_THE_FIELD:
                     self.assertIn(self.IN_THE_FIELD, action, key)
 
-    def test_the_build_the_find_panel_needs_is_the_code_s(self):
-        """install.txt names the build the find panel needs. README does
-        not since 2026-12-16: it requires 4213, past NATIVE_BUILD, so the
-        older-build case cannot arise for its readers."""
-        build = re.search(r"(?m)^NATIVE_BUILD = (\d+)$",
-                          _read("findui.py")).group(1)
-        name = os.path.join("messages", "install.txt")
-        self.assertRegex(_read(name), r"\b%s\b" % build, name)
+    def test_no_reader_needs_the_find_panel_s_build(self):
+        """README (2026-12-16) and install.txt (2026-12-17) name no build
+        for the find panel: the floor (MIN_BUILD, kept at 4213 by his
+        decision 2026-12-17) is past NATIVE_BUILD, so the older-build
+        prompt cannot arise for a reader. Lowering the floor below
+        NATIVE_BUILD fails here: say the find panel's build again."""
+        native = int(re.search(r"(?m)^NATIVE_BUILD = (\d+)$",
+                               _read("findui.py")).group(1))
+        floor = int(re.search(r"(?m)^MIN_BUILD = (\d+)$",
+                              _read("pdfpane.py")).group(1))
+        self.assertGreaterEqual(floor, native)
 
     #: How README spells each find-family panel that can be up when a PDF
     #: tab becomes the find panel's target.

@@ -18,13 +18,9 @@
 // "add to selection and extend" and PdfPane does not take a gesture from
 // you inside someone else's file type.
 //
-// NEEDS BUILD 4151 OR NEWER for the "context" below: mousemaps did not
-// support a context key before it ("API: Added support for the "context"
-// key in mousemaps", Sublime Text build 4151). PdfPane itself declares
-// >=4107, so on 4107-4150 this entry is not safe to paste as it stands --
-// without the context, ctrl+shift+click would be taken in EVERY file, not
-// only in a .tex. Check Help > About; if you are older than 4151, bind a
-// gesture Sublime does not already use instead of relying on the context.
+// The "context" below needs build 4151 (mousemaps had no context key
+// before it); PdfPane needs 4213, so it is always there. Without it,
+// ctrl+shift+click would be taken in EVERY file, not only in a .tex.
 //
 // LaTeXYZ's "Install Jump to Pdf Mousebinding" writes a gesture calling a
 // command named jump_to_pdf, which PdfPane deliberately does not define --

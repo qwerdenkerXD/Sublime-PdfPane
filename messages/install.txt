@@ -59,10 +59,10 @@ Sublime allows, name the tool the same way.
 Notes
 -----
 
-Requires Sublime Text 4213 or newer. Searching with Sublime's own find
-panel needs build 4149; an older build gets PdfPane's one-line find prompt
-instead, and so does every PDF tab while Vintage or NeoVintageous is
-enabled, since their n, N and / search the buffer themselves.
+Requires Sublime Text 4213 or newer. While Vintage or NeoVintageous is
+enabled, every PDF tab searches with PdfPane's one-line find prompt instead
+of Sublime's find panel, since their n, N and / search the buffer
+themselves.
 
 PdfPane shows the page as an image, so there is no selecting text by dragging
 across it -- Sublime's minihtml gives a phantom no drag event. Use "PdfPane:

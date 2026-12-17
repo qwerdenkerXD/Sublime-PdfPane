@@ -39,8 +39,10 @@ from . import status
 # it, 2026-08-29), but SG R-12 (2026-10-27) saw 4213 clear it too, from a
 # callback on a dirty tab, and no rule depends on it any more: S-3' accepts
 # a nameless off tab, and S-6' retargets a stuck tab back to its resting
-# name after its caption. Whether to keep 4213 is his to say again (RN-1
-# measures the cause). Package Control will
+# name after its caption. His decision 2026-12-17, after the min-build
+# audit (no API PdfPane uses needs more than 4151, the mousemaps' context;
+# below 4213 Sublime runs the package on Python 3.8, never run): keep 4213,
+# the range PdfPane has been seen working in. Package Control will
 # happily load this into ST3's 3.3 host -- where subprocess.run does not
 # exist -- if the channel entry is ever published without its sublime_text
 # key.
@@ -8889,10 +8891,9 @@ def _outline_item(depth, title, page, annotation=None):
     """One outline row, as a QuickPanelItem where the build allows it.
 
     `sublime.QuickPanelItem` is build 4083 and `annotation` came with it,
-    both inside the >=4107 floor. `KindId` is 4132 and is NOT -- the
-    floor-safe spelling of a kind is the plain `KIND_ID_*` integer, which
-    has been there since 4050. Falling back to the old two-string row keeps
-    an older build working rather than showing it a traceback.
+    both far below the 4213 floor. The plain `KIND_ID_*` integers and the
+    old two-string fallback date from the old >=4107 floor (when `KindId`,
+    4132, was past it); at 4213 the fallback is not reached.
     """
     label = ("\u2003" * max(0, int(depth))) + title
     try:
