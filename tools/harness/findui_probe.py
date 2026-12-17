@@ -6043,6 +6043,10 @@ check("R2-6 Wrap OFF after a save, then case ON: R2's show_panel turns "
 
 
 # F6: the fake's fidelity. With the old in-place replace planted, the fake
+# (Under R2, F-OPT save rev 4: the anomalies here stay unread because the
+# fake's find field does not hold the keyboard in this scene, so R2 only
+# owes its re-show (reshow_owed); with R2's keyboard gate reverted this
+# row goes red. That is the intended owed branch, not R2 missing.)
 # lands where le-rig6 measured on 39f0839, relative to the suffix's start,
 # and the wiring reads what the rig read there: case ON an anomaly kept,
 # whole word and regex ON strays, Backspace case + whole word. Red when the
@@ -6121,6 +6125,10 @@ check("F6 the fake on the in-place replace lands at le-rig6's spans, and "
 
 
 # FS0: the fake's fidelity to le-rig8's save rows. With the relay as it was
+# (Under R2, F-OPT save rev 4: the toggle stays unread here because the
+# fake's find field does not hold the keyboard in this scene, so R2 only
+# owes its re-show (reshow_owed); with R2's keyboard gate reverted this
+# row goes red. That is the intended owed branch, not R2 missing.)
 # before fopt-save planted (a lay, no re-show), a toggle after a save lands
 # where the rig measured, relative to the suffix's start, and is not read:
 # whole word on S0-SAVE(b)'s route (same page) at (74, 77), case on S0-D7's

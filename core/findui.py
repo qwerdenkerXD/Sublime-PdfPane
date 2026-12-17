@@ -1700,9 +1700,11 @@ def landed(view):
     refolded, x to 0, the park laid again, and the view put back by step
     0's rules. Then act(verb), at +0 ms and in order -- but a landing in
     the current set that no rule predicts (`anomaly`) is acted on a tick
-    later, after R2's re-show reads it again (below). A landing of our own
-    find_next (the calibration) and one right after a keystroke read the
-    options and nothing else.
+    later, after R2's gate (below): re-shown there when the field holds the
+    keyboard, owed or not shown otherwise; inside our own show_panel or
+    with a marked calibration pending it is acted at once. A landing of
+    our own find_next (the calibration) and one right after a keystroke
+    read the options and nothing else.
     """
     viewer = V.viewer_of(view)
     if viewer is None or viewer.is_busy:
@@ -1975,11 +1977,13 @@ def landed(view):
     # A landing in the current set that no rule predicts (`anomaly`) is
     # acted on as decoded -- the options kept, the verb run -- after R2
     # (below) has read it again, and said nowhere but in its trace lines.
-    # Every one measured came after a save (le-rig17, le-rig18); the other
-    # cause the code names, In Selection on, lands nowhere on 4213 and
-    # 4215 (fa-isel2, 2026-11-14: Sublime's own "Unable to find ... in
-    # selection"), so the line it posted, IN_SELECTION, went with its
-    # branch (his "delete it", 2026-12-01).
+    # Every one measured came after a save (le-rig17, le-rig18); decoys._read
+    # names the other possible causes (In Selection, a search going on from
+    # Sublime's last hit, Find Prev from the current set's end, a show_panel
+    # no hook sees), and R2 reads those again too. In Selection on lands
+    # nowhere on 4213 and 4215 (fa-isel2, 2026-11-14: Sublime's own
+    # "Unable to find ... in selection"), so the line it posted,
+    # IN_SELECTION, went with its branch (his "delete it", 2026-12-01).
     _cross_check(state, decoded.flags)
     state.options = decoded.flags
     if len(selection) == 1:

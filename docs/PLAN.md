@@ -187,7 +187,8 @@ exceptions** (le-rig8, 4/4 each), the 8 it misses:
   S0-D7w), which no form of rule S the rig agent replayed gives (answers.md 224-227). Why is unknown. After a save the
   start is not where any edit puts it, and a show_panel with the panel up re-takes it (le-rig11 S0-RESHOW, seconds
   after the save): the relay's re-show is that show_panel (*F-OPT, the save*, below). In the relay's own tick it does
-  not (le-rig17 R-SAVE, 4/4); a second one re-took it at ~+2.1 s after the save and at none up to ~+0.64 s (le-rig18).
+  not (le-rig17 R-SAVE, 4/4); after a second one at ~+2.1 s after the save the later toggle was read, after one at any time up to ~+0.64 s it was not
+  (le-rig18; that the ~+2.1 s one re-took the start is INFERRED from the read).
   R2 reads the toggle's landing again (*F-OPT, the save*, rev 4).
 
 le-rig6's B' as worded is refuted by its own log (`fopt/model/bprime_check.py`: in all 12 of its misses the last
@@ -635,8 +636,8 @@ the second right). The keyboard elsewhere: owed (`reshow_owed`), as R's; the pan
 shown; the verb is acted in every branch, also when the re-show raises. Not for a landing inside our own show_panel
 (`ours_show`, checked first), and not while a marked calibration is pending (the mark cleared, the verb acted at
 once): at most one re-show per reader's landing. Every anomalous verb, not only a toggle's: with Find or Find Prev
-the landing's options are read as a normal landing's are (F-5); Find All usually fails the panel gate and is acted a
-tick late. No flag, no mode, no delayed timer (one zero-delay tick, as R's and `_hear`'s). Where the re-show does not
+the landing's options are read as a normal landing's are (F-5); Find All is never an anomaly (decoys.decide), so R2
+never sees it. No flag, no mode, no delayed timer (one zero-delay tick, as R's and `_hear`'s). Where the re-show does not
 re-take the start either (inside ~2 s of the save), the next toggle lands in the current set again and R2 reads it
 again. Trace lines: `anomaly: shown again to read the options`; `anomaly: the re-show waits: <not the active window |
 the keyboard is not in the find field>`; `anomaly: not shown again: <a marked calibration is pending | the find panel
