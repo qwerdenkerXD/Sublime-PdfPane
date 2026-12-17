@@ -221,13 +221,13 @@ visible while you type it.
 
 ### <a name="large-pdfs"></a>Large PDFs
 
-Opening a big file costs time and memory for a moment, because Sublime reads
-the whole file first: a 50 MB PDF shows its first page after about 5 s and
-needs about 800 MB at its peak; a 200 MB one about 15 s and 3 GB. Once open,
-the tab holds far less: about 62 MB and 121 MB. A PDF opened by typing its
-path into **PdfPane: Open PDF** holds several times more while it is open,
-about 400 MB and 1.5 GB: open a big PDF from the side bar or *File ▸ Open
-File…* instead.
+A big PDF opens quickly from the side bar, *File ▸ Open File…* or
+**PdfPane: Open PDF**: PdfPane takes the file before Sublime reads it.
+Measured with Sublime 4213 on Windows, a 200 MB PDF shows its first page after
+about half a second, and Sublime and PdfPane together hold about 90 MB for it;
+a 500-page scan of 419 MB shows its first page after about one second and
+holds 150 to 250 MB. While it draws a page, mutool takes up to about 90 MB of
+its own. Closing the tab gives it back.
 
 Sublime also lays out a heavy PDF for a while after it opens — seconds, up to
 about 40 s for a scan of several hundred megabytes. A jump in that time (a

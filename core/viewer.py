@@ -7559,6 +7559,10 @@ class Viewer:
         a reload -- `on_reload` never fires, so nothing called
         rebuild_buffer() and the phantoms ended up laid over the document's
         own bytes ("the PDF view vanishes, it becomes the original text").
+        Since F1 a PdfPane buffer has reload_file_on_change False, and a
+        retarget reads nothing (lm-rig1, 2026-12-17: no read on any route,
+        200 MB and 419 MB); this check stays for a buffer someone set back
+        to true.
 
         Every offset in layout.py is derived from the one-line-per-page
         shape, so that shape is the invariant, and anything that could have
@@ -17147,7 +17151,9 @@ class Viewer:
         #
         # This is the tick, not a timer, because the timing is not knowable
         # from here: retargeting the tab back onto its PDF makes Sublime
-        # read the file into the buffer somewhere around a second later,
+        # read the file into the buffer somewhere around a second later
+        # (with reload_file_on_change true; PdfPane's buffers have it False
+        # since F1, so today only a buffer someone set back to true),
         # with no event to hang a repair on -- so the repair was guessing at
         # delays and missing. Twice a line count, eight times a second, is
         # cheaper than being wrong about when.
@@ -18292,7 +18298,8 @@ def prepare_view(view, path):
     # again, unless the tab is stuck (S-6).
     give_back_caption(view)
     # Only when the tab names another file. A retarget makes Sublime read the
-    # file into the buffer, and a clone handed the document already names
+    # file into the buffer (unless its reload_file_on_change is False, as
+    # PdfPane sets it since F1), and a clone handed the document already names
     # it: its buffer holds the marks' modified state, not the PDF's bytes.
     # Never while a save of the buffer is open, which names the tab where
     # Sublime's write is to fail or land (a decoy, REFUSAL) until its post
